@@ -925,6 +925,20 @@ def test_bench_meeting_initializes_mcp_with_the_current_protocol():
     assert 'get("mcp-protocol-version", "2025-11-25")' in bench
 
 
+def test_mcp_submit_meeting_names_only_the_free_families():
+    mcp = (ROOT / "MCP.md").read_text()
+    section = mcp.split("### `submit_meeting`", 1)[1].split("### ", 1)[0]
+    # Bugs vs Fixes
+    # Bug: The partner contract omitted model_provider and speech_provider, so a reader could not see that Bedrock and Sonic are not accepted.
+    # Fix: Require the submit_meeting section to name only the free families.
+    assert "`model_provider`" in section
+    assert "`nim`, `groq`, or `openrouter`" in section
+    assert "`speech_provider`" in section
+    assert "`fish` or `elevenlabs`" in section
+    assert "bedrock" not in section.lower()
+    assert "sonic" not in section.lower()
+
+
 def test_model_routing_does_not_offer_bedrock_or_sonic_on_submit_meeting():
     routing = (ROOT / "docs" / "model-routing.md").read_text()
     # Bugs vs Fixes

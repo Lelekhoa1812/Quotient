@@ -1080,9 +1080,9 @@
     "semantic_hash": ""
   },
   "MCP.md": {
-    "mtime": 1798498395.415054,
-    "seen": 1798498587.4912262,
-    "ast_hash": "ba3d92e77d25e64df641ae5a9354bb67",
+    "mtime": 1798517759.2480524,
+    "seen": 1798517991.782447,
+    "ast_hash": "7504a283449964a25d4ab1420adceed4",
     "semantic_hash": ""
   },
   "docs/staging.md": {
@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798517432.6067517,
-    "seen": 1798517450.554073,
-    "ast_hash": "e5d77b607eb692eeb807619b2e46dea6",
+    "mtime": 1798517971.3651404,
+    "seen": 1798517991.782497,
+    "ast_hash": "f9737a14d6c4725fdae4addf2871e6a8",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798517433.9611194,
-    "seen": 1798517450.554074,
-    "ast_hash": "65abdc028fc3ec24c958733857348bf3",
+    "mtime": 1798517970.8060007,
+    "seen": 1798517991.782499,
+    "ast_hash": "bcc90d37c6b2c37c40030869d9c52671",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2634,9 +2634,9 @@
     "semantic_hash": ""
   },
   "tests/api/docs.py": {
-    "mtime": 1798517327.9809647,
-    "seen": 1798517359.308737,
-    "ast_hash": "6732576bc878b51538244b0c66ad6f33",
+    "mtime": 1798517736.6757033,
+    "seen": 1798517991.782351,
+    "ast_hash": "d0fb47365d36ae04fa878ea49b09db88",
     "semantic_hash": ""
   }
 }

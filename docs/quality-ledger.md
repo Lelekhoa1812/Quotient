@@ -2324,3 +2324,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `a45a41e`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `a45a41e`.
 
 **Verified:** Those docs still said the working tree was dirty for the benchmark protocol, docs, and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `a45a41e`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 204. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## MCP submit_meeting names only the free families (2026-12-29)
+
+**Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
+
+**Verified:** The `submit_meeting` argument table omitted those fields. `test_mcp_submit_meeting_names_only_the_free_families` failed red because `model_provider` was absent. After the change, the table names only the free families. A confirming NIM+Fish run stays blocked until schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 205. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 75 passed.
