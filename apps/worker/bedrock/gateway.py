@@ -12,11 +12,27 @@ import threading
 import time
 
 from bedrock.chat import ChatTransport
-from errors import NotInvocable
+from errors import AnalysisCancelled, NotInvocable
 
 DEFAULT_URL = "http://127.0.0.1:3301/v1"
 VISION_MODEL = "fr-vision"
 NIM_RETRY_AFTER_SECONDS = 300
+# The gateway answers "no eligible upstream" while its free tiers cool down, so wait and ask again, a few at a time.
+BACKOFF_SECONDS = (15, 30, 60)
+CONCURRENT_READS = 2
+GIVE_UP_AFTER = 3
+
+
+class FrameUnread(RuntimeError):
+    """One frame the gateway could not read. The frame reader counts it and carries on."""
+
+
+def _pause(seconds: float, should_stop) -> None:
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        time.sleep(0.2)
 
 
 def frame_gateway() -> ChatTransport | None:
@@ -36,6 +52,8 @@ class FrameFallback:
         self.served = 0
         self._skip_primary_until = 0.0
         self._lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(CONCURRENT_READS)
+        self._failed_in_a_row = 0
 
     def respond(self, request: dict, should_stop=None) -> dict:
         extra = {"should_stop": should_stop} if should_stop is not None else {}
@@ -45,11 +63,28 @@ class FrameFallback:
             except (NotInvocable, TimeoutError):
                 self._skip_primary_until = time.monotonic() + NIM_RETRY_AFTER_SECONDS
         routed = {**request, "model": VISION_MODEL, "fallback_models": []}
-        try:
-            result = self.gateway.respond(routed, **extra)
-        except NotInvocable:
-            # One busy upstream behind the gateway must not fail the whole meeting.
-            result = self.gateway.respond(routed, **extra)
-        with self._lock:
-            self.served += 1
-        return result
+        with self._slots:
+            return self._ask_gateway(routed, should_stop, extra)
+
+    def _ask_gateway(self, routed: dict, should_stop, extra: dict) -> dict:
+        if self._failed_in_a_row >= GIVE_UP_AFTER:
+            raise FrameUnread("the gateway stopped answering")
+        for wait in (*BACKOFF_SECONDS, None):
+            try:
+                result = self.gateway.respond(routed, **extra)
+            except NotInvocable as error:
+                if wait is not None:
+                    _pause(wait, should_stop)
+                    continue
+                with self._lock:
+                    self._failed_in_a_row += 1
+                    # Bugs vs Fixes
+                    # Bug: One frame the gateway could not read failed the whole meeting, after it had read many others.
+                    # Fix: Skip and count that frame. Only a gateway that never answered means no picture model at all.
+                    if self.served:
+                        raise FrameUnread("the gateway did not read this frame") from error
+                raise
+            with self._lock:
+                self.served += 1
+                self._failed_in_a_row = 0
+            return result

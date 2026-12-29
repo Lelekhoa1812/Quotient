@@ -60,7 +60,7 @@ return no visible answer.
 
 ## Local frame fallback (29 December 2026)
 
-NIM reads video frames first. On a local run with `FREE_ROUTER_LOCAL_API_KEY` set, a frame NIM cannot read goes to the local FreeRouter gateway (`fr-vision`, default `http://127.0.0.1:3301/v1`), NIM is skipped for five minutes, and the meeting carries a note saying how many frames the gateway read. Staging never uses it. The owner allowed this knowing that frames then reach the gateway's upstream free tiers. Probes on one real frame on 29 December 2026: Super VL HTTP 503, Nano Omni and Kimi K3.1 Pro timed out at 60 s, Gemma 3 HTTP 404, GLM 5.3 Flash HTTP 429, and `fr-vision` returned a validated read every time.
+NIM reads video frames first. On a local run with `FREE_ROUTER_LOCAL_API_KEY` set, a frame NIM cannot read goes to the local FreeRouter gateway (`fr-vision`, default `http://127.0.0.1:3301/v1`), NIM is skipped for five minutes, and the meeting carries a note saying how many frames the gateway read. At most two frames are with the gateway at once; a busy gateway is asked again after 15, 30 and 60 s. A frame it still cannot read is skipped and counted once it has read others, and it is left alone after three such frames in a row. Staging never uses it. The owner allowed this knowing that frames then reach the gateway's upstream free tiers. Probes on one real frame on 29 December 2026: Super VL HTTP 503, Nano Omni and Kimi K3.1 Pro timed out at 60 s, Gemma 3 HTTP 404, GLM 5.3 Flash HTTP 429, and `fr-vision` returned a validated read every time.
 
 ## Where the choice lives
 

@@ -47,13 +47,37 @@ def test_a_frame_nim_reads_never_reaches_the_gateway():
     assert frames.served == 0
 
 
-def test_the_gateway_is_tried_twice_before_the_meeting_is_told_no_picture_model_answered():
+def test_a_busy_gateway_is_waited_out_before_the_meeting_is_told_no_picture_model_answered(monkeypatch):
+    waits: list[float] = []
+    monkeypatch.setattr(gateway, "_pause", lambda seconds, _should_stop: waits.append(seconds))
     busy = NotInvocable("fr-vision", "freerouter-exhausted: HTTP 503")
-    free = _Host(busy, {"output_text": "second"})
-    assert gateway.FrameFallback(_Host(DOWN), free).respond(dict(FRAME))["output_text"] == "second"
+    free = _Host(busy, busy, {"output_text": "third"})
+    assert gateway.FrameFallback(_Host(DOWN), free).respond(dict(FRAME))["output_text"] == "third"
+    assert waits == list(gateway.BACKOFF_SECONDS[:2])
 
+    # A gateway that never answered means there is no picture model at all.
+    never = _Host(*[busy] * (len(gateway.BACKOFF_SECONDS) + 1))
     with pytest.raises(NotInvocable):
-        gateway.FrameFallback(_Host(DOWN), _Host(busy, busy)).respond(dict(FRAME))
+        gateway.FrameFallback(_Host(DOWN), never).respond(dict(FRAME))
+
+
+def test_one_frame_the_gateway_cannot_read_is_skipped_once_it_has_read_others(monkeypatch):
+    monkeypatch.setattr(gateway, "_pause", lambda *_args: None)
+    busy = NotInvocable("fr-vision", "freerouter-exhausted: HTTP 503")
+    attempts = len(gateway.BACKOFF_SECONDS) + 1
+    free = _Host({"output_text": "first"}, *[busy] * attempts * gateway.GIVE_UP_AFTER)
+    frames = gateway.FrameFallback(_Host(DOWN), free)
+    assert frames.respond(dict(FRAME))["output_text"] == "first"
+
+    for _ in range(gateway.GIVE_UP_AFTER):
+        with pytest.raises(gateway.FrameUnread):
+            frames.respond(dict(FRAME))
+    # A gateway that keeps failing is not asked again for the rest of the recording.
+    calls = len(free.requests)
+    with pytest.raises(gateway.FrameUnread):
+        frames.respond(dict(FRAME))
+    assert len(free.requests) == calls
+    assert isinstance(gateway.FrameUnread("x"), RuntimeError)
 
 
 def test_the_gateway_is_only_offered_on_a_local_run_with_a_key(monkeypatch):

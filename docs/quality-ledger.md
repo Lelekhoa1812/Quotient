@@ -2828,3 +2828,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The API and worker images no longer copy a `cache/` folder that does not exist (which also kept local meeting data out of images). Fish keys come from a secret `axion-meeting-staging/fish`, read like the NIM one. No staging role can invoke a Bedrock model: the grants are gone and every role denies `bedrock:*`.
 
 **Verified:** `tests/worker/test_fish_keys.py` failed red (3 of 4) before the loader changed. `cdk synth` succeeds; the only Bedrock statements in the template are three Denies. Worker suite: 606 passed, 1 skipped. API: 228. Not deployed yet.
+
+## A busy gateway no longer fails the meeting (2026-12-29)
+
+**Decision.** The gateway reads at most two frames at once and is asked again after 15, 30 and 60 s. Once it has read a frame, a later frame it cannot read is skipped and counted instead of failing the meeting; after three in a row it is not asked again. A gateway that never answers still fails the meeting.
+
+**Verified:** The first SBC confirming run showed `fr-vision` HTTP 502/503 under the frame reader's parallel load ("No eligible upstream model is currently available"), which would have failed the meeting; the run was cancelled. The two new tests failed red before the change. Worker suite: 607 passed, 1 skipped.
