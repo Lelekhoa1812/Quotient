@@ -2600,3 +2600,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The Groq 20b catalogue note keeps the fast-pass role and names the latest probe: keys 1-2 and 4-6 restricted, key 3 schema ok, and key 7 daily rate limited. Groq 120b stays schema ok on keys 3 and 7.
 
 **Verified:** The 20b note still said keys 3 and 7 daily rate limited. The catalogue and model-routing tests failed red on that older sentence. After the change, Settings names key 3 schema ok and key 7 daily rate limited. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD 1bc406f (2026-12-29)
+
+**Decision.** After the Groq 20b note commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `1bc406f`. The working tree is clean.
+
+**Verified:** Those docs still named `e2c14b6` and still said docs and tests were dirty. Two baseline tests failed red because `e2c14b6` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `1bc406f` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
