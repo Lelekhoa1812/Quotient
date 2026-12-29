@@ -2672,3 +2672,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The meetings list names NIM, Groq, and OpenRouter with the same badge helper as the meeting page. Bedrock and a missing provider stay unlabelled.
 
 **Verified:** The meetings list still named only NIM. `a recorded free analysis family is named on the meetings list and the meeting page` failed red because `meetingProviderBadge("nim")` returned null. After the change, the helper names NIM, Groq, and OpenRouter, and the list and meeting page both use it. Live Kollab still has no recorded provider, so the list still shows no family badge. NVIDIA NIM and Fish Audio stay checked. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 169. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD b3f9d80 (2026-12-29)
+
+**Decision.** After the meetings list provider badge commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `b3f9d80`. The working tree is clean.
+
+**Verified:** Those docs still named `9eafab0` and still said docs and tests were dirty. Four baseline tests failed red because `9eafab0` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `b3f9d80` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 169. Typecheck clean. Docs suite: 77 passed.

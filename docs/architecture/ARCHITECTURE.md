@@ -1,14 +1,14 @@
 # Quotient — Repository Architecture
 
-Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `9eafab0`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
+Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `b3f9d80`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
 
 ## Preservation ledger (baseline)
 
 | Item | Value |
 | --- | --- |
 | Branch | `main` |
-| HEAD | `9eafab0` — Name the latest Groq 20b and GLM schema results in Settings. |
-| Dirty files | dirty: meetings list provider badge, docs, and tests. Goal journals are ignored. |
+| HEAD | `b3f9d80` — Name a recorded Groq or OpenRouter family on the meetings list. |
+| Dirty files | working tree is clean. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
