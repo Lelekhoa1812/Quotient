@@ -11,7 +11,9 @@ from __future__ import annotations
 import inspect
 import json
 import logging
+import sys
 import threading
+import time
 
 from bedrock.limits import (
     INPUT_TOKEN_BUDGET,
@@ -34,19 +36,23 @@ _MODELS = {
     "slm": (LUNA_MODEL, LUNA_MAX_OUTPUT_TOKENS, None),
 }
 
+# Seconds an analysis waits before asking again, after every model and key failed for a passing reason.
+PATIENCE_SECONDS = (60.0, 180.0, 300.0, 600.0)
+
 
 def estimate_tokens(text: str) -> int:
     return len(text) // 4
 
 
 class Reasoner:
-    def __init__(self, registry: Registry, transport, plans: dict | None = None):
+    def __init__(self, registry: Registry, transport, plans: dict | None = None, patience: tuple[float, ...] = ()):
         self.registry = registry
         self.transport = transport
         self.fallback_log: list[dict] = []
         # provider.plans(): per role the model, limits and fallbacks. None keeps the pinned Bedrock release.
         self.plans = plans
         self.should_stop = None
+        self.patience = patience
 
     def _role(self, role: str) -> tuple[str, int, str | None]:
         """(model, output limit, one Bedrock fallback) for a role."""
@@ -131,6 +137,30 @@ class Reasoner:
         return ModelTurn(output=output, trace=trace, cached_tokens=cached_first + cached_second)
 
     def _respond(self, request: dict) -> dict:
+        # Bugs vs Fixes
+        # Bug: A 55-minute meeting failed at its last stage, 3.9 hours in, because the free hosts were rate limited for the length of one call.
+        # Fix: When the transport says the failure is passing, wait and ask again, honouring cancel, before the call fails.
+        for pause in self.patience:
+            try:
+                return self._send(request)
+            except NotInvocable as exc:
+                if not exc.passing:
+                    raise
+                print(f"model busy: {exc.code[:160]}; asking again in {pause:.0f}s", file=sys.stderr, flush=True)
+                self._wait(pause)
+        return self._send(request)
+
+    def _wait(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while True:
+            if self.should_stop is not None and self.should_stop():
+                raise AnalysisCancelled()
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            time.sleep(min(left, 0.5))
+
+    def _send(self, request: dict) -> dict:
         should_stop = self.should_stop
         if should_stop is None:
             return self.transport.respond(request)

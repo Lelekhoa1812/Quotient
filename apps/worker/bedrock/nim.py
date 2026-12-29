@@ -343,6 +343,10 @@ class _Retry(Exception):
         self.detail = detail
         self.cooldown = cooldown
 
+    def is_passing(self) -> bool:
+        """A busy or unreachable host, as opposed to a refused key, model or request."""
+        return self.detail == "HTTP 503" or (self.kind == "key" and self.detail != "HTTP 402")
+
 
 # ---------------------------------------------------------------------------------------------------------------
 
@@ -370,6 +374,7 @@ class NimTransport:
         deadline = time.monotonic() + MAX_WAIT_SECONDS + REQUEST_TIMEOUT_SECONDS * 2
         dispatched = 0
         last = "no attempt"
+        passing = False
         now = time.monotonic()
         # A model that failed hard a moment ago goes last, not never.
         ordered = sorted(models, key=lambda m: 1 if _STATE.dead_models.get(m, 0) > now else 0)
@@ -385,6 +390,7 @@ class NimTransport:
                     raise AnalysisCancelled()
                 if not _STATE.wait_for(key, deadline, should_stop, model):
                     last = "rate limited"
+                    passing = True
                     continue
                 dispatched += 1
                 tried += 1
@@ -398,6 +404,7 @@ class NimTransport:
                 except _Retry as retry:
                     last = f"{model}: {retry.detail or retry.kind}"
                     self.attempts.append({"model": model, "kind": retry.kind, "detail": retry.detail})
+                    passing = passing or retry.is_passing()
                     if retry.kind == "invalid":
                         _STATE.invalid.add(key)
                     elif retry.kind == "key":
@@ -423,7 +430,7 @@ class NimTransport:
                         with _STATE.lock:
                             _STATE.dead_models[model] = time.monotonic() + 120
                         break
-        raise NotInvocable(models[0], f"nim-exhausted: {_public(last)}")
+        raise NotInvocable(models[0], f"nim-exhausted: {_public(last)}", passing=passing)
 
     def _rank(self, keys: list[str], model: str) -> list[str]:
         now = time.monotonic()

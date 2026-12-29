@@ -153,6 +153,10 @@ class _Retry(Exception):
         self.detail = detail
         self.cooldown = cooldown
 
+    def is_passing(self) -> bool:
+        """A busy or unreachable host, as opposed to a refused key, model or request."""
+        return self.detail == "HTTP 503" or (self.kind == "key" and self.detail != "HTTP 402")
+
 
 class _State:
     def __init__(self) -> None:
@@ -228,6 +232,7 @@ class ChatTransport:
             raise NotInvocable("", "no-model")
         dispatched = 0
         last = "no attempt"
+        passing = False
         now = time.monotonic()
         ordered = sorted(models, key=lambda m: 1 if self._state.dead_models.get(m, 0) > now else 0)
         for model in ordered:
@@ -245,6 +250,7 @@ class ChatTransport:
                     raise AnalysisCancelled()
                 if not self._state.wait_for(key, deadline, should_stop, model):
                     last = "rate limited"
+                    passing = True
                     continue
                 dispatched += 1
                 tried += 1
@@ -254,6 +260,7 @@ class ChatTransport:
                 except _Retry as retry:
                     last = f"{model}: {retry.detail or retry.kind}"
                     self.attempts.append({"model": model, "kind": retry.kind, "detail": retry.detail})
+                    passing = passing or retry.is_passing()
                     if retry.kind == "invalid":
                         self._state.invalid.add(key)
                     elif retry.kind == "key":
@@ -275,7 +282,7 @@ class ChatTransport:
                         with self._state.lock:
                             self._state.dead_models[model] = time.monotonic() + 120
                         break
-        raise NotInvocable(models[0], f"{self.name}-exhausted: {last[:200]}")
+        raise NotInvocable(models[0], f"{self.name}-exhausted: {last[:200]}", passing=passing)
 
     def _rank(self, keys: list[str], model: str) -> list[str]:
         now = time.monotonic()

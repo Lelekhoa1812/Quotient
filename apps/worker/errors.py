@@ -36,9 +36,11 @@ class TimestampOutside(ValueError):
 
 
 class NotInvocable(RuntimeError):
-    def __init__(self, model_id: str, code: str):
+    def __init__(self, model_id: str, code: str, *, passing: bool = False):
         self.model_id = model_id
         self.code = code
+        # True when a host was only busy or unreachable, so the same call may succeed later.
+        self.passing = passing
         super().__init__(f"{model_id} rejected the call ({code})")
 
 

@@ -33,7 +33,10 @@ Reasoner is unchanged. It routes each call the way FreeRouter does:
    prompt and the Reasoner validates the result either way).
 4. 404/410/413/503 or an **empty reply** (a reasoning model that spent its whole budget thinking) moves to the next model in
    the plan: super → laguna → GLM → nano for `slm`; super → inkling → nano → GLM for `llm`. At most 7 dispatches per call.
-5. If everything fails the meeting fails with "NVIDIA NIM did not answer after trying every model and key."
+5. An analysis does not give up there when the failure is passing (HTTP 429 or 5xx, a timeout or a dropped connection):
+   it waits 60, 180, 300 and 600 s, asking the whole chain again after each wait, and stops waiting at once if the meeting
+   is cancelled. This applies to NIM, Groq and OpenRouter. A refused key, a missing model or a rejected request is not retried.
+6. If everything still fails the meeting fails with "NVIDIA NIM did not answer after trying every model and key."
 
 ## Evidence (live probes, 28 December 2026, Quotient schema probe; NIM, OpenRouter, Particle and GLM rechecked 29 December 2026)
 

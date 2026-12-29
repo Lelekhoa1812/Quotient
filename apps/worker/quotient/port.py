@@ -1365,7 +1365,7 @@ class Port:
 
     def _run_meeting(self, meeting_id: str, object_key: str, names: tuple[str, ...], reindex: bool = False) -> None:
         from bedrock import provider as models
-        from bedrock.reason import Reasoner
+        from bedrock.reason import PATIENCE_SECONDS, Reasoner
         from errors import AnalysisCancelled
         from loop.ingest import assemble, open_source
         from registry.load import Registry
@@ -1428,6 +1428,7 @@ class Port:
             registry,
             models.transport_for(provider_name),
             plans=models.plans(provider_name, overrides) if provider_name != "bedrock" else None,
+            patience=PATIENCE_SECONDS if provider_name != "bedrock" else (),
         )
         print(f"analysis stage: quality (provider {provider_name})", file=sys.stderr, flush=True)
         existing_data = None

@@ -7,7 +7,7 @@ import pytest
 from bedrock import nim, provider
 from bedrock.nim import NimTransport, NimUnavailable, build_body, parse_response, strip_keywords, strip_schema
 from bedrock.reason import Reasoner
-from errors import NotInvocable
+from errors import AnalysisCancelled, NotInvocable
 
 SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -358,3 +358,46 @@ def test_long_reasoning_calls_to_bedrock_wait_longer_than_fast_ones(monkeypatch)
     assert _converse_timeout({"effort": "xhigh"}) == 600
     monkeypatch.setenv("QUOTIENT_LLM_TIMEOUT_S", "x")
     assert _converse_timeout({"effort": "xhigh"}) == 300
+
+
+class Busy:
+    """A transport that fails a set number of times before it answers."""
+
+    def __init__(self, failures, *, passing=True):
+        self.failures, self.passing, self.calls = failures, passing, 0
+
+    def respond(self, request, should_stop=None):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise NotInvocable("m", "nim-exhausted: m: HTTP 429", passing=self.passing)
+        return {"output_text": "{}"}
+
+
+def test_a_busy_host_is_asked_again_after_a_pause():
+    transport = Busy(2)
+    assert Reasoner(None, transport, patience=(0, 0))._respond({}) == {"output_text": "{}"}
+    assert transport.calls == 3
+
+
+@pytest.mark.parametrize("transport,patience,calls", [(Busy(9), (0, 0), 3), (Busy(1, passing=False), (0, 0), 1), (Busy(1), (), 1)])
+def test_patience_ends_and_is_only_for_a_passing_failure(transport, patience, calls):
+    with pytest.raises(NotInvocable):
+        Reasoner(None, transport, patience=patience)._respond({})
+    assert transport.calls == calls
+
+
+def test_a_cancel_during_the_pause_stops_the_wait():
+    transport = Busy(9)
+    reasoner = Reasoner(None, transport, patience=(600,))
+    reasoner.should_stop = lambda: transport.calls > 0
+    with pytest.raises(AnalysisCancelled):
+        reasoner._respond({})
+    assert transport.calls == 1
+
+
+@pytest.mark.parametrize("status,passing", [(503, True), (404, False), (401, False), (402, False)])
+def test_the_router_says_whether_a_failure_will_pass(status, passing):
+    script = Script(*[(status, b"{}")] * 20)
+    with pytest.raises(NotInvocable) as raised:
+        NimTransport(keys=["nvapi-a"], opener=script).respond(request())
+    assert raised.value.passing is passing

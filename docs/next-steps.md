@@ -20,6 +20,8 @@ Local analysis now uses NVIDIA NIM for text and Fish Audio for speech. AWS Bedro
 
 **Unblocked 2026-12-29:** the owner allowed the local FreeRouter gateway as the last frame reader. NIM Super VL vision is still HTTP 503, and the real frame prompt and schema validated three times in a row through the fallback, so the confirming run can start on a local run with `FREE_ROUTER_LOCAL_API_KEY` set.
 
+**Run on 2026-12-29/30:** the SBC confirming run failed 3.9 hours in, at the walkaway, because NVIDIA NIM stayed rate limited (750 HTTP 429s against 249 answers from Super VL). Analysis calls now wait out a passing failure (`docs/model-routing.md`, rule 5), and the run has to be repeated.
+
 ## The confirming run
 ```bash
 cd /Users/liamle/Downloads/Axion/quotient
@@ -53,7 +55,7 @@ Remove it (the old text is in git history) if the confirming run shows summaries
 - Do not add a "signal only" or anti-padding rule to the digest prompts: it cut padding by two thirds but lost a must-know item and three actions (ledger, "Seventh proxy experiment"). If noise must fall, do it in the display (collapse answered or near-duplicate questions), not by removing content.
 
 ## State of the repository (2026-12-29)
-- **Branch `main`**, tracking `origin/main`, HEAD `38b995c`. The analysis and portal changes are committed. The working tree is dirty: handoff.md and takeover.md. Goal journals are ignored.
+- **Branch `main`**, tracking `origin/main`, HEAD `6985984`. The analysis and portal changes are committed. The working tree is dirty: handoff.md and takeover.md. Goal journals are ignored.
 - **Suites on this tree:** worker 607 passed, 1 skipped; API 229; contracts 11; Jev 30; web 173; typecheck clean.
 - **Product behaviour changed on purpose** (each is in the ledger with its revert): clicking a moment now plays it (a `?t=` link still does not); the "Promised" label for an owner's own first-person commitment; owner, decision and commentary filters at read time; the claim-check and action-recall prompt wording; security headers on the portal; magnitude words ("million", "billion", "k") are part of a number in the shared grounding scan; a key figure must contain a checkable number; identical digest items collapse; an action's due weekday or month must have been said near its lines; outside an ordinary meeting an action needs a named owner; hidden Unicode (Tags block, bidi overrides, variation selectors, C1 controls) is stripped from context documents and file names; a damaged or wrong-shaped ledger file is refused at start and left as found (it used to be read as empty and then overwritten).
 - **What offline evidence exists for those changes (no model calls):** the number-scan change moves none of 2,120 stored claims; the read-time changes leave all 8 stored digests identical; fuzz of the digest, the API, the portal parser and graph data, and the exports found and fixed the crashes listed in the ledger. **What does not exist:** any live measurement of the worker-side rules. They only apply to new analyses, so the confirming run is what tests them.
