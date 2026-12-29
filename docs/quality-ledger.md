@@ -2756,3 +2756,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** `get_meeting` and a public job name recorded context names. A missing name list stays empty. Overview names those proper nouns.
 
 **Verified:** `get_meeting` omitted context names. `test_submit_meeting_records_requested_context_names_and_leaves_a_missing_one_empty` failed red with `KeyError: 'context'`. After the change, requested names are named, and a missing name list stays empty. Live Kollab `get_meeting` leaves context empty when the meeting never stored names. A live public job named requested names, then cancelled. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 221. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 81 passed.
+
+## Architecture and next steps name HEAD 5c64d72 (2026-12-29)
+
+**Decision.** After the context names projection commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `5c64d72`. The working tree is clean.
+
+**Verified:** Those docs still named `cff3ad4` and still said the context names projection, docs, and tests were dirty. Four baseline tests failed red because `cff3ad4` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `5c64d72` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 221. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 81 passed.

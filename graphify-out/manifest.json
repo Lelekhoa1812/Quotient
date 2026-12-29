@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798538719.9746258,
-    "seen": 1798538732.636631,
-    "ast_hash": "054787af189eaac653607b010db063b9",
+    "mtime": 1798538829.8829474,
+    "seen": 1798538960.607811,
+    "ast_hash": "f742d63be9bf62809ae7ee417ee70cdd",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798538719.6686888,
-    "seen": 1798538732.636632,
-    "ast_hash": "95d545d81e3873e98d861b6abe4f5de2",
+    "mtime": 1798538922.837111,
+    "seen": 1798538960.6078122,
+    "ast_hash": "fb38284f60a61016ace7b6ab98ab6610",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2310,15 +2310,15 @@
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE.md": {
-    "mtime": 1798538623.1648228,
-    "seen": 1798538732.6366248,
-    "ast_hash": "fa1a849887565760f484855576db7334",
+    "mtime": 1798538829.0381427,
+    "seen": 1798538960.6078038,
+    "ast_hash": "d4cc6b592fe4e9900a0f276a590aefe8",
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE_GAPS.md": {
-    "mtime": 1798538419.5865161,
-    "seen": 1798538529.600234,
-    "ast_hash": "777d140d1a06168862a37ce844e69625",
+    "mtime": 1798538829.19036,
+    "seen": 1798538960.607805,
+    "ast_hash": "ea48fc4639020fad663e6f7879ddfe2e",
     "semantic_hash": ""
   },
   "docs/architecture/COMPONENT_INVENTORY.md": {
