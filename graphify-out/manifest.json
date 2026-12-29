@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798521925.9929955,
-    "seen": 1798522023.665071,
-    "ast_hash": "631d66e82c7a9c662552493621a84615",
+    "mtime": 1798522635.643801,
+    "seen": 1798522734.3880131,
+    "ast_hash": "220fdc4f5516845569f3dd2dd2b28ed6",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798522007.691088,
-    "seen": 1798522023.6650722,
-    "ast_hash": "30ca6926b365fe636825d0222ab5486c",
+    "mtime": 1798522717.7046509,
+    "seen": 1798522734.388014,
+    "ast_hash": "e5cca6ccbb77a33118c940f3db8f78bc",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2586,9 +2586,9 @@
     "semantic_hash": ""
   },
   "docs/model-routing.md": {
-    "mtime": 1798521246.919379,
-    "seen": 1798521363.961157,
-    "ast_hash": "3b8382106457abf06e6a215677b336fd",
+    "mtime": 1798522635.3178816,
+    "seen": 1798522734.388012,
+    "ast_hash": "ea20ab015b350f90d6b6f6f45ed4c178",
     "semantic_hash": ""
   },
   "tests/worker/test_analyze_once.py": {
@@ -2634,9 +2634,9 @@
     "semantic_hash": ""
   },
   "tests/api/docs.py": {
-    "mtime": 1798521242.1252346,
-    "seen": 1798521363.9610739,
-    "ast_hash": "6998f1edf9d5e467b71f4e42593ef8c5",
+    "mtime": 1798522627.2457008,
+    "seen": 1798522734.387907,
+    "ast_hash": "cb8e839a3ea6042e9bf47c35f97b8c5f",
     "semantic_hash": ""
   }
 }

@@ -256,7 +256,7 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     confirming = steps.split("## The confirming run", 1)[1].split("## How to score it", 1)[0]
     # Bugs vs Fixes
     # Bug: The blocking paragraph can keep an older Super VL vision key split after a later probe returns 429 on a different key set.
-    # Fix: Require the latest mixed result: 429 on keys 1-3 and 5-7, and 503 on key 4.
+    # Fix: Require the latest mixed result: 429 on keys 2, 3, and 5, and 503 on keys 1, 4, 6, and 7.
     assert "429/503" not in blocking
     assert "NIM Super VL vision is 503" not in blocking
     assert "NIM Super VL vision is 503" not in confirming
@@ -268,19 +268,23 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     assert "NIM Super VL vision is 429 on keys 1-3 and 503 on keys 4-7" not in confirming
     assert "NIM Super VL vision is 429 on keys 1-2 and 6 and 503 on keys 3-5 and 7" not in blocking
     assert "NIM Super VL vision is 429 on keys 1-2 and 6 and 503 on keys 3-5 and 7" not in confirming
-    assert "NIM Super VL vision is 429 on keys 1-3 and 5-7 and 503 on key 4" in blocking
-    assert "NIM Super VL vision is 429 on keys 1-3 and 5-7 and 503 on key 4" in confirming
+    assert "NIM Super VL vision is 429 on keys 1-3 and 5-7 and 503 on key 4" not in blocking
+    assert "NIM Super VL vision is 429 on keys 1-3 and 5-7 and 503 on key 4" not in confirming
+    assert "NIM Super VL vision is 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7" in blocking
+    assert "NIM Super VL vision is 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7" in confirming
     # Bugs vs Fixes
-    # Bug: Next steps can keep a mixed Nano Omni timeout and connect-failure sentence after a later probe times out on every key.
-    # Fix: Require the all-key timeout wording in both blocking and confirming paragraphs.
-    assert "Nano Omni vision timed out" not in blocking
-    assert "Nano Omni vision timed out" not in confirming
+    # Bug: Next steps can keep an all-key Nano Omni schema timeout after later probes validate schema and vision times out.
+    # Fix: Require schema validated on keys 1-7 and vision timed out on keys 1-7.
+    assert "Nano Omni schema timed out on keys 1-7" not in blocking
+    assert "Nano Omni schema timed out on keys 1-7" not in confirming
     assert "Nano Omni schema timed out," not in blocking
     assert "Nano Omni schema timed out," not in confirming
     assert "Nano Omni schema timed out on keys 1-4 and 6-7 and failed to connect on key 5" not in blocking
     assert "Nano Omni schema timed out on keys 1-4 and 6-7 and failed to connect on key 5" not in confirming
-    assert "Nano Omni schema timed out on keys 1-7" in blocking
-    assert "Nano Omni schema timed out on keys 1-7" in confirming
+    assert "two consecutive Nano Omni schema reads validated on keys 1-7" in blocking
+    assert "two consecutive Nano Omni schema reads validated on keys 1-7" in confirming
+    assert "Nano Omni vision timed out on keys 1-7" in blocking
+    assert "Nano Omni vision timed out on keys 1-7" in confirming
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in blocking
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in confirming
     assert "OpenRouter Super VL vision is 503" in blocking
@@ -294,8 +298,10 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     assert "NIM Super VL text is 429" not in confirming
     assert "NIM Super VL text is 200," not in blocking
     assert "NIM Super VL text is 200," not in confirming
-    assert "NIM Super VL text is 200 on key 5 and 429 on keys 1-4 and 6-7" in blocking
-    assert "NIM Super VL text is 200 on key 5 and 429 on keys 1-4 and 6-7" in confirming
+    assert "NIM Super VL text is 200 on key 5 and 429 on keys 1-4 and 6-7" not in blocking
+    assert "NIM Super VL text is 200 on key 5 and 429 on keys 1-4 and 6-7" not in confirming
+    assert "NIM Super VL text is 200 on keys 1-2 and 4-7 and 429 on key 3" in blocking
+    assert "NIM Super VL text is 200 on keys 1-2 and 4-7 and 429 on key 3" in confirming
     assert "OpenRouter Super VL vision is 503" in confirming
     assert "Particle Kollab frame schema reads returned HTTP 429" not in blocking
     assert "Particle Kollab frame schema reads returned HTTP 429" not in confirming
@@ -805,7 +811,8 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "two consecutive Kollab schema reads validated" in evidence
     assert "key 1 HTTP 429; key 2 schema ok" not in evidence
     assert "text HTTP 200;" not in evidence
-    assert "text HTTP 200 on key 5 and 429 on keys 1-4 and 6-7" in evidence
+    assert "text HTTP 200 on key 5 and 429 on keys 1-4 and 6-7" not in evidence
+    assert "text HTTP 200 on keys 1-2 and 4-7 and 429 on key 3" in evidence
     # Bugs vs Fixes
     # Bug: Model-routing evidence can keep an older Super VL vision key split after a later probe returns 429 on a different key set.
     # Fix: Require the latest mixed Super VL vision result in the evidence table.
@@ -814,14 +821,16 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "vision HTTP 429 on keys 1-4 and 503 on keys 5-7" not in evidence
     assert "vision HTTP 429 on keys 1-3 and 503 on keys 4-7" not in evidence
     assert "vision HTTP 429 on keys 1-2 and 6 and 503 on keys 3-5 and 7" not in evidence
-    assert "vision HTTP 429 on keys 1-3 and 5-7 and 503 on key 4" in evidence
+    assert "vision HTTP 429 on keys 1-3 and 5-7 and 503 on key 4" not in evidence
+    assert "vision HTTP 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7" in evidence
     # Bugs vs Fixes
-    # Bug: The Nano Omni evidence row can keep a mixed timeout and connect-failure result after a later probe times out on every key.
-    # Fix: Require the all-key timeout result in the evidence table.
+    # Bug: The Nano Omni evidence row can keep an all-key schema timeout after later probes validate schema and vision times out.
+    # Fix: Require schema validated on keys 1-7 and vision timed out on keys 1-7.
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema ok" not in evidence
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out |" not in evidence
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-4 and 6-7; key 5 failed to connect" not in evidence
-    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-7" in evidence
+    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-7" not in evidence
+    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | two consecutive schema reads validated on keys 1-7; vision timed out on keys 1-7" in evidence
     # Bugs vs Fixes
     # Bug: The Groq evidence row still named only keys 1-2 as restricted and key 3 as schema ok after later keys were probed.
     # Fix: Require the latest Groq result: keys 1-2 and 4-6 restricted, 20b keys 3 and 7 daily rate limited, 120b keys 3 and 7 schema ok.
@@ -832,7 +841,8 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     # Bug: The GLM evidence row still said schema ok after two later probes returned HTTP 429 on every NIM key.
     # Fix: Require the latest all-key 429 result and forbid the older schema-ok wording.
     assert "z-ai/glm-5.3-flash` | schema ok, slower" not in evidence
-    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-7" in evidence
+    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-7" not in evidence
+    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema" in evidence
 
 
 def test_staging_doc_does_not_claim_there_is_no_always_on_api_task():

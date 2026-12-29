@@ -2439,6 +2439,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `cdfb9f5`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `cdfb9f5` is neither HEAD nor parent. After the change, those docs name `7293a8f`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
 
+## Next steps and model routing name the latest Super VL, Nano Omni, and GLM probes (2026-12-29)
+
+**Decision.** The blocking paragraph, confirming-run paragraph, and model-routing evidence name the latest probes: Super VL text HTTP 200 on keys 1-2 and 4-7 and 429 on key 3; Super VL vision HTTP 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7; two consecutive Nano Omni schema reads validated on keys 1-7; Nano Omni vision timed out on keys 1-7; GLM HTTP 429 on keys 1-6 and key 7 HTTP 200 without a validated schema.
+
+**Verified:** Those docs still named the older Super VL key splits, Nano Omni schema timeout, and GLM 429 on keys 1-7. The next-steps and model-routing tests failed red on that older wording. After the change, those docs name the latest results. A confirming NIM+Fish run stays blocked because no free vision model read a Kollab frame. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
