@@ -170,6 +170,12 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     # Fix: Require the note to name the latest mixed vision result.
     nim_super = next(item for item in options["nim_models"] if item["id"] == "nvidia/nemotron-3.5-super-vl-120b-a12b")
     assert "Latest vision probe HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7" in nim_super["notes"]
+    # Bugs vs Fixes
+    # Bug: The Nano Omni catalogue note can omit the latest schema and vision probes after schema validates and vision times out.
+    # Fix: Require the note to name both latest results.
+    nano = next(item for item in options["nim_models"] if item["id"] == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")
+    assert "two consecutive schema reads validated on keys 1-7" in nano["notes"]
+    assert "vision timed out on keys 1-7" in nano["notes"]
     assert json.dumps(options)  # plain data
 
 

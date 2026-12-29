@@ -2528,3 +2528,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the Super VL Settings note commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `98c234f`. The working tree is clean.
 
 **Verified:** Those docs still named `166d687`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `166d687` is neither HEAD nor parent. After the change, those docs name `98c234f`. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Settings names the latest Nano Omni schema and vision probes (2026-12-29)
+
+**Decision.** The Nano Omni catalogue note keeps Nano Omni as a fallback and names the latest probes: two consecutive schema reads validated on keys 1-7, and vision timed out on keys 1-7. The Picture model pin still names Super VL, because that remains the first picture model.
+
+**Verified:** The catalogue note still said `Small context. Use as a fallback.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on the missing schema sentence. After the change, live Settings shows `Small context. Use as a fallback. Latest schema probe: two consecutive schema reads validated on keys 1-7. Latest vision timed out on keys 1-7.` NVIDIA NIM and Fish Audio stay checked. Super VL was restored as the Fast passes model. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.

@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798525465.00779,
-    "seen": 1798525591.640141,
-    "ast_hash": "3514db0f31fe5c24c7895971c41fc4f2",
+    "mtime": 1798525645.882562,
+    "seen": 1798525771.858238,
+    "ast_hash": "0d4de82018f2ca4b8b61c0a53a59c647",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798525467.2755775,
-    "seen": 1798525591.640141,
-    "ast_hash": "34a4465dd6d62b3e29bad8b26c533ddb",
+    "mtime": 1798525750.7371094,
+    "seen": 1798525771.858239,
+    "ast_hash": "3b4ccb25cec3f58319658ac5fbbce0de",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2310,9 +2310,9 @@
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE.md": {
-    "mtime": 1798525463.9949002,
-    "seen": 1798525591.640137,
-    "ast_hash": "6cb4b192aebe50c9cef6c5b1c33f7fcd",
+    "mtime": 1798525645.048358,
+    "seen": 1798525771.8582358,
+    "ast_hash": "8e0b108ca8778e1cc6f452358e99cf3b",
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE_GAPS.md": {
@@ -2466,9 +2466,9 @@
     "semantic_hash": ""
   },
   "apps/worker/bedrock/provider.py": {
-    "mtime": 1798525298.0328877,
-    "seen": 1798525446.6969879,
-    "ast_hash": "96c54d5e865101b2a4e4c9a5fcd3808c",
+    "mtime": 1798525650.9213789,
+    "seen": 1798525771.858119,
+    "ast_hash": "b870806999c3d28258355d7a669dcc7d",
     "semantic_hash": ""
   },
   "apps/worker/quotient/purge.py": {
@@ -2574,9 +2574,9 @@
     "semantic_hash": ""
   },
   "tests/worker/test_transcript_port.py": {
-    "mtime": 1798525292.8225763,
-    "seen": 1798525446.6971872,
-    "ast_hash": "82f57c61b3176e67851a9b859fd74faa",
+    "mtime": 1798525633.9627335,
+    "seen": 1798525771.858219,
+    "ast_hash": "4bcfde463cc4650d09d3fb1eccdae806",
     "semantic_hash": ""
   },
   "NIM.md": {
