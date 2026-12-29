@@ -2816,3 +2816,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** For a cancelled or failed meeting or public job, a context item that was never read is projected as skipped with the reason "Not read: the meeting stopped first." Stored rows are not rewritten, so a reindex still reads the files.
 
 **Verified:** Three of four stored local meetings that recorded context are cancelled and still hold `pending` items, which `get_meeting`, `read_graph`, and the public job named as `pending`. The portal does not show the context list on a stopped meeting. `test_a_stopped_meeting_or_job_does_not_name_an_unread_context_file_as_pending` failed red with `pending` and passes after the change. After restart, MCP `get_meeting` on a cancelled local meeting returned the item as `skipped` with that reason. API suite: 228 passed. Contracts: 11.
+
+## A local NIM run reads frames through FreeRouter when NIM cannot (2026-12-29)
+
+**Decision.** The owner allowed the local FreeRouter gateway as the last frame reader, and decided the open owner items: keep `[likely]` labels, no upload quota for now, and deploy staging without a sign-in in front of the portal. On a local NIM run with a gateway key, a frame NIM cannot read goes to `fr-vision`; the meeting names how many frames the gateway read, on a cached replay too. Staging never uses the gateway.
+
+**Verified:** NIM had no working picture model: Super VL HTTP 503, Nano Omni and Kimi timed out, Gemma 404, GLM 429. `tests/worker/test_gateway.py` and the new ingest test failed red before `bedrock/gateway.py` existed. The real `frame` prompt and schema then validated three times in a row on a Kollab frame through the fallback (11.6, 7.2 and 7.2 s). Worker suite: 602 passed, 1 skipped. API: 228.

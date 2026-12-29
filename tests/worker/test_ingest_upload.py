@@ -675,6 +675,48 @@ def test_nim_frame_reading_does_not_fall_back_to_a_text_only_model(monkeypatch, 
     assert seen["fallback"] in {None, "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"}
 
 
+def test_a_local_nim_meeting_names_the_frames_the_gateway_read_and_keeps_naming_them_on_a_replay(monkeypatch, tmp_path):
+    source = tmp_path / "meeting.mp4"
+    source.write_bytes(b"video")
+    monkeypatch.delenv("QUOTIENT_S3_ENDPOINT_URL", raising=False)
+    monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("FREE_ROUTER_LOCAL_API_KEY", "sk-fr-test")
+    monkeypatch.setenv("QUOTIENT_TRANSCRIPT_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(ingest, "probe", lambda _path, **_kwargs: {"format": {"duration": "1"}})
+    monkeypatch.setattr(ingest, "classify_file", lambda _path, **_kwargs: "video")
+    monkeypatch.setattr(ingest, "write_pcm", lambda _source, dest, **_kwargs: dest.write_bytes(b"\0" * 32000))
+    monkeypatch.setattr(ingest, "_silence_ranges", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(ingest, "Registry", lambda: object())
+    monkeypatch.setattr(ingest, "Transport", lambda: object())
+    monkeypatch.setattr("media.diarize.diarize_pcm", lambda *_args, **_kwargs: [])
+
+    class FakeFish:
+        def transcribe(self, *_args, **_kwargs):
+            return [], []
+
+    monkeypatch.setattr("sonic.fish.FishClient", FakeFish)
+    monkeypatch.setattr("bedrock.provider.transport_for", lambda name: object())
+    seen = {"reads": 0}
+
+    class FakeFrames:
+        def __init__(self, _registry, transport, **kwargs):
+            self.transport = transport
+            seen["transport"] = type(transport).__name__
+            seen["fallback"] = kwargs.get("fallback")
+
+        def read_frames(self, *_args, **_kwargs):
+            seen["reads"] += 1
+            self.transport.served = 2
+            return [], 8000, 0
+
+    monkeypatch.setattr("visual.frames.FrameReader", FakeFrames)
+    expected = "2 video frames were read by the local FreeRouter gateway because NVIDIA NIM did not answer."
+    for _ in range(2):
+        ledger = ingest.assemble(source, "nim-gateway", speech_provider="fish", model_provider="nim", cache_scope="gateway-test")
+        assert expected in [note.statement for note in ledger.notes]
+    assert seen == {"reads": 1, "transport": "FrameFallback", "fallback": None}
+
+
 def test_openrouter_frame_reading_falls_back_to_particle(monkeypatch, tmp_path):
     source = tmp_path / "meeting.mp4"
     source.write_bytes(b"video")
