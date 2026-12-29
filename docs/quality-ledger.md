@@ -2696,3 +2696,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** A public job status, transcript, analysis, graph, and result event name the recorded analysis and speech families. A missing family stays empty. `POST /v1/jobs` still does not accept those fields.
 
 **Verified:** Public job GET omitted `model_provider`. `test_a_public_job_names_a_recorded_family_and_leaves_a_missing_one_empty` failed red with `KeyError: 'model_provider'`. After the change, a recorded Groq and ElevenLabs family is named, and a missing family stays empty. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 209. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD ae0c5f7 (2026-12-29)
+
+**Decision.** After the public job family commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `ae0c5f7`. The working tree is clean.
+
+**Verified:** Those docs still named `198e011` and still said public job family projection, docs, and tests were dirty. Four baseline tests failed red because `198e011` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `ae0c5f7` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 209. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 77 passed.
