@@ -2481,6 +2481,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** The ingest comment still said `NIM Super VL and OpenRouter Super VL are the free vision models`. `test_ingest_comments_do_not_call_openrouter_super_vl_a_working_vision_model` failed red on that sentence. After the change, the comment names HTTP 503 and Particle. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
 
+## Architecture and next steps name HEAD bc1effd (2026-12-29)
+
+**Decision.** After the ingest comment commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `bc1effd`. The working tree is clean.
+
+**Verified:** Those docs still named `72920b7`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `72920b7` is neither HEAD nor parent. After the change, those docs name `bc1effd`. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
