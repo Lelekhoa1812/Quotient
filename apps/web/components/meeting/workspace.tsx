@@ -27,7 +27,7 @@ import { Exports } from "@/components/meeting/exports";
 import { Progress } from "@/components/meeting/progress";
 import { Inspector } from "@/components/meeting/inspector";
 import { meetingTitle, statusLabel } from "@/lib/format";
-import { meetingProviderBadge } from "@/lib/models";
+import { meetingProviderBadge, meetingSpeechBadge } from "@/lib/models";
 import { durationText, speakerName, voiceNames } from "@/lib/present";
 import { emptyGraph, firstCitation, spanAt } from "@/lib/graph";
 import { hideLibrary, readLibrary } from "@/lib/library";
@@ -101,6 +101,9 @@ export function Workspace({ meetingId }: { meetingId: string }) {
   const source = graph.source ?? meeting?.source ?? null;
   const modelProvider = graph.modelProvider ?? meeting?.modelProvider ?? null;
   const providerBadge = meetingProviderBadge(modelProvider);
+  const speechProvider = graph.speechProvider ?? meeting?.speechProvider ?? null;
+  // A transcript upload skips transcription, so a stored speech family is not named.
+  const speechBadge = source ? null : meetingSpeechBadge(speechProvider);
   const playable = source === null;
 
   useEffect(() => {
@@ -393,6 +396,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
               {spokenMs > 0 ? <span>{durationText(spokenMs)}</span> : null}
               {speakers >= 2 ? <span>{speakers} speakers</span> : null}
               {providerBadge ? <span className="q-badge" title={providerBadge.title}>{providerBadge.label}</span> : null}
+              {speechBadge ? <span className="q-badge" title={speechBadge.title}>{speechBadge.label}</span> : null}
             </p>
           </div>
           {source ? (

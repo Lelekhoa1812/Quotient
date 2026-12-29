@@ -72,6 +72,28 @@ def test_unknown_source_and_provider_values_are_not_passed_through():
     assert projected["source"] is None and projected["model_provider"] is None
 
 
+def test_a_recorded_speech_family_is_projected_and_a_missing_one_is_not_fish():
+    # Bugs vs Fixes
+    # Bug: A stored meeting records speech_provider, but get_meeting omits it, so a Fish or ElevenLabs recording cannot name the transcription family that ran.
+    # Fix: Project a known speech family, and leave a missing or unknown value empty rather than inventing Fish.
+    projected = project_meeting(row(object_key="uploads/t1/call.mp4", speech_provider="elevenlabs"))
+    assert projected["speech_provider"] == "elevenlabs"
+    assert projected["graph"]["speech_provider"] == "elevenlabs"
+    paged, _ = page_graph(projected["graph"], 0, 50)
+    assert paged["speech_provider"] == "elevenlabs"
+    assert summary(projected)["speech_provider"] == "elevenlabs"
+
+    missing = project_meeting(row(object_key="uploads/t1/call.mp4"))
+    assert missing["speech_provider"] is None
+    assert missing["graph"]["speech_provider"] is None
+    missing_page, _ = page_graph(missing["graph"], 0, 50)
+    assert missing_page["speech_provider"] is None
+    assert summary(missing)["speech_provider"] is None
+
+    unknown = project_meeting(row(object_key="uploads/t1/call.mp4", speech_provider="<script>"))
+    assert unknown["speech_provider"] is None
+
+
 def test_an_upload_issued_without_a_task_belongs_only_to_the_person_it_was_issued_to():
     from quotient.mcp.jobs import issued_upload_id, owns_upload
 

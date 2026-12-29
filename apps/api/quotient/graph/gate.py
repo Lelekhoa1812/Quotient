@@ -28,6 +28,7 @@ DIMENSIONS = (
     "question",
 )
 _PROVIDERS = {"bedrock", "nim", "groq", "openrouter"}
+_SPEECH = {"sonic", "fish", "elevenlabs"}
 
 
 # Bugs vs Fixes
@@ -35,6 +36,13 @@ _PROVIDERS = {"bedrock", "nim", "groq", "openrouter"}
 # Fix: Keep a known family, and leave a missing or unknown value empty.
 def _recorded_provider(value):
     return value if value in _PROVIDERS else None
+
+
+# Bugs vs Fixes
+# Bug: A stored meeting records speech_provider, but the projection omits it, so a Fish or ElevenLabs recording cannot name the transcription family that ran.
+# Fix: Keep a known speech family, and leave a missing or unknown value empty rather than inventing Fish.
+def _recorded_speech(value):
+    return value if value in _SPEECH else None
 
 _DENY_KEYS = frozenset(
     {
@@ -165,6 +173,7 @@ def project_meeting(raw: dict) -> dict:
         ),
         "source": source,
         "model_provider": _recorded_provider(raw.get("model_provider")),
+        "speech_provider": _recorded_speech(raw.get("speech_provider")),
         "synthesis_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
         "dissent_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
     }
@@ -206,6 +215,7 @@ def project_meeting(raw: dict) -> dict:
         "source_name": _source_name(raw.get("object_key")),
         "source": source,
         "model_provider": _recorded_provider(raw.get("model_provider")),
+        "speech_provider": _recorded_speech(raw.get("speech_provider")),
         "task_id": _task_id(raw.get("object_key")),
         "context": _context_view(raw.get("context")),
         "failure_message": _safe_failure(cleaned.get("failure_message")),
@@ -259,6 +269,7 @@ def summary(projected: dict) -> dict:
     if projected.get("source"):
         result["source"] = projected["source"]  # additive: transcript meetings have no recording
     result["model_provider"] = _recorded_provider(projected.get("model_provider"))  # additive
+    result["speech_provider"] = _recorded_speech(projected.get("speech_provider"))  # additive
     if projected.get("context"):
         result["context"] = projected["context"]  # additive: what reference material the analysis was given
     identity = projected.get("identity") or {}
@@ -304,6 +315,7 @@ def page_graph(graph: dict, offset: int, page_size: int) -> tuple[dict, int | No
                 "screens": graph.get("screens") or [],
                 "source": graph.get("source"),
                 "model_provider": _recorded_provider(graph.get("model_provider")),
+                "speech_provider": _recorded_speech(graph.get("speech_provider")),
             }
         )
     more = False

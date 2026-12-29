@@ -38,9 +38,9 @@ import {
   isSubtitleFile,
   isTranscriptFile,
 } from "@/lib/mcp/upload";
-import { loadPreference, meetingProviderBadge, submitModelArgs, type ModelOptions, type SubmitModelArgs } from "@/lib/models";
+import { loadPreference, meetingProviderBadge, meetingSpeechBadge, submitModelArgs, type ModelOptions, type SubmitModelArgs } from "@/lib/models";
 import { friendlyError } from "@/lib/present";
-import type { MeetingHeadline, ModelProvider } from "@/lib/types";
+import type { MeetingHeadline, ModelProvider, SpeechProvider } from "@/lib/types";
 
 const HomeObject = dynamic(() => import("@/components/home-object").then((mod) => mod.HomeObject), {
   ssr: false,
@@ -104,6 +104,8 @@ export function Home() {
   const [headlines, setHeadlines] = useState<Record<string, MeetingHeadline>>({});
   // Which model family analysed each meeting, so a recorded free family can say so in the list.
   const [providers, setProviders] = useState<Record<string, ModelProvider>>({});
+  // Which speech family transcribed each recording, so a recorded free family can say so in the list.
+  const [speechProviders, setSpeechProviders] = useState<Record<string, SpeechProvider>>({});
   // Reference material for the next meeting. It lives here so it survives opening and closing the modal.
   const [context, setContext] = useState<ContextState>(EMPTY_CONTEXT);
   const [contextOpen, setContextOpen] = useState(false);
@@ -166,6 +168,8 @@ export function Home() {
               linkOfMeeting.set(row.meetingId, { taskId: status.taskId || null, sourceName: status.sourceName || null });
               const provider = status.modelProvider;
               if (provider && row.meetingId) setProviders((current) => ({ ...current, [row.meetingId as string]: provider }));
+              const speech = status.speechProvider;
+              if (!status.source && speech && row.meetingId) setSpeechProviders((current) => ({ ...current, [row.meetingId as string]: speech }));
               const headline = status.headline;
               if (headline && row.meetingId) setHeadlines((current) => ({ ...current, [row.meetingId as string]: headline }));
               // A meeting this browser did not create has no known creation time; use the server's.
@@ -645,6 +649,7 @@ export function Home() {
                 const label = statusLabel(row.status) || (row.taskId ? "Working" : "");
                 const editing = editingKey === key;
                 const providerBadge = row.meetingId ? meetingProviderBadge(providers[row.meetingId] ?? null) : null;
+                const speechBadge = row.meetingId ? meetingSpeechBadge(speechProviders[row.meetingId] ?? null) : null;
                 return (
                   <div key={key} className="q-meeting">
                     {editing ? (
@@ -676,6 +681,7 @@ export function Home() {
                       <Link className="q-meeting-main" href={href}>
                         <span className="q-meeting-title">{title}</span>
                         {providerBadge ? <span className="q-badge" title={providerBadge.title}>{providerBadge.label}</span> : null}
+                        {speechBadge ? <span className="q-badge" title={speechBadge.title}>{speechBadge.label}</span> : null}
                         {row.filename && !sameName(title, row.filename) ? <span className="q-meeting-file">{row.filename}</span> : null}
                         {headline?.summary ? <span className="q-meeting-gist">{headline.summary}</span> : null}
                         {meta ? <span className="q-meeting-meta">{meta}</span> : null}

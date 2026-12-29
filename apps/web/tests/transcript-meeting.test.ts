@@ -78,6 +78,19 @@ test("get_meeting carries source and model_provider; a meeting without them has 
   assert.equal(recording.modelProvider, null);
 });
 
+test("get_meeting carries speech_provider; a meeting without it has null", () => {
+  // Bugs vs Fixes
+  // Bug: get_meeting can omit speech_provider, so the portal cannot name Fish or ElevenLabs for a recording.
+  // Fix: Parse a known speech family, and leave a missing value empty rather than inventing Fish.
+  const status = parseMeetingStatus(
+    { meeting: { meeting_id: "M1", status: "ready", speech_provider: "elevenlabs" } },
+    "M1",
+  );
+  assert.equal(status.speechProvider, "elevenlabs");
+  const recording = parseMeetingStatus({ meeting: { meeting_id: "M2", status: "ready" } }, "M2");
+  assert.equal(recording.speechProvider, null);
+});
+
 test("a moment opens the speech line that covers that time", () => {
   const spans = [
     { id: "a", kind: "speech", start_ms: 0, end_ms: 4000, raw_text: "one", text: "one", coarse: false, overlap: false, session_id: null, seam: false, speaker_hypothesis_id: "spk_0", speaker_label: null, speaker_identity: null },

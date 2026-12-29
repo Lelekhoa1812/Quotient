@@ -199,7 +199,7 @@ The call returns a task, not the finished graph. Poll `tasks/get`, then read `ta
 
 Arguments: `meeting_id`.
 
-Returns `status`, `prompt_release`, `review_counts` (`unresolved`, `contradicted`, `numeric_failed`), `artifacts` (`ledger`, `claims`, `counterevidence`, `entailment`, `coverage`, `exports`), `playback`, and `withheld`, plus additive `progress_message`, `updated_at`, `source_name`, `headline` and `failure_message` when present. No transcript and no claim wording.
+Returns `status`, `prompt_release`, `review_counts` (`unresolved`, `contradicted`, `numeric_failed`), `artifacts` (`ledger`, `claims`, `counterevidence`, `entailment`, `coverage`, `exports`), `playback`, and `withheld`, plus additive `progress_message`, `updated_at`, `source_name`, `headline` and `failure_message` when present. Additive `model_provider` and `speech_provider` name the recorded analysis and transcription families, or stay empty when the meeting never stored them. No transcript and no claim wording.
 
 Meeting status is `queued`, `working`, `ready`, `needs_review`, `cancelled`, or `failed`. A stored `ready` job that still has review items or a speech span with neither a published citation nor an omission is reported as `needs_review`.
 

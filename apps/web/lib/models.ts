@@ -92,6 +92,20 @@ export function meetingProviderBadge(provider: ModelProvider | null): { label: s
   return MEETING_PROVIDER_BADGE[provider] ?? null;
 }
 
+// Bugs vs Fixes
+// Bug: A recording stores Fish or ElevenLabs, but the list and meeting page never name that transcription family.
+// Fix: Return one badge for each free recorded speech family, and leave Sonic and a missing provider unlabelled.
+const MEETING_SPEECH_BADGE: Partial<Record<SpeechProvider, { label: string; title: string }>> = {
+  fish: { label: "Fish", title: "Transcribed with Fish Audio" },
+  elevenlabs: { label: "ElevenLabs", title: "Transcribed with ElevenLabs" },
+};
+
+/** Badge text for a stored recording's recorded transcription family. */
+export function meetingSpeechBadge(provider: SpeechProvider | null): { label: string; title: string } | null {
+  if (!provider) return null;
+  return MEETING_SPEECH_BADGE[provider] ?? null;
+}
+
 export function speechLabel(provider: SpeechProvider): string {
   return SPEECH_LABEL[provider];
 }

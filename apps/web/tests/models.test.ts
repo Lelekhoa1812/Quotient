@@ -9,6 +9,7 @@ import {
   nimChoice,
   normalisePreference,
   meetingProviderBadge,
+  meetingSpeechBadge,
   parseModelOptions,
   parsePreference,
   providerModels,
@@ -201,6 +202,20 @@ test("a recorded free analysis family is named on the meetings list and the meet
   assert.match(home, /meetingProviderBadge/);
   assert.match(workspace, /meetingProviderBadge/);
   assert.doesNotMatch(home, /providers\[row\.meetingId\] === "nim"/);
+});
+
+test("a recorded free speech family is named on the meetings list and the meeting page", () => {
+  // Bugs vs Fixes
+  // Bug: A recording stores Fish or ElevenLabs, but the list and meeting page never name that transcription family.
+  // Fix: Require one badge helper to name Fish and ElevenLabs, and to leave Sonic and a missing provider unlabelled.
+  assert.deepEqual(meetingSpeechBadge("fish"), { label: "Fish", title: "Transcribed with Fish Audio" });
+  assert.deepEqual(meetingSpeechBadge("elevenlabs"), { label: "ElevenLabs", title: "Transcribed with ElevenLabs" });
+  assert.equal(meetingSpeechBadge("sonic"), null);
+  assert.equal(meetingSpeechBadge(null), null);
+  const home = readFileSync(new URL("../components/home.tsx", import.meta.url), "utf8");
+  const workspace = readFileSync(new URL("../components/meeting/workspace.tsx", import.meta.url), "utf8");
+  assert.match(home, /meetingSpeechBadge/);
+  assert.match(workspace, /meetingSpeechBadge/);
 });
 
 test("settings pins name Fish and NIM while those families are selected", () => {

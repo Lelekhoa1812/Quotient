@@ -28,6 +28,7 @@ import {
   type MeetingSource,
   type MeetingStatus,
   type ModelProvider,
+  type SpeechProvider,
   type Playback,
   type RawTranscript,
   type ScreenView,
@@ -119,6 +120,7 @@ export function emptyGraph(): GraphPage {
     screens: [],
     source: null,
     modelProvider: null,
+    speechProvider: null,
     next_cursor: null,
   };
 }
@@ -201,6 +203,7 @@ export function parseGraph(result: unknown, meetingId: string): GraphPage {
     screens: parseScreens(graph.screens),
     source: parseSource(graph.source),
     modelProvider: parseModelProvider(graph.model_provider),
+    speechProvider: parseSpeechProvider(graph.speech_provider),
     next_cursor: asString(graph.next_cursor) ?? asString(graph.nextCursor),
   };
 }
@@ -241,6 +244,7 @@ export function mergeGraph(base: GraphPage, page: GraphPage): GraphPage {
     screens: page.screens.length > 0 ? page.screens : base.screens,
     source: page.source ?? base.source,
     modelProvider: page.modelProvider ?? base.modelProvider,
+    speechProvider: page.speechProvider ?? base.speechProvider,
     next_cursor: page.next_cursor,
   };
 }
@@ -282,6 +286,7 @@ export function parseMeetingStatus(result: unknown, fallbackId: string): Meeting
     identity: parseIdentityState(meeting.identity),
     source: parseSource(meeting.source),
     modelProvider: parseModelProvider(meeting.model_provider),
+    speechProvider: parseSpeechProvider(meeting.speech_provider),
   };
 }
 
@@ -311,6 +316,11 @@ export function parseSource(value: unknown): MeetingSource | null {
 /** The model family that analysed a meeting; anything else is unknown (null). */
 export function parseModelProvider(value: unknown): ModelProvider | null {
   return value === "bedrock" || value === "nim" || value === "groq" || value === "openrouter" ? value : null;
+}
+
+/** The speech family that transcribed a recording; anything else is unknown (null). */
+export function parseSpeechProvider(value: unknown): SpeechProvider | null {
+  return value === "sonic" || value === "fish" || value === "elevenlabs" ? value : null;
 }
 
 /**

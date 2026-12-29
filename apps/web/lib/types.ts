@@ -249,6 +249,8 @@ export type GraphPage = {
   source: MeetingSource | null;
   /** The model family that analysed the meeting; null when the service did not say. */
   modelProvider: ModelProvider | null;
+  /** The speech family that transcribed the recording; null when the service did not say. */
+  speechProvider: SpeechProvider | null;
   spans: Span[];
   claims: Claim[];
   findings: Finding[];
@@ -302,6 +304,8 @@ export type MeetingStatus = {
   source: MeetingSource | null;
   /** The model family that analysed the meeting; null when the service did not say. */
   modelProvider: ModelProvider | null;
+  /** The speech family that transcribed the recording; null when the service did not say. */
+  speechProvider: SpeechProvider | null;
 };
 
 export type ContextUseStatus = "pending" | "ready" | "skipped" | "failed";
