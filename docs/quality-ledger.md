@@ -2540,3 +2540,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the Nano Omni Settings note commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `4ce970f`. The working tree is clean.
 
 **Verified:** Those docs still named `98c234f`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `98c234f` is neither HEAD nor parent. After the change, those docs name `4ce970f`. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Settings names the latest Groq key restriction and rate-limit results (2026-12-29)
+
+**Decision.** The Groq catalogue notes keep the role sentences and name the latest probes: 20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted.
+
+**Verified:** The catalogue notes still said `Fast Groq passes.` and `Stronger Groq reasoning.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on the missing restriction sentence. After the change, live Settings shows `Fast Groq passes. Latest schema probe: keys 1-2 and 4-6 restricted; keys 3 and 7 daily rate limited.` and `Stronger Groq reasoning. Latest schema probe: keys 1-2 and 4-6 restricted; keys 3 and 7 schema ok.` NVIDIA NIM and Fish Audio were restored after the check. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.

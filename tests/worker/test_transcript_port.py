@@ -176,6 +176,15 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     nano = next(item for item in options["nim_models"] if item["id"] == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")
     assert "two consecutive schema reads validated on keys 1-7" in nano["notes"]
     assert "vision timed out on keys 1-7" in nano["notes"]
+    # Bugs vs Fixes
+    # Bug: The Groq catalogue notes can omit the latest key restriction and rate-limit probes.
+    # Fix: Require both Groq notes to name those latest results.
+    groq_20b = next(item for item in options["family_models"] if item["id"] == "openai/gpt-oss-20b")
+    groq_120b = next(item for item in options["family_models"] if item["id"] == "openai/gpt-oss-120b")
+    assert "keys 1-2 and 4-6 restricted" in groq_20b["notes"]
+    assert "keys 3 and 7 daily rate limited" in groq_20b["notes"]
+    assert "keys 1-2 and 4-6 restricted" in groq_120b["notes"]
+    assert "keys 3 and 7 schema ok" in groq_120b["notes"]
     assert json.dumps(options)  # plain data
 
 
