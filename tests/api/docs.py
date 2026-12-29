@@ -255,15 +255,17 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     blocking = steps.split("## What is blocking", 1)[1].split("## The confirming run", 1)[0]
     confirming = steps.split("## The confirming run", 1)[1].split("## How to score it", 1)[0]
     # Bugs vs Fixes
-    # Bug: The blocking paragraph can keep an older Super VL vision key split after a later probe returns 429 on more keys.
-    # Fix: Require the latest mixed result: 429 on keys 1-4 and 503 on keys 5-7.
+    # Bug: The blocking paragraph can keep an older Super VL vision key split after a later probe returns 429 on fewer keys.
+    # Fix: Require the latest mixed result: 429 on keys 1-3 and 503 on keys 4-7.
     assert "429/503" not in blocking
     assert "NIM Super VL vision is 503" not in blocking
     assert "NIM Super VL vision is 503" not in confirming
     assert "NIM Super VL vision is 429 on key 1 and 503 on keys 2-7" not in blocking
     assert "NIM Super VL vision is 429 on key 1 and 503 on keys 2-7" not in confirming
-    assert "NIM Super VL vision is 429 on keys 1-4 and 503 on keys 5-7" in blocking
-    assert "NIM Super VL vision is 429 on keys 1-4 and 503 on keys 5-7" in confirming
+    assert "NIM Super VL vision is 429 on keys 1-4 and 503 on keys 5-7" not in blocking
+    assert "NIM Super VL vision is 429 on keys 1-4 and 503 on keys 5-7" not in confirming
+    assert "NIM Super VL vision is 429 on keys 1-3 and 503 on keys 4-7" in blocking
+    assert "NIM Super VL vision is 429 on keys 1-3 and 503 on keys 4-7" in confirming
     assert "Nano Omni vision timed out" in blocking
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in blocking
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in confirming
@@ -776,11 +778,12 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "key 1 HTTP 429; key 2 schema ok" not in evidence
     assert "text HTTP 200" in evidence
     # Bugs vs Fixes
-    # Bug: Model-routing evidence can keep an older Super VL vision key split after a later probe returns 429 on more keys.
+    # Bug: Model-routing evidence can keep an older Super VL vision key split after a later probe returns 429 on fewer keys.
     # Fix: Require the latest mixed Super VL vision result in the evidence table.
     assert "vision HTTP 503" not in evidence
     assert "vision HTTP 429 on key 1 and 503 on keys 2-7" not in evidence
-    assert "vision HTTP 429 on keys 1-4 and 503 on keys 5-7" in evidence
+    assert "vision HTTP 429 on keys 1-4 and 503 on keys 5-7" not in evidence
+    assert "vision HTTP 429 on keys 1-3 and 503 on keys 4-7" in evidence
     # Bugs vs Fixes
     # Bug: The Nano Omni evidence row can keep schema ok after a later Kollab schema probe times out on every key.
     # Fix: Require the latest Nano Omni timeout in the evidence table.
