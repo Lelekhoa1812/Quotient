@@ -185,6 +185,11 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     assert "keys 3 and 7 daily rate limited" in groq_20b["notes"]
     assert "keys 1-2 and 4-6 restricted" in groq_120b["notes"]
     assert "keys 3 and 7 schema ok" in groq_120b["notes"]
+    # Bugs vs Fixes
+    # Bug: The Particle catalogue note can omit the latest Kollab schema reads after those reads validate twice.
+    # Fix: Require the note to name those two consecutive validated reads.
+    particle = next(item for item in options["family_models"] if item["id"] == "particle-ai/particle-1:free")
+    assert "two consecutive Kollab schema reads validated" in particle["notes"]
     assert json.dumps(options)  # plain data
 
 

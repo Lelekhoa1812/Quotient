@@ -2552,3 +2552,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the Groq Settings notes commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `b0ac667`. The working tree is clean.
 
 **Verified:** Those docs still named `4ce970f`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `4ce970f` is neither HEAD nor parent. After the change, those docs name `b0ac667`. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Settings names the latest Particle schema reads (2026-12-29)
+
+**Decision.** The Particle catalogue note keeps Particle as the OpenRouter fallback and names the latest probes: two consecutive Kollab schema reads validated.
+
+**Verified:** The catalogue note still said `Quality fallback; may rate-limit.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on the missing schema sentence. After the change, live Settings shows `Quality fallback; may rate-limit. Latest schema probe: two consecutive Kollab schema reads validated.` NVIDIA NIM and Fish Audio were restored after the check. A confirming NIM+Fish run stays blocked. Latest vision recheck: NIM Super VL vision HTTP 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7; Nano Omni vision timed out on keys 1-7; OpenRouter Super VL vision HTTP 503 on keys 1-7. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
