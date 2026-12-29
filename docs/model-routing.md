@@ -65,5 +65,5 @@ return no visible answer.
   (`fish` | `elevenlabs`) and `model_overrides` (`{ slm?, llm? }`, proven models of that family only).
   `model_options` lists providers, availability and the model list. Server default: `QUOTIENT_MODEL_PROVIDER`
   (unset = NIM) and `QUOTIENT_SPEECH_PROVIDER` (unset = Fish).
-- Row: `model_provider`, `model_overrides`. Reindex reuses the row's provider.
+- Row: `model_provider`, `model_overrides`. Reindex reuses the row's provider. `get_meeting` names recorded `model_overrides`, or stays empty when the meeting never stored them.
 - AWS: secret `axion-meeting-staging/nim` (JSON `{"keys": ["nvapi-…", …]}`), read by the API and worker roles only.

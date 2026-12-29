@@ -44,6 +44,22 @@ def _recorded_provider(value):
 def _recorded_speech(value):
     return value if value in _SPEECH else None
 
+
+# Bugs vs Fixes
+# Bug: A stored meeting records model_overrides, but the projection omits them, so a partner cannot name the models the analysis was asked to use.
+# Fix: Keep requested slm and llm model ids, and leave a missing or empty override empty rather than inventing a default model.
+def _recorded_overrides(value):
+    if not isinstance(value, dict):
+        return None
+    recorded = {}
+    for role in ("slm", "llm"):
+        model = value.get(role)
+        if isinstance(model, str):
+            text = model.strip()
+            if text:
+                recorded[role] = text[:100]
+    return recorded or None
+
 _DENY_KEYS = frozenset(
     {
         "owner",
@@ -174,6 +190,7 @@ def project_meeting(raw: dict) -> dict:
         "source": source,
         "model_provider": _recorded_provider(raw.get("model_provider")),
         "speech_provider": _recorded_speech(raw.get("speech_provider")),
+        "model_overrides": _recorded_overrides(raw.get("model_overrides")),
         "synthesis_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
         "dissent_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
     }
@@ -216,6 +233,7 @@ def project_meeting(raw: dict) -> dict:
         "source": source,
         "model_provider": _recorded_provider(raw.get("model_provider")),
         "speech_provider": _recorded_speech(raw.get("speech_provider")),
+        "model_overrides": _recorded_overrides(raw.get("model_overrides")),
         "task_id": _task_id(raw.get("object_key")),
         "context": _context_view(raw.get("context")),
         "failure_message": _safe_failure(cleaned.get("failure_message")),
@@ -270,6 +288,7 @@ def summary(projected: dict) -> dict:
         result["source"] = projected["source"]  # additive: transcript meetings have no recording
     result["model_provider"] = _recorded_provider(projected.get("model_provider"))  # additive
     result["speech_provider"] = _recorded_speech(projected.get("speech_provider"))  # additive
+    result["model_overrides"] = _recorded_overrides(projected.get("model_overrides"))  # additive
     if projected.get("context"):
         result["context"] = projected["context"]  # additive: what reference material the analysis was given
     identity = projected.get("identity") or {}
@@ -316,6 +335,7 @@ def page_graph(graph: dict, offset: int, page_size: int) -> tuple[dict, int | No
                 "source": graph.get("source"),
                 "model_provider": _recorded_provider(graph.get("model_provider")),
                 "speech_provider": _recorded_speech(graph.get("speech_provider")),
+                "model_overrides": _recorded_overrides(graph.get("model_overrides")),
             }
         )
     more = False

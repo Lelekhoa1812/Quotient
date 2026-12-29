@@ -189,6 +189,7 @@ class JobBoard:
             families = {
                 "model_provider": payload.get("model_provider"),
                 "speech_provider": payload.get("speech_provider"),
+                "model_overrides": payload.get("model_overrides"),
             }
         purpose = self._recorded_purpose(job)
         if kind == "transcript":
@@ -198,6 +199,7 @@ class JobBoard:
                 "status": payload.get("status"),
                 "model_provider": families.get("model_provider"),
                 "speech_provider": families.get("speech_provider"),
+                "model_overrides": families.get("model_overrides"),
                 "purpose": purpose,
                 "transcript": payload.get("transcript") or {"audio": "", "video": ""},
             }
@@ -219,6 +221,7 @@ class JobBoard:
             "status": payload.get("status"),
             "model_provider": families.get("model_provider"),
             "speech_provider": families.get("speech_provider"),
+            "model_overrides": families.get("model_overrides"),
             "purpose": purpose,
             "analysis": analysis,
         }
@@ -226,7 +229,7 @@ class JobBoard:
     def _recorded_families(self, job: dict) -> dict:
         meeting_id = job.get("meeting_id")
         subject = job.get("subject")
-        empty = {"model_provider": None, "speech_provider": None}
+        empty = {"model_provider": None, "speech_provider": None, "model_overrides": None}
         if not isinstance(meeting_id, str) or not meeting_id or not isinstance(subject, str):
             return empty
         raw = self.port.meeting(meeting_id, subject)  # type: ignore[attr-defined]
@@ -238,6 +241,10 @@ class JobBoard:
         return {
             "model_provider": projected.get("model_provider"),
             "speech_provider": projected.get("speech_provider"),
+            # Bugs vs Fixes
+            # Bug: Job status copies the job row and never reads recorded model overrides.
+            # Fix: Project recorded slm and llm model ids from the meeting, and leave a missing override empty.
+            "model_overrides": projected.get("model_overrides"),
         }
 
     def _recorded_purpose(self, job: dict) -> str | None:
@@ -297,6 +304,7 @@ class JobBoard:
         graph = projected.get("graph") if isinstance(projected.get("graph"), dict) else {}
         status = projected.get("status") if isinstance(projected.get("status"), str) else job["status"]
         body = partner_graph(job_id, status, graph)
+        body["model_overrides"] = projected.get("model_overrides")
         body["purpose"] = self._recorded_purpose(job)
         return body
 

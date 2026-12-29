@@ -104,6 +104,19 @@ class MemoryPort:
             if speech_provider in _SPEECH:
                 row["speech_provider"] = speech_provider
             # Bugs vs Fixes
+            # Bug: MemoryPort.submit accepts model_overrides, then drops them, so get_meeting cannot name the models the partner requested.
+            # Fix: Store requested slm and llm model ids, and leave a missing override empty rather than inventing a default model.
+            if isinstance(model_overrides, dict):
+                recorded = {}
+                for role in ("slm", "llm"):
+                    model = model_overrides.get(role)
+                    if isinstance(model, str):
+                        text = model.strip()
+                        if 1 <= len(text) <= 100:
+                            recorded[role] = text
+                if recorded:
+                    row["model_overrides"] = recorded
+            # Bugs vs Fixes
             # Bug: MemoryPort.submit accepts purpose, then drops it, so get_meeting cannot name what the partner said the meeting is about.
             # Fix: Store a stripped purpose of at most 2000 characters, and leave a missing purpose empty rather than inventing context.
             text = purpose.strip()[:2000] if isinstance(purpose, str) else ""

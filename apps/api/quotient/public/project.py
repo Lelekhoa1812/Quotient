@@ -59,6 +59,10 @@ def project_result(raw: dict, outputs: dict, *, job_id: str) -> dict:
         "model_provider": projected.get("model_provider"),
         "speech_provider": projected.get("speech_provider"),
         # Bugs vs Fixes
+        # Bug: A public result stores model_overrides on the meeting, but the job body omits them.
+        # Fix: Copy recorded slm and llm model ids, and leave a missing override empty.
+        "model_overrides": projected.get("model_overrides"),
+        # Bugs vs Fixes
         # Bug: A public result stores the requested purpose on the meeting, but the job body omits it.
         # Fix: Copy a recorded purpose, and leave a missing purpose empty.
         "purpose": _recorded_purpose(projected.get("context")),

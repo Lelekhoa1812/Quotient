@@ -611,6 +611,11 @@ def test_api_contract_names_nim_and_fish_as_the_public_job_defaults():
     # Bug: A public job can store a requested purpose, but the HTTP contract omitted that GET names it.
     # Fix: Require the receive section to name the recorded purpose.
     assert "`purpose`" in receive
+    # Bugs vs Fixes
+    # Bug: A public job can sit on a meeting that recorded model overrides, but the HTTP contract omitted that GET names them.
+    # Fix: Require the receive section to name the recorded model overrides, and keep POST from accepting that field.
+    assert "`model_overrides`" in receive
+    assert "model_overrides" not in send
 
 
 def test_api_contract_does_not_claim_local_uploads_are_signed_bucket_puts():
@@ -1036,6 +1041,18 @@ def test_mcp_get_meeting_says_the_fallback_ledger_stores_a_requested_purpose():
     # Fix: Require get_meeting and the architecture worker boundary to say the fallback ledger stores a requested purpose.
     assert "fallback ledger stores a requested purpose" in section
     assert "fallback ledger stores a requested purpose" in architecture
+
+
+def test_mcp_get_meeting_says_the_fallback_ledger_stores_a_requested_model_override():
+    mcp = (ROOT / "MCP.md").read_text()
+    section = mcp.split("### `get_meeting`", 1)[1].split("### ", 1)[0]
+    architecture = (ROOT / "docs" / "architecture" / "ARCHITECTURE.md").read_text()
+    # Bugs vs Fixes
+    # Bug: The partner contract can omit that get_meeting names recorded model overrides, so a reader cannot see why a requested slm or llm is readable after submit.
+    # Fix: Require get_meeting and the architecture worker boundary to say the fallback ledger stores a requested model override.
+    assert "`model_overrides`" in section
+    assert "fallback ledger stores a requested model override" in section
+    assert "fallback ledger stores a requested model override" in architecture
 
 
 def test_mcp_get_meeting_says_the_fallback_ledger_stores_a_requested_family():

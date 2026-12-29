@@ -172,6 +172,48 @@ def test_submit_meeting_records_a_requested_purpose_and_leaves_a_missing_one_emp
         assert empty.get("context") in (None, {})
 
 
+def test_submit_meeting_records_requested_model_overrides_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: MemoryPort.submit accepts model_overrides, then drops them, and get_meeting never names a recorded override, so a partner cannot read back the models they requested.
+    # Fix: Store requested slm and llm model ids, project them on get_meeting, and leave a missing override empty rather than inventing a default model.
+    port = MemoryPort()
+    app = create_app(auth_bypass=True, port=port, environ={})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        named = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {
+                    "object_key": "derivatives/meeting.mp4",
+                    "upload_complete": True,
+                    "model_provider": "nim",
+                    "model_overrides": {"slm": "poolside/laguna-xs-2.1"},
+                },
+            },
+        )
+        meeting_id = json.loads(named["result"]["content"][0]["text"])["meeting_id"]
+        meeting = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": meeting_id}})
+        body = meeting["result"]["structuredContent"]
+        assert body["model_overrides"] == {"slm": "poolside/laguna-xs-2.1"}
+
+        bare = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {"object_key": "derivatives/other.mp4", "upload_complete": True},
+            },
+        )
+        bare_id = json.loads(bare["result"]["content"][0]["text"])["meeting_id"]
+        missing = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": bare_id}})
+        empty = missing["result"]["structuredContent"]
+        assert empty["model_overrides"] is None
+
+
 def test_submit_meeting_refuses_an_unowned_upload_and_a_playback_copy():
     port = MemoryPort()
     app = create_app(auth_bypass=True, port=port, environ={})

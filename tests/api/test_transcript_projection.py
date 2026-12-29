@@ -29,6 +29,18 @@ def test_recording_meeting_is_unchanged():
     assert summary(projected)["model_provider"] is None and "source" not in summary(projected)
 
 
+def test_a_stored_meeting_names_recorded_model_overrides_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: A stored meeting records model_overrides, but the projection omits them, so get_meeting cannot name the models the analysis was asked to use.
+    # Fix: Keep requested slm and llm model ids, and leave a missing or empty override empty rather than inventing a default model.
+    projected = project_meeting(row(object_key="uploads/t1/call.mp4", model_overrides={"slm": "poolside/laguna-xs-2.1", "llm": "nvidia/nemotron-3.5-super-vl-120b-a12b"}))
+    assert projected["model_overrides"] == {"slm": "poolside/laguna-xs-2.1", "llm": "nvidia/nemotron-3.5-super-vl-120b-a12b"}
+    assert summary(projected)["model_overrides"] == {"slm": "poolside/laguna-xs-2.1", "llm": "nvidia/nemotron-3.5-super-vl-120b-a12b"}
+    empty = project_meeting(row(object_key="uploads/t1/call.mp4"))
+    assert empty["model_overrides"] is None
+    assert summary(empty)["model_overrides"] is None
+
+
 def test_a_stored_meeting_with_no_recorded_provider_is_not_projected_as_nim():
     projected = project_meeting(row(object_key="uploads/t1/call.mp4"))
     assert projected["model_provider"] is None
