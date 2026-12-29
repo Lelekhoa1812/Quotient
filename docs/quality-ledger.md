@@ -2325,6 +2325,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still said the working tree was dirty for the benchmark protocol, docs, and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `a45a41e`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 204. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
 
+## Architecture and next steps name HEAD dcbcb62 (2026-12-29)
+
+**Decision.** After `dcbcb62`, porcelain was empty. The preservation ledger, architecture intro, gaps, and next-steps name `dcbcb62` and say the working tree is clean.
+
+**Verified:** Those docs still named `a45a41e`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `a45a41e` is neither HEAD nor parent. After the change, those docs name `dcbcb62`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 205. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 75 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
