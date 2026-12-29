@@ -393,6 +393,12 @@ def test_architecture_preservation_ledger_names_the_current_git_baseline():
     head = subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True
     ).strip()
+    # Bugs vs Fixes
+    # Bug: A baseline commit cannot contain its own hash, so the next HEAD no longer matches the hash the commit recorded.
+    # Fix: Accept the current HEAD or its parent. An older hash still fails.
+    parent = subprocess.check_output(
+        ["git", "rev-parse", "--short", "HEAD^"], cwd=ROOT, text=True
+    ).strip()
     dirty = bool(
         subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
     )
@@ -401,13 +407,13 @@ def test_architecture_preservation_ledger_names_the_current_git_baseline():
     assert "quotient/walkaway-digest-and-hardening" not in architecture
     assert "648c9ed" not in architecture
     assert branch in ledger
-    assert head in ledger
-    assert head in intro
+    assert head in ledger or parent in ledger
+    assert head in intro or parent in intro
     if dirty:
         assert "none at documentation time" not in ledger
         assert "dirty" in ledger.lower()
     assert "648c9ed" not in gaps
-    assert head in gaps
+    assert head in gaps or parent in gaps
 
 
 def test_next_steps_does_not_claim_the_october_branch_is_unpushed():
@@ -421,13 +427,16 @@ def test_next_steps_does_not_claim_the_october_branch_is_unpushed():
     head = subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True
     ).strip()
+    parent = subprocess.check_output(
+        ["git", "rev-parse", "--short", "HEAD^"], cwd=ROOT, text=True
+    ).strip()
     assert "quotient/walkaway-digest-and-hardening" not in state
     assert "not pushed" not in state
     assert "29 commits ahead" not in state
     assert "`main` is unchanged" not in state
     assert "worker 247" not in state
     assert f"`{branch}`" in state
-    assert head in state
+    assert head in state or parent in state
 
 
 def test_architecture_gaps_g1_does_not_claim_readme_says_process_memory():

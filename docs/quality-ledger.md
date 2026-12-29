@@ -2168,3 +2168,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** Two consecutive Particle Kollab frame schema reads validated. A confirming NIM+Fish run still waits until NIM-path schema reads stay up.
 
 **Verified:** `docs/next-steps.md` and `docs/model-routing.md` still said one Particle schema read validated and the next HTTP 429. Latest probes: NIM Super VL text 200, NIM Super VL vision 503, Nano Omni timed out, OpenRouter Super VL vision 503, Particle schema validated twice with `shown=True` and `kind=ui`. The next-steps and model-routing tests failed red on the old mixed Particle sentences. After the change, those docs name the two validated Particle reads. Worker suite: 596 passed, 1 skipped. API: 198. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps name HEAD 757182c (2026-12-29)
+
+**Decision.** The preservation ledger, G9, and the repository-state section name `757182c`. A baseline commit cannot contain its own hash, so the docs tests also accept that commit's parent after the update is committed.
+
+**Verified:** Those docs still named `d09cd2a` and a dirty analysis tree. The preservation and next-steps tests failed red on missing `757182c`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 198. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
