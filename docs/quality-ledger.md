@@ -2822,3 +2822,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The owner allowed the local FreeRouter gateway as the last frame reader, and decided the open owner items: keep `[likely]` labels, no upload quota for now, and deploy staging without a sign-in in front of the portal. On a local NIM run with a gateway key, a frame NIM cannot read goes to `fr-vision`; the meeting names how many frames the gateway read, on a cached replay too. Staging never uses the gateway.
 
 **Verified:** NIM had no working picture model: Super VL HTTP 503, Nano Omni and Kimi timed out, Gemma 404, GLM 429. `tests/worker/test_gateway.py` and the new ingest test failed red before `bedrock/gateway.py` existed. The real `frame` prompt and schema then validated three times in a row on a Kollab frame through the fallback (11.6, 7.2 and 7.2 s). Worker suite: 602 passed, 1 skipped. API: 228.
+
+## Staging can build and read its keys, and cannot call Bedrock (2026-12-29)
+
+**Decision.** The API and worker images no longer copy a `cache/` folder that does not exist (which also kept local meeting data out of images). Fish keys come from a secret `axion-meeting-staging/fish`, read like the NIM one. No staging role can invoke a Bedrock model: the grants are gone and every role denies `bedrock:*`.
+
+**Verified:** `tests/worker/test_fish_keys.py` failed red (3 of 4) before the loader changed. `cdk synth` succeeds; the only Bedrock statements in the template are three Denies. Worker suite: 606 passed, 1 skipped. API: 228. Not deployed yet.

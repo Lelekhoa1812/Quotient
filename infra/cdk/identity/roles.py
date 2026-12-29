@@ -1,16 +1,11 @@
 # Motivation vs Logic
-# Motivation: Split data-plane credentials so the chart sandbox cannot call
-# Bedrock or write outside its prefix, and so model invokes stay on the locked
-# profiles. Local analysis still runs inside the API process. Staging analysis
-# runs on the worker Lambda or a one-off Fargate task, so the worker role needs
-# those same invokes or every recording fails at the first model call.
-# Logic: Three roles assumed by Lambda and the retained Fargate tasks. Tokyo InvokeModel and
-# InvokeModelWithBidirectionalStream exist only on
-# amazon.nova-2-5-sonic. Sydney InvokeModel and InvokeModelWithResponseStream
-# cover the Pegasus profile, the Haiku profile, the Haiku fallback, and the
-# foundation-model ARNs those profiles require. An explicit deny blocks every
-# other Tokyo foundation-model invoke.
-# API and worker are denied writes under artifacts/sandbox/. The sandbox role
+# Motivation: Split data-plane credentials so the chart sandbox cannot write
+# outside its prefix. The owner forbids AWS Bedrock spend, so no role may invoke
+# a Bedrock model. Text analysis runs on NVIDIA NIM and transcription on Fish
+# Audio, both keyed from Secrets Manager.
+# Logic: Three roles assumed by Lambda and the retained Fargate tasks. Every role
+# carries an explicit deny on bedrock:*, so a later grant cannot quietly reopen
+# model spend. API and worker are denied writes under sandbox/. The sandbox role
 # allows object I/O only on that prefix and denies bedrock, DynamoDB, Step
 # Functions, SQS, and Secrets Manager. SendTask* remains resource "*" because
 # those actions do not support resource-level permissions.
@@ -20,14 +15,7 @@ from aws_cdk import aws_s3 as s3, aws_secretsmanager as secretsmanager, aws_sqs 
 from aws_cdk import aws_stepfunctions as sfn
 from constructs import Construct
 
-from quotient.names import (
-    PREFIX,
-    SANDBOX_PREFIX,
-    SONIC_REGION,
-    global_foundation_arns,
-    sydney_profile_arns,
-    tokyo_sonic_arn,
-)
+from quotient.names import PREFIX, SANDBOX_PREFIX
 
 _SANDBOX_OBJECT_ACTIONS = [
     "s3:GetObject",
@@ -67,7 +55,8 @@ class TaskRoles(Construct):
         self.api = self._role("Api", "api")
         self.worker = self._role("Worker", "worker")
         self.sandbox = self._role("Sandbox", "sandbox")
-        self._deny_bedrock(self.sandbox)
+        for role in (self.api, self.worker, self.sandbox):
+            self._deny_bedrock(role)
         for table in tables:
             table.grant_read_write_data(self.api)
             table.grant_read_write_data(self.worker)
@@ -85,8 +74,6 @@ class TaskRoles(Construct):
                 )
             )
         partner_secret.grant_read(self.api)
-        self._grant_models(self.api)
-        self._grant_models(self.worker)
         self._sandbox_prefix(sandbox_objects)
         self._sandbox_data_plane_deny()
 
@@ -199,42 +186,6 @@ class TaskRoles(Construct):
                 effect=iam.Effect.DENY,
                 actions=["bedrock:*"],
                 resources=["*"],
-            )
-        )
-
-    def _grant_models(self, role: iam.Role) -> None:
-        sonic = tokyo_sonic_arn()
-        role.add_to_policy(
-            iam.PolicyStatement(
-                sid="TokyoSonicOnly",
-                actions=[
-                    "bedrock:InvokeModel",
-                    "bedrock:InvokeModelWithBidirectionalStream",
-                ],
-                resources=[sonic],
-            )
-        )
-        role.add_to_policy(
-            iam.PolicyStatement(
-                sid="SydneyGlobalProfiles",
-                actions=[
-                    "bedrock:InvokeModel",
-                    "bedrock:InvokeModelWithResponseStream",
-                ],
-                resources=[*sydney_profile_arns(), *global_foundation_arns()],
-            )
-        )
-        role.add_to_policy(
-            iam.PolicyStatement(
-                sid="DenyTokyoExceptSonic",
-                effect=iam.Effect.DENY,
-                actions=[
-                    "bedrock:InvokeModel",
-                    "bedrock:InvokeModelWithResponseStream",
-                    "bedrock:InvokeModelWithBidirectionalStream",
-                ],
-                not_resources=[sonic],
-                conditions={"StringEquals": {"aws:RequestedRegion": SONIC_REGION}},
             )
         )
 

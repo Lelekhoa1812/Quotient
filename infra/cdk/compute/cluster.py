@@ -36,17 +36,10 @@ from quotient.names import (
     API_PORT,
     WEB_PORT,
     DERIVATIVES_PREFIX,
-    GLOBAL_PROFILES,
     IMAGE_TAG,
-    LLM_FALLBACK_PROFILE,
-    LLM_PROFILE,
-    PEGASUS_PROFILE,
     PREFIX,
     REGION,
     SANDBOX_PREFIX,
-    SLM_PROFILE,
-    SONIC_MODEL_ID,
-    SONIC_REGION,
 )
 from storage.buckets import MeetingBuckets
 from storage.tables import MeetingTables
@@ -136,6 +129,12 @@ class MeetingCompute(Construct):
         self.nim_secret = secretsmanager.Secret.from_secret_name_v2(self, "NimKeys", f"{PREFIX}/nim")
         self.nim_secret.grant_read(roles.api)
         self.nim_secret.grant_read(roles.worker)
+
+        # Fish Audio keys for transcription, stored the same way as the NIM keys: a hand-made secret named
+        # axion-meeting-staging/fish holding {"keys": [...]}, read-only for the API and the worker.
+        self.fish_secret = secretsmanager.Secret.from_secret_name_v2(self, "FishKeys", f"{PREFIX}/fish")
+        self.fish_secret.grant_read(roles.api)
+        self.fish_secret.grant_read(roles.worker)
 
         # S3 CORS
         for bucket in (buckets.media, buckets.artifacts):
@@ -406,6 +405,7 @@ class MeetingCompute(Construct):
             "SANDBOX_PREFIX": SANDBOX_PREFIX,
             "PARTNER_SECRET_ARN": auth.partner_secret.secret_arn,
             "NIM_SECRET_ARN": f"{PREFIX}/nim",
+            "FISH_SECRET_ARN": f"{PREFIX}/fish",
         }
 
     def _worker_environment(
@@ -430,13 +430,7 @@ class MeetingCompute(Construct):
             "SANDBOX_PREFIX": SANDBOX_PREFIX,
             "WORK_QUEUE_URL": work.queue_url,
             "NIM_SECRET_ARN": f"{PREFIX}/nim",
-            "BEDROCK_REGION": REGION,
-            "BEDROCK_SONIC_MODEL_ID": SONIC_MODEL_ID,
-            "BEDROCK_SONIC_REGION": SONIC_REGION,
-            "BEDROCK_PEGASUS_PROFILE": PEGASUS_PROFILE,
-            "BEDROCK_LLM_PROFILE": LLM_PROFILE,
-            "BEDROCK_SLM_PROFILE": SLM_PROFILE,
-            "BEDROCK_LLM_FALLBACK_PROFILE": LLM_FALLBACK_PROFILE,
+            "FISH_SECRET_ARN": f"{PREFIX}/fish",
             "CLUSTER_ARN": self.cluster.cluster_arn,
             "SANDBOX_TASK_DEFINITION_ARN": self.sandbox_task.task_definition_arn,
             "SANDBOX_SECURITY_GROUP_ID": self.sandbox_sg.security_group_id,

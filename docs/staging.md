@@ -52,6 +52,8 @@ Lambda cannot read the attestation manifest `buildx` adds by default, so `--prov
 
 **NVIDIA NIM keys** live in Secrets Manager secret `axion-meeting-staging/nim` as `{"keys": ["nvapi-...", ...]}`. The stack grants read to the API and worker roles and passes the name as `NIM_SECRET_ARN`. Create or rotate it with `aws secretsmanager put-secret-value`; never put the keys in an environment variable.
 
+**Fish Audio keys** live in Secrets Manager secret `axion-meeting-staging/fish` as `{"keys": ["...", ...]}`. The stack grants read to the API and worker roles and passes the name as `FISH_SECRET_ARN`. Create or rotate it with `aws secretsmanager put-secret-value`; never put the keys in an environment variable.
+
 **Uploads and Lambda instances.** A task lives in the memory of one Lambda instance, so the portal does not wait for an upload inside a task. It asks `submit_meeting` for a signed target (no task), uploads the file straight to S3, then calls `submit_meeting` with the stored key and follows the meeting by id. A target issued this way is bound to the signed-in person, and only that person can submit it.
 
 **Removing test meetings.** The portal's trash icon only hides a meeting in that browser. To remove a meeting from the shared store, use the operator script, which dry-runs unless `--apply` is given, backs up the stored document to `.local/run/`, refuses meetings still queued or working, and leaves a tombstone so no warm process can write the meeting back:
@@ -157,12 +159,12 @@ Queue `axion-meeting-staging-work`. Eight receives, then `axion-meeting-staging-
 
 | Role | What it can do |
 | --- | --- |
-| `axion-meeting-staging-api` | Tables, presign on media and artifacts, read the partner secret and the NIM secret. Writes under `sandbox/` are denied. |
-| `axion-meeting-staging-worker` | Tables, media and artifacts, consume the queue, start the long-job Fargate task, run the sandbox task. |
+| `axion-meeting-staging-api` | Tables, presign on media and artifacts, read the partner, NIM and Fish secrets. Writes under `sandbox/` and all Bedrock calls are denied. |
+| `axion-meeting-staging-worker` | Tables, media and artifacts, read the NIM and Fish secrets, consume the queue, start the long-job Fargate task, run the sandbox task. All Bedrock calls are denied. |
 | `axion-meeting-staging-sandbox` | Get and put objects under `artifacts/sandbox/` only. Bedrock, DynamoDB, Step Functions, SQS, and Secrets Manager are denied. Any other S3 action is denied. |
 | `axion-meeting-staging-exec` | ECR pull for the three repositories, and log streams for the retained Fargate tasks. |
 
-Local analysis uses NVIDIA NIM and Fish Audio. AWS Bedrock and Amazon Sonic are not offered. A live Pegasus scan is not started.
+Analysis uses NVIDIA NIM and Fish Audio. AWS Bedrock is not used: the owner forbids Bedrock spend, so no role has a Bedrock invoke grant, and every role carries an explicit deny on `bedrock:*`. Amazon Sonic and a live Pegasus scan are not started.
 
 ## Budget
 

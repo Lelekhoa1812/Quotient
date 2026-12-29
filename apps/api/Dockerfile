@@ -24,8 +24,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY apps/api apps/api
 COPY apps/worker apps/worker
 COPY contracts contracts
-COPY cache/transcripts/ /tmp/quotient/
-COPY cache/artifacts/ /tmp/quotient/artifacts/
 RUN python -m compileall -q /app
 # Bugs vs Fixes
 # Bug: contracts/registry.json is mode 600. Lambda runs the image as its own
@@ -33,6 +31,7 @@ RUN python -m compileall -q /app
 # analysis stopped before transcription.
 # Fix: After the chown, grant every uid read access and directory traversal.
 RUN useradd --create-home --uid 10001 quotient \
+    && mkdir -p /tmp/quotient \
     && chown -R quotient:quotient /app /tmp/quotient \
     && chmod -R a+rX /app /tmp/quotient
 USER quotient

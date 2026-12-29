@@ -7,6 +7,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import re
 import urllib.error
 import urllib.request
 
@@ -19,8 +22,41 @@ BASE_URL = "https://api.fish.audio"
 MODEL = "transcribe-2-pro"
 
 
+def _keys_from_secret() -> list[str]:
+    # Read {"keys": [...]} from the Secrets Manager secret named by FISH_SECRET_ARN, as NIM keys are.
+    # Errors name only the exception type, never the secret or the cause text.
+    arn = os.environ.get("FISH_SECRET_ARN", "").strip()
+    if not arn:
+        return []
+    try:
+        import botocore.session
+
+        client = botocore.session.get_session().create_client(
+            "secretsmanager", region_name=os.environ.get("AWS_REGION", "ap-southeast-2")
+        )
+        raw = client.get_secret_value(SecretId=arn).get("SecretString") or ""
+    except Exception as exc:  # noqa: BLE001 - a missing grant must read as "not configured", never leak the cause
+        print(f"fish secret unavailable: {type(exc).__name__}", flush=True)
+        return []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        data = raw
+    if isinstance(data, dict):
+        values = data.get("keys") if isinstance(data.get("keys"), list) else list(data.values())
+    elif isinstance(data, list):
+        values = data
+    else:
+        values = re.split(r"[,\s]+", str(data))
+    return [str(value).strip() for value in values if isinstance(value, str) and value.strip()]
+
+
 def load_keys() -> list[str]:
-    return numbered_keys("FISH_AUDIO_API_KEY_", "FISH_AUDIO_API_KEYS")
+    seen: list[str] = []
+    for key in numbered_keys("FISH_AUDIO_API_KEY_", "FISH_AUDIO_API_KEYS") + _keys_from_secret():
+        if key not in seen:
+            seen.append(key)
+    return seen
 
 
 def available() -> bool:
