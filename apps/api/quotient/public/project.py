@@ -70,6 +70,10 @@ def project_result(raw: dict, outputs: dict, *, job_id: str) -> dict:
         # Bug: A public result stores requested context names on the meeting, but the job body omits them.
         # Fix: Copy cleaned context names, and leave a missing name list empty.
         "names": _recorded_names(projected.get("context")),
+        # Bugs vs Fixes
+        # Bug: A public result stores recorded context file items on the meeting, but the job body omits them.
+        # Fix: Copy cleaned item name and state, never a storage key, and leave a missing item list empty.
+        "items": _recorded_items(projected.get("context")),
     }
     if outputs.get("transcript"):
         transcript = graph.get("raw_transcript")
@@ -263,6 +267,19 @@ def _recorded_names(context: object) -> list[str]:
     if isinstance(context, dict):
         return recorded(context.get("names"))
     return recorded(context)
+
+
+def _recorded_items(context: object) -> list[dict]:
+    # Bugs vs Fixes
+    # Bug: A stored meeting records context file items, but a public job copies nothing from that list.
+    # Fix: Reuse the meeting projection so names and state survive and storage keys stay off the job body.
+    from quotient.graph.gate import _context_view
+
+    block = _context_view(context if isinstance(context, dict) else None)
+    if not isinstance(block, dict):
+        return []
+    items = block.get("items")
+    return items if isinstance(items, list) else []
 
 
 def _safe_key(value: str) -> bool:

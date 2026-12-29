@@ -82,6 +82,8 @@ Additive `model_overrides` names the recorded `slm` and `llm` models, or stays e
 
 Additive `names` lists the recorded context names, or stays empty when the job never stored them.
 
+Additive `items` lists the recorded context file items, each with `name`, `status`, `reason`, `chars`, and `summary`, or stays empty when the job never stored files. Storage keys are never returned.
+
 `progress_message` is the current stage, such as waiting for the upload or reading the recording.
 
 The transcript is the raw recording text. `audio` joins what was heard, in time order. `video` joins what was seen, in time order. It is not the edited transcript.

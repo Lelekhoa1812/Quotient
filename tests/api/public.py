@@ -733,6 +733,52 @@ def test_a_public_job_names_recorded_context_names_and_leaves_a_missing_one_empt
         assert missing_transcript["names"] == []
 
 
+def test_a_public_job_names_recorded_context_items_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: A public job can sit on a meeting that recorded context file items, but status, transcript, analysis, and graph omit them.
+    # Fix: Project cleaned item name and state, never a storage key, and leave a missing item list empty rather than inventing files.
+    app, port, _directory, _board = _stack()
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post("/v1/jobs", headers=_auth(token), json=_recording(transcript=True, analysis=True))
+        job_id = created.json()["job_id"]
+        started = remote.post(f"/v1/jobs/{job_id}/submit", headers=_auth(token), json={"upload_complete": True})
+        meeting_id = started.json()["meeting_id"]
+        _finish(port, meeting_id)
+        port._rows[meeting_id]["context"] = {
+            "purpose": None,
+            "items": [
+                {
+                    "name": "notes.md",
+                    "status": "ready",
+                    "reason": None,
+                    "chars": 12,
+                    "summary": "Friday notes.",
+                    "key": "context/secret/00-notes.md",
+                }
+            ],
+        }
+        status = remote.get(f"/v1/jobs/{job_id}", headers=_auth(token))
+        transcript = remote.get(f"/v1/jobs/{job_id}/transcript", headers=_auth(token))
+        analysis = remote.get(f"/v1/jobs/{job_id}/analysis", headers=_auth(token))
+        graph = remote.get(f"/v1/jobs/{job_id}/graph", headers=_auth(token))
+        expected = [{"name": "notes.md", "status": "ready", "reason": None, "chars": 12, "summary": "Friday notes."}]
+        for body in (status.json(), transcript.json(), analysis.json(), graph.json()):
+            assert body["items"] == expected
+            assert "key" not in body["items"][0]
+
+        bare = remote.post("/v1/jobs", headers=_auth(token), json=_recording(transcript=True))
+        bare_id = bare.json()["job_id"]
+        missing_waiting = remote.get(f"/v1/jobs/{bare_id}", headers=_auth(token)).json()
+        assert missing_waiting["items"] == []
+        bare_started = remote.post(f"/v1/jobs/{bare_id}/submit", headers=_auth(token), json={"upload_complete": True})
+        _finish(port, bare_started.json()["meeting_id"])
+        missing = remote.get(f"/v1/jobs/{bare_id}", headers=_auth(token)).json()
+        missing_transcript = remote.get(f"/v1/jobs/{bare_id}/transcript", headers=_auth(token)).json()
+        assert missing["items"] == []
+        assert missing_transcript["items"] == []
+
+
 def test_v1_cors_echoes_the_request_origin_and_rate_limits_a_key():
     app, _port, _directory, _board = _stack(environ={"QUOTIENT_RATE_LIMIT": "2"})
     with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:

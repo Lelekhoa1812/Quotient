@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798538829.8829474,
-    "seen": 1798538960.607811,
-    "ast_hash": "f742d63be9bf62809ae7ee417ee70cdd",
+    "mtime": 1798539089.7274148,
+    "seen": 1798539414.8745768,
+    "ast_hash": "3d79e36d04f0a5a97a6d1470cad96893",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798538922.837111,
-    "seen": 1798538960.6078122,
-    "ast_hash": "fb38284f60a61016ace7b6ab98ab6610",
+    "mtime": 1798539335.6812134,
+    "seen": 1798539414.8745768,
+    "ast_hash": "082edfb012c01dfe51dfda6322bf0270",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2160,9 +2160,9 @@
     "semantic_hash": ""
   },
   "apps/api/quotient/public/jobs.py": {
-    "mtime": 1798538610.9870842,
-    "seen": 1798538732.6362848,
-    "ast_hash": "3b2257aed0711d46ba0340d21f5f9fde",
+    "mtime": 1798539106.7921095,
+    "seen": 1798539414.874346,
+    "ast_hash": "b01bc14f4c0c4e7ef329149a75e3e38a",
     "semantic_hash": ""
   },
   "apps/api/quotient/public/keys.py": {
@@ -2172,15 +2172,15 @@
     "semantic_hash": ""
   },
   "apps/api/quotient/public/project.py": {
-    "mtime": 1798538607.3005478,
-    "seen": 1798538732.636287,
-    "ast_hash": "e9bbdec8aa6912c8e838636b1ec02292",
+    "mtime": 1798539083.8133082,
+    "seen": 1798539414.874348,
+    "ast_hash": "bf2f998a51c98c701ae36cdd3195bece",
     "semantic_hash": ""
   },
   "apps/api/quotient/public/routes.py": {
-    "mtime": 1798538610.9873617,
-    "seen": 1798538732.636288,
-    "ast_hash": "6a96c088b48172e29ac89c5da1ed914b",
+    "mtime": 1798539087.0589411,
+    "seen": 1798539414.874349,
+    "ast_hash": "db632f0d8549e883dcb487b8f064f98e",
     "semantic_hash": ""
   },
   "apps/worker/idle.py": {
@@ -2214,15 +2214,15 @@
     "semantic_hash": ""
   },
   "tests/api/public.py": {
-    "mtime": 1798538589.0160701,
-    "seen": 1798538732.636538,
-    "ast_hash": "2073e46f1bf8d507b824c79c6ab950a9",
+    "mtime": 1798539058.7577143,
+    "seen": 1798539414.874512,
+    "ast_hash": "6fb4fab848266562c4dea107fd052137",
     "semantic_hash": ""
   },
   "API.md": {
-    "mtime": 1798538617.863567,
-    "seen": 1798538732.636595,
-    "ast_hash": "28bb7d24286de0a5cc56f138372ba144",
+    "mtime": 1798539087.427146,
+    "seen": 1798539414.874551,
+    "ast_hash": "362eeb699d2144455b45a4233e2e07cf",
     "semantic_hash": ""
   },
   "apps/web/lib/origin.ts": {
@@ -2310,9 +2310,9 @@
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE.md": {
-    "mtime": 1798538829.0381427,
-    "seen": 1798538960.6078038,
-    "ast_hash": "d4cc6b592fe4e9900a0f276a590aefe8",
+    "mtime": 1798539088.7461917,
+    "seen": 1798539414.874573,
+    "ast_hash": "c6227cab455abbe8d3371a6c0480b9ff",
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE_GAPS.md": {
@@ -2634,9 +2634,9 @@
     "semantic_hash": ""
   },
   "tests/api/docs.py": {
-    "mtime": 1798538620.8241959,
-    "seen": 1798538732.636534,
-    "ast_hash": "258d08fc50c1c4431f26a762804a8f9c",
+    "mtime": 1798539088.1834934,
+    "seen": 1798539414.87451,
+    "ast_hash": "1eec24023e4afa8f11fbdd3ece1f7a56",
     "semantic_hash": ""
   }
 }

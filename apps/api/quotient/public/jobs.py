@@ -203,6 +203,7 @@ class JobBoard:
                 "model_overrides": families.get("model_overrides"),
                 "purpose": purpose,
                 "names": context_names,
+                "items": self._recorded_items(job),
                 "transcript": payload.get("transcript") or {"audio": "", "video": ""},
             }
         analysis = payload.get("analysis") if isinstance(payload.get("analysis"), dict) else {}
@@ -226,6 +227,7 @@ class JobBoard:
             "model_overrides": families.get("model_overrides"),
             "purpose": purpose,
             "names": context_names,
+            "items": self._recorded_items(job),
             "analysis": analysis,
         }
 
@@ -290,6 +292,22 @@ class JobBoard:
 
         return _recorded_names(job.get("context_names"))
 
+    def _recorded_items(self, job: dict) -> list[dict]:
+        # Bugs vs Fixes
+        # Bug: A public job can sit on a meeting that recorded context file items, but status, transcript, analysis, and graph omit them.
+        # Fix: Prefer the meeting context items, and leave a missing item list empty.
+        meeting_id = job.get("meeting_id")
+        subject = job.get("subject")
+        if isinstance(meeting_id, str) and meeting_id and isinstance(subject, str):
+            raw = self.port.meeting(meeting_id, subject)  # type: ignore[attr-defined]
+            if isinstance(raw, dict):
+                from quotient.graph.gate import project_meeting
+                from quotient.public.project import _recorded_items
+
+                projected = project_meeting(raw)
+                return _recorded_items(projected.get("context"))
+        return []
+
     def _finding_names(self, job: dict) -> dict[str, str]:
         meeting_id = job.get("meeting_id")
         subject = job.get("subject")
@@ -330,6 +348,7 @@ class JobBoard:
         body["model_overrides"] = projected.get("model_overrides")
         body["purpose"] = self._recorded_purpose(job)
         body["names"] = self._recorded_names(job)
+        body["items"] = self._recorded_items(job)
         return body
 
     def fail_orphans(self) -> None:
@@ -372,6 +391,7 @@ class JobBoard:
         body.update(self._recorded_families(job))
         body["purpose"] = self._recorded_purpose(job)
         body["names"] = self._recorded_names(job)
+        body["items"] = self._recorded_items(job)
         return body
 
     def owned_row(self, job_id: str, subject: str) -> dict | None:

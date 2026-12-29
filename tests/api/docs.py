@@ -620,6 +620,10 @@ def test_api_contract_names_nim_and_fish_as_the_public_job_defaults():
     # Bug: A public job can store requested context names, but the HTTP contract omitted that GET names them.
     # Fix: Require the receive section to name the recorded context names.
     assert "`names`" in receive
+    # Bugs vs Fixes
+    # Bug: A public job can sit on a meeting that recorded context file items, but the HTTP contract omitted that GET names them.
+    # Fix: Require the receive section to name the recorded context file items.
+    assert "`items`" in receive
 
 
 def test_api_contract_does_not_claim_local_uploads_are_signed_bucket_puts():

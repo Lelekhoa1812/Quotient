@@ -2762,3 +2762,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the context names projection commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `5c64d72`. The working tree is clean.
 
 **Verified:** Those docs still named `cff3ad4` and still said the context names projection, docs, and tests were dirty. Four baseline tests failed red because `cff3ad4` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `5c64d72` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 221. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 81 passed.
+
+## A public job names recorded context file items (2026-12-29)
+
+**Decision.** A public job status, transcript, analysis, graph, and result event name recorded context file items. A missing item list stays empty. Storage keys are never returned.
+
+**Verified:** Public job GET omitted `items`. `test_a_public_job_names_recorded_context_items_and_leaves_a_missing_one_empty` failed red with `KeyError: 'items'`. After the change, a recorded item is named, and a missing item list stays empty. Live public job GET named `notes.md` after submit and did not return a storage key, then cancelled. NIM Super VL vision returned HTTP 503 on keys 1-7. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 222. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 81 passed.
