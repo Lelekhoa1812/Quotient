@@ -877,11 +877,12 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" not in evidence
     assert "20b key 3 schema ok and key 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" in evidence
     # Bugs vs Fixes
-    # Bug: The GLM evidence row still said schema ok after two later probes returned HTTP 429 on every NIM key.
-    # Fix: Require the latest all-key 429 result and forbid the older schema-ok wording.
+    # Bug: The GLM evidence row still said key 7 HTTP 200 without a validated schema after two later probes validated schema on key 7.
+    # Fix: Require the latest GLM result: HTTP 429 on keys 1-6 and key 7 schema ok.
     assert "z-ai/glm-5.3-flash` | schema ok, slower" not in evidence
     assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-7" not in evidence
-    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema" in evidence
+    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema" not in evidence
+    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 schema ok" in evidence
     # Bugs vs Fixes
     # Bug: Inkling and Laguna evidence can omit the latest all-key schema reads after those reads validate on every NIM key.
     # Fix: Require the latest Inkling all-key schema result and Laguna schema ok on keys 1-7.

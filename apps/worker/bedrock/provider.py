@@ -75,9 +75,9 @@ NIM_MODELS: dict[str, NimModel] = {
         # Fix: Keep Laguna as the fast fallback and name schema ok on keys 1-7.
         NimModel("poolside/laguna-xs-2.1", "Laguna XS 2.1", 262_144, 32_768, "fast", "Fastest, fewer claims per pass. Latest schema probe: schema ok on keys 1-7."),
         # Bugs vs Fixes
-        # Bug: Settings still named GLM schema as HTTP 429 on keys 1-7 after the latest probe returned HTTP 429 on keys 1-6 and HTTP 200 without a validated schema on key 7.
-        # Fix: Name that latest key result in the catalogue note. GLM stays the last fallback in the plan.
-        NimModel("z-ai/glm-5.3-flash", "GLM 5.3 Flash", 1_048_576, 32_768, "slow", "Last fallback. Latest schema probe HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema."),
+        # Bug: The GLM catalogue note can keep key 7 HTTP 200 without a validated schema after later probes validate schema on key 7.
+        # Fix: Keep GLM as the last fallback and name HTTP 429 on keys 1-6 and key 7 schema ok.
+        NimModel("z-ai/glm-5.3-flash", "GLM 5.3 Flash", 1_048_576, 32_768, "slow", "Last fallback. Latest schema probe HTTP 429 on keys 1-6; key 7 schema ok."),
     )
 }
 
