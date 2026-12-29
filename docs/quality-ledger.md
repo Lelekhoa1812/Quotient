@@ -2576,3 +2576,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The Inkling and Laguna catalogue notes keep those models as fallbacks and name the latest probes: schema ok on keys 1-7.
 
 **Verified:** The Inkling note still said `Long-context fallback that passed the schema probe.` The Laguna note still said `Fastest, fewer claims per pass.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on the missing schema sentence. After the change, live Settings shows `Long-context fallback. Latest schema probe: schema ok on keys 1-7.` and `Fastest, fewer claims per pass. Latest schema probe: schema ok on keys 1-7.` NVIDIA NIM, Fish Audio, and Super VL were restored after the check. Live Kollab Overview, Insights, Evidence, Transcript, Downloads, and Settings still open. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD 38cf5fb (2026-12-29)
+
+**Decision.** After the Inkling and Laguna Settings notes commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `38cf5fb`. The working tree is clean.
+
+**Verified:** Those docs still named `c5a17bf`. Four baseline tests failed red because `c5a17bf` is neither HEAD nor parent, and because porcelain was empty while those docs still said the tree was dirty. After the change, those docs name `38cf5fb` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
