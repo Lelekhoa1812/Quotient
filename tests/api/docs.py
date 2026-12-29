@@ -854,6 +854,13 @@ def test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_d
     if not any(path.startswith("docs/") or path.startswith("tests/") for path in remaining):
         assert "docs, and tests" not in ledger
         assert "docs, and tests" not in state
+        # Bugs vs Fixes
+        # Bug: After b5eb242 the docs said the tree was dirty for frame thinking, docs, tests, and the stamp, and the old assertion looked only for "docs, and tests".
+        # Fix: When docs and tests are not dirty, those docs must not claim docs or tests are dirty.
+        assert "docs, tests" not in ledger
+        assert "docs, tests" not in state
+        assert "frame thinking" not in ledger
+        assert "frame thinking" not in state
     if not porcelain.strip():
         assert "working tree is dirty" not in ledger.lower()
         assert "working tree is dirty" not in state.lower()

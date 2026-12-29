@@ -2198,3 +2198,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** NIM frame reads send `thinking: False`, so Super VL turns thinking off the same way the SLM plan does. `reasoning_content` is not used as the answer: a live short-budget reply left content empty and put chain-of-thought in `reasoning_content`.
 
 **Verified:** Frame `_request` omitted `thinking`, so NIM Super VL kept thinking on. `test_reader_skips_a_frame_it_cannot_read_and_counts_it` failed red on missing `thinking`. After the change, frame requests set `thinking` False, and `build_body` sends `enable_thinking` False. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503 on keys 1–3 and 5–7 and 429 on key 4, Nano Omni timed out on all seven keys. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps name HEAD b5eb242 and the graph query stamp (2026-12-29)
+
+**Decision.** After `b5eb242`, the preservation ledger, G9, and next-steps name `b5eb242`. The working tree is dirty only for the graph query stamp. Goal journals stay ignored.
+
+**Verified:** Those docs still named `98cca1e` and said the tree was dirty for frame thinking, docs, tests, and the stamp. The tightened dirty-wording test failed red on `docs, tests`. After the change, those docs name `b5eb242` and the graph query stamp only. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503 or 429, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
