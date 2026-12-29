@@ -2463,6 +2463,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `3bde812`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `3bde812` is neither HEAD nor parent. After the change, those docs name `26581d2`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
 
+## Next steps waits for NIM-path vision schema reads (2026-12-29)
+
+**Decision.** The blocking and confirming-run paragraphs no longer wait until schema reads stay up. Two consecutive Particle Kollab frame schema reads already validated. The locked confirming submit is NIM plus Fish, so those paragraphs wait until NIM-path vision schema reads stay up.
+
+**Verified:** Those paragraphs still said `until schema reads stay up`. `test_next_steps_does_not_claim_particle_can_read_frames_while_vision_is_down` and `test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503` failed red on that sentence. After the change, those paragraphs wait until NIM-path vision schema reads stay up. NIM Super VL vision is still 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7. Nano Omni vision still timed out on keys 1-7. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.

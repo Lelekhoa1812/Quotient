@@ -144,7 +144,11 @@ def test_storage_comments_do_not_call_the_local_upload_cap_or_reuse_a_signed_put
 def test_next_steps_does_not_claim_particle_can_read_frames_while_vision_is_down():
     steps = (ROOT / "docs" / "next-steps.md").read_text()
     assert "Particle can read frames" not in steps
-    assert "A confirming run waits until schema reads stay up" in steps
+    # Bugs vs Fixes
+    # Bug: Next steps still said a confirming run waits until schema reads stay up after two consecutive Particle Kollab frame schema reads validated. The locked confirming submit is NIM plus Fish, and NIM-path vision is still down.
+    # Fix: Require the confirming-run sentence to wait until NIM-path vision schema reads stay up.
+    assert "A confirming run waits until schema reads stay up" not in steps
+    assert "A confirming run waits until NIM-path vision schema reads stay up" in steps
 
 
 def test_partner_contracts_do_not_name_the_retired_staging_load_balancer():
@@ -292,8 +296,13 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     assert "429" in blocking
     assert "until a free vision model reads an image" not in blocking
     assert "until a free vision model reads an image" not in confirming
-    assert "schema reads stay up" in blocking
-    assert "schema reads stay up" in confirming
+    # Bugs vs Fixes
+    # Bug: The blocking and confirming-run paragraphs still waited until schema reads stay up after Particle Kollab schema reads validated twice, while NIM-path vision stayed down.
+    # Fix: Require those paragraphs to wait until NIM-path vision schema reads stay up.
+    assert "until schema reads stay up" not in blocking
+    assert "until schema reads stay up" not in confirming
+    assert "NIM-path vision schema reads stay up" in blocking
+    assert "NIM-path vision schema reads stay up" in confirming
     assert "NIM Super VL text is 429" not in blocking
     assert "NIM Super VL text is 429" not in confirming
     assert "NIM Super VL text is 200," not in blocking
