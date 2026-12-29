@@ -2798,3 +2798,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** A public job that asked for context files names those files as pending items while it is still waiting for the upload. A missing file list stays empty. Storage keys are never returned.
 
 **Verified:** `POST /v1/jobs` with `notes.md` returned `awaiting_upload` and `items` `[]`. `test_a_public_job_names_requested_context_files_while_waiting_for_the_upload` failed red with `[] != [{'name': 'notes.md', ...}]`. After the change, a live create and GET named `notes.md` as pending and did not return a storage key, then cancelled. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 226. Jev: 30. Contracts: 11. Portal: 172. Typecheck clean. Docs suite: 82 passed.
+
+## Architecture and next steps name HEAD 9ddf4f4 (2026-12-29)
+
+**Decision.** After the awaiting-upload context items commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `9ddf4f4`. The working tree is clean.
+
+**Verified:** Those docs still named `cbec2b4` and still said the awaiting-upload context items, docs, and tests were dirty. Four baseline tests failed red because `cbec2b4` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `9ddf4f4` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 226. Jev: 30. Contracts: 11. Portal: 172. Typecheck clean. Docs suite: 82 passed.
