@@ -351,7 +351,10 @@ def _assemble(
 
         frame_transport = transport
         frame_model, frame_fallback, frame_region, frame_cap = model, fallback, REASON_REGION, cap
-        # NIM Super VL and OpenRouter Super VL are the free vision models. Groq has no vision model, so a Groq meeting reads frames on NIM.
+        # Bugs vs Fixes
+        # Bug: The ingest comment still called OpenRouter Super VL a free vision model after the latest vision probe returned HTTP 503 on every OpenRouter key.
+        # Fix: Name that 503 result and the Particle frame fallback. Groq still reads frames on NIM.
+        # NIM Super VL is the NIM and Groq picture model. OpenRouter Super VL vision is HTTP 503, so OpenRouter frames fall back to Particle.
         vision = family if family in {"nim", "openrouter"} else ("nim" if family != "bedrock" else "")
         if vision:
             from bedrock.provider import plans, transport_for

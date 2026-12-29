@@ -1002,3 +1002,13 @@ def test_model_routing_does_not_offer_bedrock_or_sonic_on_submit_meeting():
     assert "`speech_provider`" in routing and "(`fish` | `elevenlabs`)" in routing
     assert "`bedrock` | `nim`" not in routing
     assert "`sonic` | `fish`" not in routing
+
+
+def test_ingest_comments_do_not_call_openrouter_super_vl_a_working_vision_model():
+    ingest = (ROOT / "apps" / "worker" / "loop" / "ingest.py").read_text()
+    # Bugs vs Fixes
+    # Bug: The ingest comment still called OpenRouter Super VL a free vision model after the latest vision probe returned HTTP 503 on every OpenRouter key.
+    # Fix: Require the comment to name that 503 result and the Particle frame fallback.
+    assert "NIM Super VL and OpenRouter Super VL are the free vision models" not in ingest
+    assert "OpenRouter Super VL vision is HTTP 503" in ingest
+    assert "OpenRouter frames fall back to Particle" in ingest
