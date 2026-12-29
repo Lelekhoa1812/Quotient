@@ -1023,6 +1023,17 @@ def test_bench_meeting_initializes_mcp_with_the_current_protocol():
     assert 'get("mcp-protocol-version", "2025-11-25")' in bench
 
 
+def test_mcp_get_meeting_says_the_fallback_ledger_stores_a_requested_family():
+    mcp = (ROOT / "MCP.md").read_text()
+    section = mcp.split("### `get_meeting`", 1)[1].split("### ", 1)[0]
+    architecture = (ROOT / "docs" / "architecture" / "ARCHITECTURE.md").read_text()
+    # Bugs vs Fixes
+    # Bug: The partner contract can omit that the fallback ledger stores a requested family, so a reader cannot see why get_meeting names Groq after a MemoryPort submit.
+    # Fix: Require get_meeting and the architecture worker boundary to say the fallback ledger stores a requested family.
+    assert "fallback ledger stores a requested family" in section
+    assert "fallback ledger stores a requested analysis and speech family" in architecture
+
+
 def test_mcp_submit_meeting_names_only_the_free_families():
     mcp = (ROOT / "MCP.md").read_text()
     section = mcp.split("### `submit_meeting`", 1)[1].split("### ", 1)[0]

@@ -26,6 +26,10 @@ def _pending_artifacts() -> dict[str, str]:
     return {key: "pending" for key in ARTIFACT_KEYS}
 
 
+_PROVIDERS = {"nim", "groq", "openrouter"}
+_SPEECH = {"fish", "elevenlabs"}
+
+
 def _blank_meeting(*, meeting_id: str, subject: str, object_key: str, context_names: tuple[str, ...]) -> dict:
     return {
         "meeting_id": meeting_id,
@@ -86,12 +90,20 @@ class MemoryPort:
                 if existing:
                     return existing
             meeting_id = secrets.token_urlsafe(12)
-            self._rows[meeting_id] = _blank_meeting(
+            row = _blank_meeting(
                 meeting_id=meeting_id,
                 subject=subject,
                 object_key=object_key,
                 context_names=context_names,
             )
+            # Bugs vs Fixes
+            # Bug: MemoryPort.submit accepts model_provider and speech_provider, then drops them, so get_meeting cannot name the family the partner requested.
+            # Fix: Store a known requested family, and leave a missing or unknown family empty rather than inventing NIM or Fish.
+            if model_provider in _PROVIDERS:
+                row["model_provider"] = model_provider
+            if speech_provider in _SPEECH:
+                row["speech_provider"] = speech_provider
+            self._rows[meeting_id] = row
             if idempotency_key:
                 self._idempotency[(subject, idempotency_key)] = meeting_id
             return meeting_id

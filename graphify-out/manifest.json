@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "apps/api/quotient/worker/memory.py": {
-    "mtime": 1798439360.9721735,
-    "seen": 1798439674.327602,
-    "ast_hash": "e029a042b6f21b07326914053bcef4b4",
+    "mtime": 1798536370.09414,
+    "seen": 1798536541.440445,
+    "ast_hash": "cfe34991c29386817285caca16ce5120",
     "semantic_hash": ""
   },
   "apps/api/quotient/worker/port.py": {
@@ -1080,9 +1080,9 @@
     "semantic_hash": ""
   },
   "MCP.md": {
-    "mtime": 1798534843.724444,
-    "seen": 1798535005.9544,
-    "ast_hash": "c394ef566fad405a2a127ec91b6f08c1",
+    "mtime": 1798536399.7786217,
+    "seen": 1798536541.4407349,
+    "ast_hash": "b8a1ed85824b8bd9fa8b080b91ffb9d0",
     "semantic_hash": ""
   },
   "docs/staging.md": {
@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798536017.5802321,
-    "seen": 1798536055.998964,
-    "ast_hash": "74f25fa3ef4115da96fbb768c2363e71",
+    "mtime": 1798536402.7042098,
+    "seen": 1798536541.4407701,
+    "ast_hash": "ff426cf7152ea8c2c67187e695fe4331",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798536019.5445957,
-    "seen": 1798536055.998965,
-    "ast_hash": "5467a92c3feb9f59f1b3bbb2c667f31e",
+    "mtime": 1798536530.431866,
+    "seen": 1798536541.440771,
+    "ast_hash": "45951023bf3d06bc7893884246030953",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2310,15 +2310,15 @@
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE.md": {
-    "mtime": 1798536016.5204418,
-    "seen": 1798536055.998955,
-    "ast_hash": "70210c91ca906765f9da44c737e5781b",
+    "mtime": 1798536401.2892904,
+    "seen": 1798536541.440765,
+    "ast_hash": "9ad3f46687e1010c896a0ccdd1840f62",
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE_GAPS.md": {
-    "mtime": 1798536016.7680924,
-    "seen": 1798536055.998958,
-    "ast_hash": "88fc299786710a3c6bfca0252732c15d",
+    "mtime": 1798536401.5214653,
+    "seen": 1798536541.4407659,
+    "ast_hash": "1f9e423bf0e85c93fbe4f913902e8230",
     "semantic_hash": ""
   },
   "docs/architecture/COMPONENT_INVENTORY.md": {
@@ -2400,9 +2400,9 @@
     "semantic_hash": ""
   },
   "tests/api/test_direct_submit.py": {
-    "mtime": 1798440783.4745572,
-    "seen": 1798440867.7174988,
-    "ast_hash": "71fa25b55a22fe47ecf4dcefc80ccb97",
+    "mtime": 1798536362.7687612,
+    "seen": 1798536541.4406831,
+    "ast_hash": "b863bfe58d282905be07247eb692bf2d",
     "semantic_hash": ""
   },
   "contracts/prompts/meeting.identity.fuse.v1.yaml": {
@@ -2634,9 +2634,9 @@
     "semantic_hash": ""
   },
   "tests/api/docs.py": {
-    "mtime": 1798535727.2064981,
-    "seen": 1798535781.286315,
-    "ast_hash": "1b8c2573f6df8e116002a8e45d8b511a",
+    "mtime": 1798536406.0510068,
+    "seen": 1798536541.4406762,
+    "ast_hash": "28b3fc3edc12fab436138a1fa7221421",
     "semantic_hash": ""
   }
 }

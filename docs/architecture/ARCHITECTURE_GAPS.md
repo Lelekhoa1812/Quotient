@@ -108,7 +108,7 @@ Items where documentation, infrastructure, or expectations diverge from **verifi
 | Item | Value |
 | --- | --- |
 | `graphify-out/GRAPH_REPORT.md` | Rebuilt 2026-12-29 |
-| Git HEAD at doc time | `ae0c5f7` |
+| Git HEAD at doc time | `abe92b3` |
 
 **Gap:** Graph-assisted discovery may miss later edits. Run `graphify update .` after substantive changes.
 

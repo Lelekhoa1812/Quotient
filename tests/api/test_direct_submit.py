@@ -86,6 +86,50 @@ def test_submit_meeting_task_augmented_backwards_compatible():
         assert "taskId" in call["result"]["task"]
 
 
+def test_submit_meeting_records_a_requested_family_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: MemoryPort.submit accepts model_provider and speech_provider, then drops them, so get_meeting cannot name the family the partner requested.
+    # Fix: Store a known requested family, and leave a missing family empty rather than inventing NIM or Fish.
+    port = MemoryPort()
+    app = create_app(auth_bypass=True, port=port, environ={})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        named = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {
+                    "object_key": "derivatives/meeting.mp4",
+                    "upload_complete": True,
+                    "model_provider": "groq",
+                    "speech_provider": "elevenlabs",
+                },
+            },
+        )
+        meeting_id = json.loads(named["result"]["content"][0]["text"])["meeting_id"]
+        meeting = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": meeting_id}})
+        body = meeting["result"]["structuredContent"]
+        assert body["model_provider"] == "groq"
+        assert body["speech_provider"] == "elevenlabs"
+
+        bare = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {"object_key": "derivatives/other.mp4", "upload_complete": True},
+            },
+        )
+        bare_id = json.loads(bare["result"]["content"][0]["text"])["meeting_id"]
+        missing = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": bare_id}})
+        empty = missing["result"]["structuredContent"]
+        assert empty["model_provider"] is None
+        assert empty["speech_provider"] is None
+
+
 def test_submit_meeting_refuses_an_unowned_upload_and_a_playback_copy():
     port = MemoryPort()
     app = create_app(auth_bypass=True, port=port, environ={})
