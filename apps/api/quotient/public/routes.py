@@ -312,6 +312,7 @@ def _final(board: object, job_id: str, subject: str, view: dict) -> dict:
             "status": status,
             "model_provider": view.get("model_provider"),
             "speech_provider": view.get("speech_provider"),
+            "purpose": view.get("purpose"),
         }
         if outputs.get("transcript"):
             payload["transcript"] = board.result(job_id, subject, "transcript").get("transcript")  # type: ignore[attr-defined]

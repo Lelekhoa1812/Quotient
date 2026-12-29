@@ -607,6 +607,10 @@ def test_api_contract_names_nim_and_fish_as_the_public_job_defaults():
     assert "model_provider" not in send
     assert "`model_provider`" in receive
     assert "`speech_provider`" in receive
+    # Bugs vs Fixes
+    # Bug: A public job can store a requested purpose, but the HTTP contract omitted that GET names it.
+    # Fix: Require the receive section to name the recorded purpose.
+    assert "`purpose`" in receive
 
 
 def test_api_contract_does_not_claim_local_uploads_are_signed_bucket_puts():

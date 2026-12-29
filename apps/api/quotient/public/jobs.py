@@ -190,6 +190,7 @@ class JobBoard:
                 "model_provider": payload.get("model_provider"),
                 "speech_provider": payload.get("speech_provider"),
             }
+        purpose = self._recorded_purpose(job)
         if kind == "transcript":
             return {
                 "job_id": job_id,
@@ -197,6 +198,7 @@ class JobBoard:
                 "status": payload.get("status"),
                 "model_provider": families.get("model_provider"),
                 "speech_provider": families.get("speech_provider"),
+                "purpose": purpose,
                 "transcript": payload.get("transcript") or {"audio": "", "video": ""},
             }
         analysis = payload.get("analysis") if isinstance(payload.get("analysis"), dict) else {}
@@ -217,6 +219,7 @@ class JobBoard:
             "status": payload.get("status"),
             "model_provider": families.get("model_provider"),
             "speech_provider": families.get("speech_provider"),
+            "purpose": purpose,
             "analysis": analysis,
         }
 
@@ -236,6 +239,26 @@ class JobBoard:
             "model_provider": projected.get("model_provider"),
             "speech_provider": projected.get("speech_provider"),
         }
+
+    def _recorded_purpose(self, job: dict) -> str | None:
+        # Bugs vs Fixes
+        # Bug: A public job stores the requested purpose, but status, transcript, analysis, and graph omit it.
+        # Fix: Prefer the meeting context purpose, else the job row, and leave a missing purpose empty.
+        meeting_id = job.get("meeting_id")
+        subject = job.get("subject")
+        if isinstance(meeting_id, str) and meeting_id and isinstance(subject, str):
+            raw = self.port.meeting(meeting_id, subject)  # type: ignore[attr-defined]
+            if isinstance(raw, dict):
+                from quotient.graph.gate import project_meeting
+                from quotient.public.project import _recorded_purpose
+
+                projected = project_meeting(raw)
+                named = _recorded_purpose(projected.get("context"))
+                if named:
+                    return named
+        from quotient.public.project import _recorded_purpose
+
+        return _recorded_purpose({"purpose": job.get("purpose")})
 
     def _finding_names(self, job: dict) -> dict[str, str]:
         meeting_id = job.get("meeting_id")
@@ -273,7 +296,9 @@ class JobBoard:
         projected = project_meeting(raw)
         graph = projected.get("graph") if isinstance(projected.get("graph"), dict) else {}
         status = projected.get("status") if isinstance(projected.get("status"), str) else job["status"]
-        return partner_graph(job_id, status, graph)
+        body = partner_graph(job_id, status, graph)
+        body["purpose"] = self._recorded_purpose(job)
+        return body
 
     def fail_orphans(self) -> None:
         for job in list(self._jobs.values()):
@@ -313,6 +338,7 @@ class JobBoard:
         # Bug: Job status copies the job row and never reads the recorded analysis or speech family.
         # Fix: Project a known family from the meeting, and leave a missing family empty.
         body.update(self._recorded_families(job))
+        body["purpose"] = self._recorded_purpose(job)
         return body
 
     def owned_row(self, job_id: str, subject: str) -> dict | None:

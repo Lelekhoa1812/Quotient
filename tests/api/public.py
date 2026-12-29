@@ -623,6 +623,46 @@ def test_a_public_job_names_a_recorded_family_and_leaves_a_missing_one_empty():
         assert missing_transcript["model_provider"] is None and missing_transcript["speech_provider"] is None
 
 
+def test_a_public_job_names_a_recorded_purpose_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: A public job stores the requested purpose, but status, transcript, analysis, and graph omit it.
+    # Fix: Project a recorded purpose, and leave a missing purpose empty rather than inventing one.
+    app, port, _directory, _board = _stack()
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json={
+                **_recording(transcript=True, analysis=True),
+                "context": {"purpose": "  Decide whether the Friday release holds.  "},
+            },
+        )
+        job_id = created.json()["job_id"]
+        waiting = remote.get(f"/v1/jobs/{job_id}", headers=_auth(token)).json()
+        assert waiting["purpose"] == "Decide whether the Friday release holds."
+        started = remote.post(f"/v1/jobs/{job_id}/submit", headers=_auth(token), json={"upload_complete": True})
+        meeting_id = started.json()["meeting_id"]
+        _finish(port, meeting_id)
+        status = remote.get(f"/v1/jobs/{job_id}", headers=_auth(token))
+        transcript = remote.get(f"/v1/jobs/{job_id}/transcript", headers=_auth(token))
+        analysis = remote.get(f"/v1/jobs/{job_id}/analysis", headers=_auth(token))
+        graph = remote.get(f"/v1/jobs/{job_id}/graph", headers=_auth(token))
+        for body in (status.json(), transcript.json(), analysis.json(), graph.json()):
+            assert body["purpose"] == "Decide whether the Friday release holds."
+
+        bare = remote.post("/v1/jobs", headers=_auth(token), json=_recording(transcript=True))
+        bare_id = bare.json()["job_id"]
+        missing_waiting = remote.get(f"/v1/jobs/{bare_id}", headers=_auth(token)).json()
+        assert missing_waiting["purpose"] is None
+        bare_started = remote.post(f"/v1/jobs/{bare_id}/submit", headers=_auth(token), json={"upload_complete": True})
+        _finish(port, bare_started.json()["meeting_id"])
+        missing = remote.get(f"/v1/jobs/{bare_id}", headers=_auth(token)).json()
+        missing_transcript = remote.get(f"/v1/jobs/{bare_id}/transcript", headers=_auth(token)).json()
+        assert missing["purpose"] is None
+        assert missing_transcript["purpose"] is None
+
+
 def test_v1_cors_echoes_the_request_origin_and_rate_limits_a_key():
     app, _port, _directory, _board = _stack(environ={"QUOTIENT_RATE_LIMIT": "2"})
     with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:

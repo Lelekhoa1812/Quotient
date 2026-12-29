@@ -76,6 +76,8 @@ Job status is `awaiting_upload`, `queued`, `working`, `ready`, `needs_review`, `
 
 Additive `model_provider` and `speech_provider` name the recorded analysis and transcription families, or stay empty when the meeting never stored them. `POST /v1/jobs` still does not accept those fields.
 
+Additive `purpose` names the recorded meeting purpose, or stays empty when the job never stored one.
+
 `progress_message` is the current stage, such as waiting for the upload or reading the recording.
 
 The transcript is the raw recording text. `audio` joins what was heard, in time order. `video` joins what was seen, in time order. It is not the edited transcript.

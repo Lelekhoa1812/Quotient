@@ -8,7 +8,7 @@ Evidence-backed architecture map for the **meeting** repository (product name: *
 | --- | --- |
 | Branch | `main` |
 | HEAD | `0529759` — Store a requested purpose on the fallback ledger. |
-| Dirty files | working tree is clean. Goal journals are ignored. |
+| Dirty files | working tree is dirty for the public job purpose projection, docs, and tests. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
@@ -83,7 +83,7 @@ One Starlette app (`create_app` in `app.py`):
 
 - **MCP** — Streamable HTTP at `/mcp`; JSON-RPC dispatch in `mcp/server.py`.
 - **OAuth resource server** — `auth/context.py`, `auth/metadata.py`; scope `quotient:meetings`.
-- **Public integration API** — `/v1/jobs`, `/v1/keys` (`public/routes.py`); bearer keys are not MCP OAuth tokens.
+- **Public integration API** — `/v1/jobs`, `/v1/keys` (`public/routes.py`); bearer keys are not MCP OAuth tokens. A public job names a recorded purpose.
 - **Projection** — `graph/gate.py` `project_meeting` strips secrets and withholds brief until `ready`.
 - **Exports** — `export/project.py` renders all exports except `burned.mp4` (worker-only).
 

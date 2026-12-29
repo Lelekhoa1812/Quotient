@@ -58,6 +58,10 @@ def project_result(raw: dict, outputs: dict, *, job_id: str) -> dict:
         # Fix: Copy a known recorded family, and leave a missing family empty.
         "model_provider": projected.get("model_provider"),
         "speech_provider": projected.get("speech_provider"),
+        # Bugs vs Fixes
+        # Bug: A public result stores the requested purpose on the meeting, but the job body omits it.
+        # Fix: Copy a recorded purpose, and leave a missing purpose empty.
+        "purpose": _recorded_purpose(projected.get("context")),
     }
     if outputs.get("transcript"):
         transcript = graph.get("raw_transcript")
@@ -233,6 +237,16 @@ def _context(value: object) -> dict:
         prepared.append(item)
     text = purpose.strip() if isinstance(purpose, str) else ""
     return {"purpose": text or None, "names": tuple(clean), "files": prepared}
+
+
+def _recorded_purpose(context: object) -> str | None:
+    if not isinstance(context, dict):
+        return None
+    purpose = context.get("purpose")
+    if not isinstance(purpose, str):
+        return None
+    text = purpose.strip()
+    return text or None
 
 
 def _safe_key(value: str) -> bool:
