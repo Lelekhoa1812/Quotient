@@ -2258,3 +2258,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The blocking paragraph, confirming-run paragraph, and model-routing evidence name the latest Super VL vision result: HTTP 429 on keys 1-4 and HTTP 503 on keys 5-7. Nano Omni schema still timed out.
 
 **Verified:** Those docs still said NIM Super VL vision is 429 on key 1 and 503 on keys 2-7. The next-steps and model-routing tests failed red on that older key split. After the change, those docs name the latest mixed result. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps say the working tree is clean after 5ca4ff1 (2026-12-29)
+
+**Decision.** After `5ca4ff1`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `5ca4ff1`.
+
+**Verified:** Those docs still said the working tree was dirty for vision-status docs and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `5ca4ff1`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on keys 1-4 and 503 on keys 5-7, Nano Omni schema timed out, OpenRouter Super VL vision 503, Particle schema validated twice. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
