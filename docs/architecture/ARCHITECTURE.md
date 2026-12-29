@@ -8,7 +8,7 @@ Evidence-backed architecture map for the **meeting** repository (product name: *
 | --- | --- |
 | Branch | `main` |
 | HEAD | `6ab63ef` — Store a requested analysis and speech family on the fallback ledger. |
-| Dirty files | working tree is clean. Goal journals are ignored. |
+| Dirty files | working tree is dirty for the fallback ledger purpose store, docs, and tests. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
@@ -87,7 +87,7 @@ One Starlette app (`create_app` in `app.py`):
 - **Projection** — `graph/gate.py` `project_meeting` strips secrets and withholds brief until `ready`.
 - **Exports** — `export/project.py` renders all exports except `burned.mp4` (worker-only).
 
-Worker boundary: `worker/port.py` `WorkerPort` implemented by dynamically loaded `apps/worker/quotient/port.py` `Port`, or `MemoryPort` fallback. The fallback ledger stores a requested analysis and speech family.
+Worker boundary: `worker/port.py` `WorkerPort` implemented by dynamically loaded `apps/worker/quotient/port.py` `Port`, or `MemoryPort` fallback. The fallback ledger stores a requested analysis and speech family. The fallback ledger stores a requested purpose.
 
 See [diagrams/02-api-mcp-rpc.mmd](./diagrams/02-api-mcp-rpc.mmd).
 

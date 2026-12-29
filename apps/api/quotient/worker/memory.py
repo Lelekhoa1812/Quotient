@@ -103,6 +103,12 @@ class MemoryPort:
                 row["model_provider"] = model_provider
             if speech_provider in _SPEECH:
                 row["speech_provider"] = speech_provider
+            # Bugs vs Fixes
+            # Bug: MemoryPort.submit accepts purpose, then drops it, so get_meeting cannot name what the partner said the meeting is about.
+            # Fix: Store a stripped purpose of at most 2000 characters, and leave a missing purpose empty rather than inventing context.
+            text = purpose.strip()[:2000] if isinstance(purpose, str) else ""
+            if text:
+                row["context"] = {"purpose": text, "items": []}
             self._rows[meeting_id] = row
             if idempotency_key:
                 self._idempotency[(subject, idempotency_key)] = meeting_id

@@ -130,6 +130,48 @@ def test_submit_meeting_records_a_requested_family_and_leaves_a_missing_one_empt
         assert empty["speech_provider"] is None
 
 
+def test_submit_meeting_records_a_requested_purpose_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: MemoryPort.submit accepts purpose, then drops it, so get_meeting cannot name what the partner said the meeting is about.
+    # Fix: Store a stripped purpose, and leave a missing purpose empty rather than inventing context.
+    port = MemoryPort()
+    app = create_app(auth_bypass=True, port=port, environ={})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        named = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {
+                    "object_key": "derivatives/meeting.mp4",
+                    "upload_complete": True,
+                    "purpose": "  Review the interview workflow  ",
+                },
+            },
+        )
+        meeting_id = json.loads(named["result"]["content"][0]["text"])["meeting_id"]
+        meeting = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": meeting_id}})
+        body = meeting["result"]["structuredContent"]
+        assert body["context"]["purpose"] == "Review the interview workflow"
+        assert body["context"]["items"] == []
+
+        bare = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {"object_key": "derivatives/other.mp4", "upload_complete": True},
+            },
+        )
+        bare_id = json.loads(bare["result"]["content"][0]["text"])["meeting_id"]
+        missing = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": bare_id}})
+        empty = missing["result"]["structuredContent"]
+        assert empty.get("context") in (None, {})
+
+
 def test_submit_meeting_refuses_an_unowned_upload_and_a_playback_copy():
     port = MemoryPort()
     app = create_app(auth_bypass=True, port=port, environ={})
