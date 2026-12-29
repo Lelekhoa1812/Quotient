@@ -254,8 +254,14 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     steps = (ROOT / "docs" / "next-steps.md").read_text()
     blocking = steps.split("## What is blocking", 1)[1].split("## The confirming run", 1)[0]
     confirming = steps.split("## The confirming run", 1)[1].split("## How to score it", 1)[0]
+    # Bugs vs Fixes
+    # Bug: The blocking paragraph can keep an older Super VL vision status after a later probe returns mixed 429 and 503.
+    # Fix: Require the latest mixed result: 429 on key 1 and 503 on keys 2-7.
     assert "429/503" not in blocking
-    assert "NIM Super VL vision is 503" in blocking
+    assert "NIM Super VL vision is 503" not in blocking
+    assert "NIM Super VL vision is 503" not in confirming
+    assert "NIM Super VL vision is 429 on key 1 and 503 on keys 2-7" in blocking
+    assert "NIM Super VL vision is 429 on key 1 and 503 on keys 2-7" in confirming
     assert "Nano Omni vision timed out" in blocking
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in blocking
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in confirming
@@ -767,7 +773,11 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "two consecutive Kollab schema reads validated" in evidence
     assert "key 1 HTTP 429; key 2 schema ok" not in evidence
     assert "text HTTP 200" in evidence
-    assert "vision HTTP 503" in evidence
+    # Bugs vs Fixes
+    # Bug: Model-routing evidence can keep vision HTTP 503 after a later probe returns 429 on one key and 503 on the others.
+    # Fix: Require the latest mixed Super VL vision result in the evidence table.
+    assert "vision HTTP 503" not in evidence
+    assert "vision HTTP 429 on key 1 and 503 on keys 2-7" in evidence
 
 
 def test_staging_doc_does_not_claim_there_is_no_always_on_api_task():
