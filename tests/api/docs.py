@@ -820,17 +820,16 @@ def test_architecture_and_next_steps_name_head_f5fa818():
         ["git", "rev-parse", "--short", "HEAD^"], cwd=ROOT, text=True
     ).strip()
     # Bugs vs Fixes
-    # Bug: After f5fa818, the architecture pack and next-steps still named 757182c as HEAD.
-    # Fix: Name f5fa818 while that commit is HEAD or its parent. A later baseline can replace the hash.
-    if head in {"f5fa818", "97efd37"} or parent in {"f5fa818", "97efd37"}:
-        ledger = architecture.split("## Preservation ledger (baseline)", 1)[1].split("## ", 1)[0]
-        intro = architecture.splitlines()[2]
-        state = next_steps.split("## State of the repository", 1)[1].split("## ", 1)[0]
-        named = "97efd37" if head == "97efd37" or parent == "97efd37" else "f5fa818"
-        assert named in ledger
-        assert named in intro
-        assert named in gaps
-        assert named in state
+    # Bug: After a later baseline commit, a hardcoded hash test still required the previous HEAD.
+    # Fix: Name the current HEAD or its parent. An older hash such as 757182c still fails.
+    ledger = architecture.split("## Preservation ledger (baseline)", 1)[1].split("## ", 1)[0]
+    intro = architecture.splitlines()[2]
+    state = next_steps.split("## State of the repository", 1)[1].split("## ", 1)[0]
+    assert head in ledger or parent in ledger
+    assert head in intro or parent in intro
+    assert head in gaps or parent in gaps
+    assert head in state or parent in state
+    if head != "757182c" and parent != "757182c":
         assert "`757182c`" not in ledger
         assert "HEAD `757182c`" not in state
 

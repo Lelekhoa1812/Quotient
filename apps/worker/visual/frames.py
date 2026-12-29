@@ -89,6 +89,10 @@ def _request(prompt, schema: dict, image: bytes, model: str, region: str, cap: i
             {"role": "user", "content": [{"type": "input_image", "image_url": f"data:image/jpeg;base64,{encoded}"}]},
         ],
         "text": {"format": {"type": "json_schema", "name": "meeting_frame_v1", "schema": schema, "strict": True}},
+        # Bugs vs Fixes
+        # Bug: Frame requests omit thinking, so NIM Super VL keeps thinking on even though the SLM plan turns it off.
+        # Fix: Turn thinking off on every frame read, matching the SLM plan.
+        "thinking": False,
     }
     # Bugs vs Fixes
     # Bug: A frame request named only the primary vision model, so NIM never tried the vision fallback before FrameReader switched models.

@@ -8,7 +8,7 @@ A meeting records the provider it used; changing the setting never changes a run
 Transcription can run on **Fish Audio** (default) or **ElevenLabs**. Amazon Sonic is listed and not offered. The live video event scan
 (TwelveLabs Pegasus on Bedrock) is not started. A saved scan can still be restored. Frame reading uses NIM Super VL when
 the text family is NIM or Groq, and OpenRouter Super VL when that family is chosen.
-A **transcript upload** needs no transcription. Frame reading falls back to Nano Omni on NIM, not to Laguna. OpenRouter frames fall back to Particle.
+A **transcript upload** needs no transcription. Frame reading turns thinking off, matching the SLM plan. Frame reading falls back to Nano Omni on NIM, not to Laguna. OpenRouter frames fall back to Particle.
 On HTTP 429, Groq and OpenRouter wait and retry for up to ten minutes. Each model gets its own wait window, so a rate-limited primary does not expire the fallback.
 
 ## How routing works

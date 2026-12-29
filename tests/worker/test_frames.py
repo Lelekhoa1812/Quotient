@@ -108,6 +108,10 @@ def test_reader_skips_a_frame_it_cannot_read_and_counts_it(monkeypatch, tmp_path
             content = request["input"][1]["content"][0]
             assert content["type"] == "input_image" and content["image_url"].startswith("data:image/jpeg;base64,")
             assert request["text"]["format"]["type"] == "json_schema"
+            # Bugs vs Fixes
+            # Bug: Frame requests omit thinking, so NIM Super VL keeps thinking on even though the SLM plan turns it off.
+            # Fix: Require thinking False on every frame request.
+            assert request.get("thinking") is False
             calls.append(request)
             return {"output_text": answers[4000] if len(calls) == 1 else answers[12000]}
 
