@@ -2684,3 +2684,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** A stored recording projects its recorded speech family. The meetings list and the meeting page name Fish and ElevenLabs. Sonic, a missing family, and a transcript meeting stay unlabelled.
 
 **Verified:** `get_meeting` omitted `speech_provider`. `test_a_recorded_speech_family_is_projected_and_a_missing_one_is_not_fish` failed red with `KeyError: 'speech_provider'`. After the change, a recorded ElevenLabs family is projected, and a missing family stays empty. Live Kollab still has no recorded speech family, so the list and meeting page still show no speech badge. NVIDIA NIM and Fish Audio stay checked. Two consecutive Super VL vision probes returned HTTP 503 on keys 1-7. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 208. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD 198e011 (2026-12-29)
+
+**Decision.** After the speech family badge commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `198e011`. The working tree is clean.
+
+**Verified:** Those docs still named `b3f9d80` and still said speech family badge, docs, and tests were dirty. Four baseline tests failed red because `b3f9d80` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `198e011` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 208. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 77 passed.
