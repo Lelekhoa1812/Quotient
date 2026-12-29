@@ -2804,3 +2804,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the awaiting-upload context items commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `9ddf4f4`. The working tree is clean.
 
 **Verified:** Those docs still named `cbec2b4` and still said the awaiting-upload context items, docs, and tests were dirty. Four baseline tests failed red because `cbec2b4` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `9ddf4f4` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 226. Jev: 30. Contracts: 11. Portal: 172. Typecheck clean. Docs suite: 82 passed.
+
+## A downloaded brief names the recorded context (2026-12-29)
+
+**Decision.** `brief.html` and `brief.pdf`, with or without a digest, name the purpose, the given names, and each reference file with its state and the reason it was not used. A meeting without context adds nothing, and a withheld brief stays unchanged.
+
+**Verified:** `export/project.py` never read `graph.context`, while the Overview shows it under "Context used". `test_a_downloaded_brief_names_the_recorded_context_the_analysis_was_given` failed red on the missing heading and passes after the change. API suite: 227 passed.

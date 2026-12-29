@@ -614,6 +614,45 @@ def test_a_digest_brief_names_unevaluated_visual_lenses_as_not_analysed():
     assert "Not analysed:" not in silent
 
 
+def test_a_downloaded_brief_names_the_recorded_context_the_analysis_was_given():
+    graph = published_graph("m-context-brief")
+    context = {
+        "purpose": "Q3 pricing review",
+        "items": [
+            {"name": "notes.md", "status": "ready"},
+            {"name": "deck.pdf", "status": "skipped", "reason": "Unsupported file."},
+        ],
+    }
+    digest = {
+        "title": "Friday ship",
+        "content_type": "meeting",
+        "summary": [{"text": "The group will ship on Friday.", "span_ids": ["s1"], "basis": "confirmed"}],
+        "decisions": [],
+        "actions": [],
+        "open_questions": [],
+    }
+    row = {"meeting_id": "m-context-brief", "status": "ready", "prompt_release": "r", "context_names": ["Kollab"], **graph}
+    expected = (
+        "Context used as reference, not as something said in the meeting.",
+        "The meeting was described as: Q3 pricing review",
+        "The meeting was given these names: Kollab",
+        "notes.md: Used",
+        "deck.pdf: Skipped, Unsupported file.",
+    )
+    for extra in ({}, {"digest": digest}):
+        projected = project_meeting({**row, **extra, "context": context})
+        page = render_local("brief.html", projected)[1].decode()
+        for line in expected:
+            assert line in page
+        pdf = render_local("brief.pdf", projected)[1]
+        for line in expected:
+            assert line.encode() in pdf
+
+        plain = project_meeting({**row, **extra, "context_names": []})
+        assert "Context used" not in render_local("brief.html", plain)[1].decode()
+        assert b"Context used" not in render_local("brief.pdf", plain)[1]
+
+
 def test_overlapping_caption_cues_never_share_screen_time():
     spans = [
         {"span_id": "a", "kind": "speech", "start_ms": 0, "end_ms": 5738, "text": "first line"},

@@ -194,6 +194,29 @@ def _unevaluated_note(projected: dict | None) -> str | None:
     return f"Not analysed: {', '.join(names)}."
 
 
+_CONTEXT_LABEL = {"ready": "Used", "pending": "Not read yet", "skipped": "Skipped", "failed": "Couldn't read"}
+
+
+def _context_lines(projected: dict | None) -> list[str]:
+    # Bugs vs Fixes
+    # Bug: The Overview names the purpose, names, and reference files the analysis was given, but a downloaded brief is silent, so its reader cannot tell the text was shaped by them.
+    # Fix: Name the same recorded context in the brief, with each file's state and the reason it was not used.
+    graph = projected.get("graph") if isinstance(projected, dict) else None
+    context = graph.get("context") if isinstance(graph, dict) else None
+    if not isinstance(context, dict):
+        return []
+    lines = []
+    if context.get("purpose"):
+        lines.append(f"The meeting was described as: {context['purpose']}")
+    if context.get("names"):
+        lines.append(f"The meeting was given these names: {', '.join(context['names'])}")
+    for item in context.get("items") or []:
+        line = f"{item['name']}: {_CONTEXT_LABEL.get(item.get('status'), 'Not read yet')}"
+        reason = item.get("reason") if item.get("status") in ("skipped", "failed") else None
+        lines.append(f"{line}, {reason}" if reason else line)
+    return ["Context used as reference, not as something said in the meeting.", *lines] if lines else []
+
+
 def is_text(name: str) -> bool:
     return name in _TEXT_EXPORTS
 
@@ -222,6 +245,7 @@ def _html(brief: dict, projected: dict | None = None) -> str:
         parts.append("<p>The brief is withheld. Unpublished claims stay in the review queue.</p>")
         parts.append("</body></html>")
         return "\n".join(parts)
+    parts.extend(f"<p>{html.escape(line)}</p>" for line in _context_lines(projected))
     script = False
     for sentence in brief.get("synthesis") or []:
         playback = str(sentence.get("playback") or "")
@@ -276,6 +300,10 @@ def _pdf_blocks(brief: dict, projected: dict | None = None) -> list[tuple[str, s
     if brief.get("withheld"):
         blocks.append(("p", "The brief is withheld. Unpublished claims stay in the review queue."))
         return blocks
+    context = _context_lines(projected)
+    if context:
+        blocks.extend(("p", line) for line in context)
+        blocks.append(("gap", ""))
     for sentence in brief.get("synthesis") or []:
         prose, figures = pdf_pieces(str(sentence.get("text") or ""))
         blocks.extend(prose)
@@ -654,6 +682,7 @@ def _digest_blocks(digest: dict, names: dict[str, str] | None = None, projected:
     kind = _KIND.get(str(digest.get("content_type") or ""))
     if kind:
         blocks.append(("cite", kind))
+    blocks.extend(("p", line) for line in _context_lines(projected))
     for row in digest.get("summary") or []:
         blocks.append(("p", f"{row.get('text', '')}{_mark(row)}{_at(row)}"))
     blocks.append(("gap", ""))
