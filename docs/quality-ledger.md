@@ -2786,3 +2786,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The meetings list keeps looking up meeting ids that have not been asked yet. A row that moves after earlier lookups change their updated time still receives its status and title.
 
 **Verified:** After a live cancelled meeting was listed, the row stayed `Untitled meeting` and `Cached` while `get_meeting` already reported `cancelled` and `graph items`. `a catalog lookup still reaches a row that moved after earlier rows change their updated time` failed red on a missing batch. After the change, that row named `graph items` and `Cancelled`. Portal suite: 172 passed. Typecheck clean.
+
+## Architecture and next steps name HEAD cbec2b4 (2026-12-29)
+
+**Decision.** After the graph context and catalog lookup commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `cbec2b4`. The working tree is clean.
+
+**Verified:** Those docs still named `ed5e11b` and still said the graph context projection, the catalog lookup, docs, and tests were dirty. Four baseline tests failed red because `ed5e11b` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `cbec2b4` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 225. Jev: 30. Contracts: 11. Portal: 172. Typecheck clean. Docs suite: 82 passed.
