@@ -476,6 +476,18 @@ def test_an_unknown_or_foreign_context_batch_stops_the_submission_with_a_plain_m
         assert port.submitted == []  # nothing was started
 
 
+def test_bedrock_and_sonic_are_rejected_up_front():
+    app = create_app(auth_bypass=True, port=MemoryPort(), environ={})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        for arguments in ({"model_provider": "bedrock"}, {"speech_provider": "sonic"}):
+            created = rpc(client, headers, "tools/call", {"name": "submit_meeting", "arguments": {"object_key": "derivatives/a.mp4", "upload_complete": True, **arguments}, "task": {}})
+            # Bugs vs Fixes
+            # Bug: submit_meeting still accepted Bedrock and Sonic, so a partner could start a task the port would later refuse.
+            # Fix: Refuse those AWS families before a task exists.
+            assert "error" in created and "task" not in created.get("result", {})
+
+
 def test_a_malformed_context_batch_or_purpose_is_rejected_up_front():
     app = create_app(auth_bypass=True, port=MemoryPort(), environ={})
     with TestClient(app) as client:

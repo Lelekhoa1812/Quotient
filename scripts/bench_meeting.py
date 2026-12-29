@@ -1,6 +1,6 @@
 """Submit one media object to the local Quotient MCP API and record a benchmark.
 
-Usage: scripts/bench_meeting.py <object_key> <label> [bedrock|nim]
+Usage: scripts/bench_meeting.py <object_key> <label> [nim|groq|openrouter]
 Writes .local/run/bench/<label>-{submitted,result,summary,graph}.json and prints the summary.
 The object must already exist under derivatives/ (the worker reads it from disk).
 """

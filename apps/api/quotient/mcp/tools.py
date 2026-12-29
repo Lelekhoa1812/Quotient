@@ -78,7 +78,10 @@ TOOLS: list[dict] = [
                 },
                 "model_provider": {
                     "type": "string",
-                    "enum": ["bedrock", "nim", "groq", "openrouter"],
+                    # Bugs vs Fixes
+                    # Bug: tools/list still enumerated Bedrock, so a partner could submit an AWS family the server does not offer.
+                    # Fix: Name only NIM, Groq, and OpenRouter in the submit schema.
+                    "enum": ["nim", "groq", "openrouter"],
                     "description": "Which provider runs the text analysis: NVIDIA NIM (default), Groq, or OpenRouter. Call model_options to see what this server offers.",
                 },
                 "model_overrides": {
@@ -88,7 +91,10 @@ TOOLS: list[dict] = [
                 },
                 "speech_provider": {
                     "type": "string",
-                    "enum": ["sonic", "fish", "elevenlabs"],
+                    # Bugs vs Fixes
+                    # Bug: tools/list still enumerated Sonic, so a partner could submit AWS transcription the server does not offer.
+                    # Fix: Name only Fish Audio and ElevenLabs in the submit schema.
+                    "enum": ["fish", "elevenlabs"],
                     "description": "Which service transcribes a recording: Fish Audio (default) or ElevenLabs. Transcript uploads ignore this.",
                 },
             },
@@ -631,11 +637,14 @@ def validate_submit_arguments(arguments: dict) -> str | None:
     if purpose is not None and (not isinstance(purpose, str) or len(purpose) > 2000):
         return "purpose must be text of at most 2000 characters"
     provider = arguments.get("model_provider")
-    if provider is not None and (not isinstance(provider, str) or provider.strip().lower() not in {"bedrock", "nim", "groq", "openrouter"}):
-        return "model_provider must be bedrock, nim, groq or openrouter"
+    # Bugs vs Fixes
+    # Bug: submit_meeting still accepted Bedrock and Sonic, so a partner could start a task the port would later refuse.
+    # Fix: Refuse those AWS families before a task exists.
+    if provider is not None and (not isinstance(provider, str) or provider.strip().lower() not in {"nim", "groq", "openrouter"}):
+        return "model_provider must be nim, groq or openrouter"
     speech = arguments.get("speech_provider")
-    if speech is not None and (not isinstance(speech, str) or speech.strip().lower() not in {"sonic", "fish", "elevenlabs"}):
-        return "speech_provider must be sonic, fish or elevenlabs"
+    if speech is not None and (not isinstance(speech, str) or speech.strip().lower() not in {"fish", "elevenlabs"}):
+        return "speech_provider must be fish or elevenlabs"
     overrides = arguments.get("model_overrides")
     if overrides is not None:
         if not isinstance(overrides, dict) or len(overrides) > 4:

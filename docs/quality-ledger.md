@@ -2300,3 +2300,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `f94063c`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `f94063c`.
 
 **Verified:** Those docs still said the working tree was dirty for Nano Omni schema docs and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `f94063c`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on keys 1-3 and 503 on keys 4-7, Nano Omni schema timed out on keys 1-4 and 6-7 and failed to connect on key 5, OpenRouter Super VL vision 503, Particle schema validated twice. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## submit_meeting no longer offers Bedrock or Sonic (2026-12-29)
+
+**Decision.** `tools/list` and up-front submit validation name only NIM, Groq, OpenRouter, Fish Audio, and ElevenLabs. Bedrock and Sonic stay listed in Settings as unavailable. A stored meeting can still project a recorded AWS provider.
+
+**Verified:** `tools/list` still enumerated `bedrock` and `sonic`. A live-style submit with `model_provider: bedrock` started a task. `test_initialize_and_tools_list_shape`, `test_bedrock_and_sonic_are_rejected_up_front`, and `test_model_routing_does_not_offer_bedrock_or_sonic_on_submit_meeting` failed red on those AWS values. After the change, the schema names only the free families, a Bedrock submit is refused before a task exists, and model-routing names the same free families. Live tools/list matched. Kollab Overview still shows Needs a check, 1 h 21 min, and 3 speakers. Worker suite: 597 passed, 1 skipped. API: 203. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.

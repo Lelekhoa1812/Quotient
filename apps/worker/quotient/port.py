@@ -814,7 +814,10 @@ class Port:
 
         chosen = models.normalise_provider(model_provider)
         if model_provider and not chosen:
-            _raise("invalid", "The model provider must be bedrock, nim, groq or openrouter.")
+            # Bugs vs Fixes
+            # Bug: An unknown text family still named Bedrock as a valid choice.
+            # Fix: Name only NIM, Groq, and OpenRouter in that refusal.
+            _raise("invalid", "The model provider must be nim, groq or openrouter.")
         chosen = chosen or models.default_provider()
         # Bugs vs Fixes
         # Bug: Bedrock skipped the availability check, so a meeting could still start on AWS.
@@ -823,7 +826,10 @@ class Port:
             _raise("invalid", f"{chosen} is not set up on this server. Choose another family, or add its keys.")
         speech = models.normalise_speech(speech_provider)
         if speech_provider and not speech:
-            _raise("invalid", "The transcription provider must be sonic, fish or elevenlabs.")
+            # Bugs vs Fixes
+            # Bug: An unknown transcription family still named Sonic as a valid choice.
+            # Fix: Name only Fish Audio and ElevenLabs in that refusal.
+            _raise("invalid", "The transcription provider must be fish or elevenlabs.")
         speech = speech or models.default_speech()
         # Bugs vs Fixes
         # Bug: Sonic skipped the availability check, so a recording could still be transcribed on AWS.

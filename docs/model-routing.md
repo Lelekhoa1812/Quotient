@@ -61,8 +61,8 @@ return no visible answer.
 ## Where the choice lives
 
 - Browser: `localStorage["quotient.models.v1"]` = `{ provider, overrides }`.
-- MCP: `submit_meeting` takes `model_provider` (`bedrock` | `nim` | `groq` | `openrouter`), `speech_provider`
-  (`sonic` | `fish` | `elevenlabs`) and `model_overrides` (`{ slm?, llm? }`, proven models of that family only).
+- MCP: `submit_meeting` takes `model_provider` (`nim` | `groq` | `openrouter`), `speech_provider`
+  (`fish` | `elevenlabs`) and `model_overrides` (`{ slm?, llm? }`, proven models of that family only).
   `model_options` lists providers, availability and the model list. Server default: `QUOTIENT_MODEL_PROVIDER`
   (unset = NIM) and `QUOTIENT_SPEECH_PROVIDER` (unset = Fish).
 - Row: `model_provider`, `model_overrides`. Reindex reuses the row's provider.

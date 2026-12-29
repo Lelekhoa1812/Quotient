@@ -76,7 +76,7 @@ def test_nim_is_recorded_with_only_proven_overrides(tmp_path, monkeypatch):
 
 
 def test_unknown_provider_is_rejected(tmp_path):
-    with pytest.raises(PortError, match="bedrock, nim, groq or openrouter"):
+    with pytest.raises(PortError, match="nim, groq or openrouter"):
         submit(make_port(tmp_path), model_provider="openai")
 
 

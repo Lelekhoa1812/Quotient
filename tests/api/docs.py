@@ -910,3 +910,14 @@ def test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_d
     if not porcelain.strip():
         assert "working tree is dirty" not in ledger.lower()
         assert "working tree is dirty" not in state.lower()
+
+
+def test_model_routing_does_not_offer_bedrock_or_sonic_on_submit_meeting():
+    routing = (ROOT / "docs" / "model-routing.md").read_text()
+    # Bugs vs Fixes
+    # Bug: Model routing still told partners that submit_meeting takes bedrock and sonic.
+    # Fix: Require the MCP choice line to name only the free families.
+    assert "`model_provider` (`nim` | `groq` | `openrouter`)" in routing
+    assert "`speech_provider`" in routing and "(`fish` | `elevenlabs`)" in routing
+    assert "`bedrock` | `nim`" not in routing
+    assert "`sonic` | `fish`" not in routing

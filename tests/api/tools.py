@@ -109,6 +109,13 @@ def test_initialize_and_tools_list_shape():
         assert tool["annotations"]["destructiveHint"] is spec["destructiveHint"]
         assert tool["annotations"]["openWorldHint"] is False
         assert "bedrock" not in tool["description"].lower()
+    submit = next(tool for tool in tools if tool["name"] == "submit_meeting")
+    properties = submit["inputSchema"]["properties"]
+    # Bugs vs Fixes
+    # Bug: tools/list still enumerated Bedrock and Sonic, so a partner could submit an AWS family the server does not offer.
+    # Fix: Require the submit schema to name only the free text and speech families.
+    assert properties["model_provider"]["enum"] == ["nim", "groq", "openrouter"]
+    assert properties["speech_provider"]["enum"] == ["fish", "elevenlabs"]
 
 
 def test_initialize_identity():
