@@ -2337,6 +2337,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named Super VL vision as 429 on keys 1-3 and 503 on keys 4-7, and Nano Omni as timed out on keys 1-4 and 6-7 with a key-5 connect failure. The next-steps and model-routing tests failed red on that older wording. After the change, those docs name the latest probe. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 205. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 75 passed.
 
+## Architecture and next steps name HEAD 1a8420f (2026-12-29)
+
+**Decision.** After `1a8420f`, porcelain was empty. The preservation ledger, architecture intro, gaps, and next-steps name `1a8420f` and say the working tree is clean.
+
+**Verified:** Those docs still named `dcbcb62`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `dcbcb62` is neither HEAD nor parent. After the change, those docs name `1a8420f`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 205. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 75 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
