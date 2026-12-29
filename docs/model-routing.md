@@ -47,7 +47,7 @@ Strict `json_schema` still needs `uniqueItems` stripped. After that:
 | `poolside/laguna-xs-2.1` | schema ok on keys 1-7 | Fast fallback |
 | `z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema | Last fallback |
 | `nvidia/nemotron-3-ultra-550b-a55b` | HTTP 404 | **Not offered** |
-| Groq `openai/gpt-oss-20b` / `120b` | 20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted | Groq family |
+| Groq `openai/gpt-oss-20b` / `120b` | 20b key 3 schema ok and key 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted | Groq family |
 | OpenRouter Super VL | schema HTTP 503 | OpenRouter primary vision |
 | Particle-1 | two consecutive Kollab schema reads validated | OpenRouter frame fallback |
 | Fish `transcribe-2-pro` | needs `ignore_timestamps=false` for word segments | Transcription |

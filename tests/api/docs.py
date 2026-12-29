@@ -868,10 +868,11 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | two consecutive schema reads validated on keys 1-7; vision timed out on keys 1-7" in evidence
     # Bugs vs Fixes
     # Bug: The Groq evidence row still named only keys 1-2 as restricted and key 3 as schema ok after later keys were probed.
-    # Fix: Require the latest Groq result: keys 1-2 and 4-6 restricted, 20b keys 3 and 7 daily rate limited, 120b keys 3 and 7 schema ok.
+    # Fix: Require the latest Groq result: keys 1-2 and 4-6 restricted, 20b key 3 schema ok and key 7 daily rate limited, 120b keys 3 and 7 schema ok.
     assert "keys 3 schema ok; keys 1–2 restricted" not in evidence
     assert "keys 3 schema ok; keys 1-2 restricted" not in evidence
-    assert "20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" in evidence
+    assert "20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" not in evidence
+    assert "20b key 3 schema ok and key 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" in evidence
     # Bugs vs Fixes
     # Bug: The GLM evidence row still said schema ok after two later probes returned HTTP 429 on every NIM key.
     # Fix: Require the latest all-key 429 result and forbid the older schema-ok wording.

@@ -183,8 +183,13 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     # Fix: Require both Groq notes to name those latest results.
     groq_20b = next(item for item in options["family_models"] if item["id"] == "openai/gpt-oss-20b")
     groq_120b = next(item for item in options["family_models"] if item["id"] == "openai/gpt-oss-120b")
+    # Bugs vs Fixes
+    # Bug: The Groq 20b note still called keys 3 and 7 daily rate limited after key 3 returned a validated schema.
+    # Fix: Require key 3 schema ok and key 7 daily rate limited.
     assert "keys 1-2 and 4-6 restricted" in groq_20b["notes"]
-    assert "keys 3 and 7 daily rate limited" in groq_20b["notes"]
+    assert "keys 3 and 7 daily rate limited" not in groq_20b["notes"]
+    assert "key 3 schema ok" in groq_20b["notes"]
+    assert "key 7 daily rate limited" in groq_20b["notes"]
     assert "keys 1-2 and 4-6 restricted" in groq_120b["notes"]
     assert "keys 3 and 7 schema ok" in groq_120b["notes"]
     # Bugs vs Fixes

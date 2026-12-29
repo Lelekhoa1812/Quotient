@@ -1,23 +1,23 @@
 # Graph Report - quotient  (2026-12-29)
 
 ## Corpus Check
-- 375 files · ~408,752 words
+- 375 files · ~409,002 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 5574 nodes · 12142 edges · 326 communities (275 shown, 42 thin omitted)
+- 5575 nodes · 12143 edges · 318 communities (268 shown, 41 thin omitted)
 - Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 1026 edges (avg confidence: 0.93)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e2c14b65`
+- Built from commit: `c8b58248`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- RegistryMissing
+- actions.py
 - properties
-- home.tsx
+- Home
 - client.ts
 - isolation.py
 - meeting.chart.v1.json
@@ -37,7 +37,7 @@
 - workspace.tsx
 - WorkerPort
 - delete-cache.sh
-- overview.tsx
+- types.ts
 - meeting.lens_commitment.v1.json
 - meeting.lens_cross_modal.v1.json
 - meeting.lens_decision.v1.json
@@ -54,19 +54,19 @@
 - graph/__init__.py
 - worker/__init__.py
 - next-env.d.ts
-- NotInvocable
+- SchemaRejected
 - registry/__init__.py
 - quotient-api
 - Registry
 - properties
 - transcript.tsx
 - project_meeting
-- speech.py
+- ArtifactCache
 - Quotient MCP
 - quality.py
 - properties
 - test_loop.py
-- test_chat.py
+- NotInvocable
 - TaskRoles
 - properties
 - sandbox.py
@@ -78,9 +78,9 @@
 - cluster.py
 - package.json
 - stack.py
-- provider.py
-- ChatUnavailable
-- storyline.tsx
+- overlap.py
+- test_digest_review.py
+- public/project.py
 - diagram.py
 - quotient/app.py
 - properties
@@ -92,7 +92,7 @@
 - MeetingBuckets
 - graph.ts
 - meeting.crossmodal.v1.json
-- Span
+- test_gates.py
 - MeetingLogs
 - next.config.mjs
 - api/quotient/__init__.py
@@ -111,15 +111,15 @@
 - storage/__init__.py
 - workflow/__init__.py
 - meeting.sonic.v1.json
-- load_library
+- test_context.py
 - to_markdown
 - start-local.sh
 - stop-local.sh
 - test_digest.py
-- mcp/tools.py
+- PortError
 - server.py
 - test_nim.py
-- test_auth.py
+- create_app
 - AnalysisCancelled
 - routes.py
 - meeting.review_sort.v1.json
@@ -133,7 +133,7 @@
 - properties
 - properties
 - meeting.frame.v1.json
-- Path
+- write_pcm
 - mcp.tsx
 - properties
 - chart/__init__.py
@@ -142,7 +142,7 @@
 - models.ts
 - Session
 - meeting.screen_use.v1.json
-- resources.py
+- _OriginCORS
 - ContextLibrary
 - quotient/port.py
 - guide.tsx
@@ -151,18 +151,18 @@
 - test_context_port.py
 - Quotient hardening ledger
 - Quotient
-- types.ts
+- insights.ts
 - mcp/jobs.py
 - public.py
 - MemoryPort
 - storage.py
 - numbers.py
 - test_screenuse.py
-- create_app
+- open_session
 - metadata.py
 - test_reindex.py
 - skills.tsx
-- ObjectJobs
+- audit_coverage.py
 - screens.ts
 - contracts/schemas/meeting.answer_check.v1.json
 - fixtures/contracts/schemas/meeting.answer_check.v1.json
@@ -181,7 +181,7 @@
 - record
 - test_state_sync.py
 - pegasus/client.py
-- PortError
+- public/jobs.py
 - Model routing: NVIDIA NIM, Groq, OpenRouter, Fish Audio and ElevenLabs
 - Quotient — Repository Architecture
 - markdown.tsx
@@ -197,7 +197,7 @@
 - names.py
 - build_eval_inputs.py
 - _port
-- test_context.py
+- loader.py
 - shell.tsx
 - test_purge.py
 - Benchmark results
@@ -284,7 +284,7 @@
 - setup-diarizer.sh
 - claim_ids
 - claim_ids
-- .wrap
+- wire.py
 - captions.py
 - Architecture gaps and discrepancies
 - test_port.py
@@ -296,45 +296,37 @@
 - public/__init__.py
 - Quotient API
 - NIM.md — NVIDIA NIM routing contract
-- write_pcm
+- test_media.py
 - TranscriptCache
 - FakeClock
 - Tools
-- home-loader.tsx
-- wire.py
+- _to_converse_body
 - handler
 - dependencies
 - loop/ingest.py
 - devDependencies
 - gate.py
-- graph/screenuse.py
 - ._post
 - docs.py
 - test_digest_visual.py
 - open_source
 - test_flow_safety.py
-- iam_credentials
 - .local_media_path
 - TranscriptError
 - _digest
 - FilteringTransport
 - _port
-- loader.py
 - _UploadPort
-- diarize_pcm
 - test_seed.py
-- _ContextPort
-- worker/conftest.py
+- api/tools.py
 - purge_meetings.py
 - vad.py
 - test_storage.py
-- invalidate_iam
 - identity.py
-- MemoryDirectory
-- _State
+- api/graph.py
 
 ## God Nodes (most connected - your core abstractions)
-1. `Quotient hardening ledger` - 337 edges
+1. `Quotient hardening ledger` - 338 edges
 2. `AnalysisCancelled` - 230 edges
 3. `project_meeting()` - 92 edges
 4. `Port` - 88 edges
@@ -360,27 +352,27 @@
 ## Import Cycles
 - None detected.
 
-## Communities (326 total, 42 thin omitted)
+## Communities (318 total, 41 thin omitted)
 
-### Community 0 - "RegistryMissing"
-Cohesion: 0.15
-Nodes (12): PinMismatch, FileNotFoundError, The registry model role does not match the locked plan pin., A plan registry id or its file is not on disk., RegistryMissing, _breakpoints(), default_root(), _index() (+4 more)
+### Community 0 - "actions.py"
+Cohesion: 0.33
+Nodes (15): accept_action(), action_schema(), apply_owner(), _checked(), _find_action_schema(), _first_person(), ground_action(), ground_due() (+7 more)
 
 ### Community 1 - "properties"
 Cohesion: 0.06
 Nodes (38): additionalProperties, items, type, anyOf, items, type, $id, additionalProperties (+30 more)
 
-### Community 2 - "home.tsx"
-Cohesion: 0.09
-Nodes (43): ConfirmDialog(), FilterId, FILTERS, Home(), beginEdit(), confirmRemove(), onSubmit(), saveEdit() (+35 more)
+### Community 2 - "Home"
+Cohesion: 0.11
+Nodes (27): Home(), beginEdit(), confirmRemove(), saveEdit(), titleOf(), isSameRow(), matchesFilter(), outcomeLine() (+19 more)
 
 ### Community 3 - "client.ts"
 Cohesion: 0.09
-Nodes (42): buildPrepareArgs(), runPool(), answeredElicitations, baseHeaders(), callTool(), callWrite(), connect(), consumeSse() (+34 more)
+Nodes (46): buildPrepareArgs(), runPool(), UPLOAD_CONCURRENCY, answeredElicitations, baseHeaders(), callTool(), callWrite(), connect() (+38 more)
 
 ### Community 4 - "isolation.py"
-Cohesion: 0.17
-Nodes (25): Draft202012Validator, accepts(), compile_schema(), contract_needles(), dimension_roles(), embedded(), load_prompt(), load_registry() (+17 more)
+Cohesion: 0.18
+Nodes (24): accepts(), compile_schema(), contract_needles(), dimension_roles(), embedded(), load_prompt(), load_registry(), load_schema() (+16 more)
 
 ### Community 5 - "meeting.chart.v1.json"
 Cohesion: 0.08
@@ -388,7 +380,7 @@ Nodes (24): additionalProperties, enum, type, allOf, enum, type, $id, items (+16
 
 ### Community 6 - "context.ts"
 Cohesion: 0.05
-Nodes (58): chipFor(), ContextDialog(), addFiles(), addNote(), editNote(), save(), ContextModal(), count() (+50 more)
+Nodes (72): chipFor(), ContextDialog(), addFiles(), addNote(), editNote(), save(), ContextModal(), count() (+64 more)
 
 ### Community 7 - "meeting.synthesis.v1.json"
 Cohesion: 0.08
@@ -431,8 +423,8 @@ Cohesion: 0.17
 Nodes (11): additionalProperties, $id, items, oneOf, type, properties, items, required (+3 more)
 
 ### Community 17 - "present.ts"
-Cohesion: 0.11
-Nodes (32): Actions(), Boards(), Synthesis(), dueText(), isProposed(), AGGREGATION, aggregationText(), ANALYSIS_STEPS (+24 more)
+Cohesion: 0.08
+Nodes (41): Actions(), Boards(), Highlighted(), Inspector(), Synthesis(), Highlighted(), ARTIFACT_LABEL, artifactLabel() (+33 more)
 
 ### Community 18 - "sonic/client.py"
 Cohesion: 0.15
@@ -440,15 +432,15 @@ Nodes (17): KeepInterval, map_sample_range(), _merge(), ms_to_samples(), source_
 
 ### Community 19 - "workspace.tsx"
 Cohesion: 0.07
-Nodes (32): Player, PlayerHandle, Props, sampleBlank(), SPEEDS, Progress(), stepState(), SameVoiceDialog() (+24 more)
+Nodes (37): ConfirmDialog(), CANONICAL, Exports(), download(), Player, PlayerHandle, Props, sampleBlank() (+29 more)
 
 ### Community 20 - "WorkerPort"
 Cohesion: 0.11
 Nodes (9): _import_worker_port(), _load_file(), load_worker_port(), Path, Protocol, Motivation vs Logic Motivation: The meeting loop, model calls, and binary…, Sync surface the MCP server calls. submit must return without a model loop.…, _repo_root() (+1 more)
 
-### Community 22 - "overview.tsx"
-Cohesion: 0.10
-Nodes (28): CONTEXT_STATUS, DECISION_LABEL, groupBySpeaker(), Overview(), TYPE_LABEL, VoiceName(), finish(), save() (+20 more)
+### Community 22 - "types.ts"
+Cohesion: 0.09
+Nodes (23): CONTEXT_STATUS, DECISION_LABEL, TYPE_LABEL, counts(), KIND_LABEL, plural(), range(), ScreenCardView() (+15 more)
 
 ### Community 23 - "meeting.lens_commitment.v1.json"
 Cohesion: 0.40
@@ -490,37 +482,37 @@ Nodes (4): $id, oneOf, $schema, title
 Cohesion: 0.40
 Nodes (4): $id, oneOf, $schema, title
 
-### Community 39 - "NotInvocable"
+### Community 39 - "SchemaRejected"
 Cohesion: 0.10
-Nodes (30): estimate_tokens(), _function_tools(), Registry tool objects become Responses function tools. Schema keywords the…, (model, output limit, one Bedrock fallback) for a role., Reasoner, InputTooLarge, NotInvocable, Decoded model output failed draft-2020-12 validation or was truncated JSON. (+22 more)
+Nodes (31): estimate_tokens(), _function_tools(), Registry tool objects become Responses function tools. Schema keywords the…, (model, output limit, one Bedrock fallback) for a role., Reasoner, InputTooLarge, Decoded model output failed draft-2020-12 validation or was truncated JSON., Assembled model input exceeded the 272K-token short-context budget. (+23 more)
 
 ### Community 42 - "Registry"
-Cohesion: 0.08
-Nodes (51): _audit_api(), Client, _elapsed_ms(), JevFailed, _open_http(), RuntimeError, _retry_after(), _ordered() (+43 more)
+Cohesion: 0.06
+Nodes (65): PinMismatch, FileNotFoundError, The registry model role does not match the locked plan pin., A plan registry id or its file is not on disk., RegistryMissing, _audit_api(), Client, _elapsed_ms() (+57 more)
 
 ### Community 43 - "properties"
 Cohesion: 0.07
 Nodes (27): enum, additionalProperties, type, items, type, type, enum, type (+19 more)
 
 ### Community 44 - "transcript.tsx"
-Cohesion: 0.14
-Nodes (24): Columns(), Moments(), Highlighted(), Inspector(), Highlighted(), Line(), LineTime(), Transcript() (+16 more)
+Cohesion: 0.10
+Nodes (34): Columns(), Moments(), Line(), LineTime(), Transcript(), VIDEO_KIND, voiceOf(), BarPart (+26 more)
 
 ### Community 45 - "project_meeting"
-Cohesion: 0.16
-Nodes (34): render_local(), project_meeting(), published_graph(), Publish gate, captions, and export resources., test_a_brief_without_a_digest_names_the_settled_person(), test_a_digest_brief_names_unevaluated_visual_lenses_as_not_analysed(), test_a_digest_brief_of_a_meeting_needing_review_carries_the_partial_notice(), test_a_likely_figure_claim_is_not_listed_on_the_walkaway() (+26 more)
+Cohesion: 0.15
+Nodes (34): project_meeting(), published_graph(), Publish gate, captions, and export resources., _resource(), test_a_brief_without_a_digest_names_the_settled_person(), test_a_digest_brief_names_unevaluated_visual_lenses_as_not_analysed(), test_a_digest_brief_of_a_meeting_needing_review_carries_the_partial_notice(), test_a_likely_figure_claim_is_not_listed_on_the_walkaway() (+26 more)
 
-### Community 46 - "speech.py"
-Cohesion: 0.14
-Nodes (21): available(), load_keys(), available(), load_keys(), chunk_pcm(), _group_words(), _ms(), multipart() (+13 more)
+### Community 46 - "ArtifactCache"
+Cohesion: 0.22
+Nodes (10): artifact_dir(), artifact_key(), ArtifactCache, Path, test_a_cached_ingest_stage_still_honours_cancel(), test_a_cancelled_ingest_stage_does_not_write_the_cache(), test_a_cached_reindex_turn_lookup_still_honours_cancel(), test_reindex_replays_this_recordings_cached_voices() (+2 more)
 
 ### Community 47 - "Quotient MCP"
 Cohesion: 0.13
 Nodes (15): Authorization, Connecting with ChatGPT, Endpoint, Errors, External client, Limits, Local bypass, Local process (+7 more)
 
 ### Community 48 - "quality.py"
-Cohesion: 0.11
-Nodes (43): DimensionSkipped, RuntimeError, A meeting finished without one of the ten blinded lenses., overlapping(), apply_decision_status(), _decision_enum(), require_dimensions(), _screen_rows() (+35 more)
+Cohesion: 0.07
+Nodes (62): ChatUnavailable, RuntimeError, No key is configured for this chat provider., NimUnavailable, RuntimeError, No NVIDIA NIM key is configured., BedrockUnavailable, No Bedrock API key and no AWS credentials are configured. (+54 more)
 
 ### Community 49 - "properties"
 Cohesion: 0.05
@@ -530,9 +522,9 @@ Nodes (44): additionalProperties, type, description, type, type, $id, additional
 Cohesion: 0.09
 Nodes (68): ModelTurn, ToolCall, run_lenses(), Claim, Budget, _BudgetModel, _contest(), _coverage() (+60 more)
 
-### Community 51 - "test_chat.py"
-Cohesion: 0.09
-Nodes (25): build_chat_body(), ChatTransport, Exception, respond(request) like NimTransport, for one OpenAI-compatible host., Chat-completions body. thinking_style: 'none', 'groq', or 'openrouter'., _Retry, _State, _text_and_images() (+17 more)
+### Community 51 - "NotInvocable"
+Cohesion: 0.04
+Nodes (73): build_chat_body(), ChatTransport, numbered_keys(), Exception, respond(request) like NimTransport, for one OpenAI-compatible host., Chat-completions body. thinking_style: 'none', 'groq', or 'openrouter'., _Retry, _State (+65 more)
 
 ### Community 52 - "TaskRoles"
 Cohesion: 0.15
@@ -555,16 +547,16 @@ Cohesion: 0.22
 Nodes (8): MeetingCompute, Construct, IQueue, Role, MeetingTables, Construct, IVpc, Repository
 
 ### Community 57 - "test_ingest_upload.py"
-Cohesion: 0.08
-Nodes (22): Checkpointed quality loop. A replay of the same idempotency key returns the…, artifact_dir(), artifact_key(), ArtifactCache, Path, _prepare_cached_assemble(), parametrize, test_a_cached_ingest_stage_still_honours_cancel() (+14 more)
+Cohesion: 0.11
+Nodes (12): Checkpointed quality loop. A replay of the same idempotency key returns the…, _prepare_cached_assemble(), parametrize, test_a_cancelled_upload_is_not_waited_out(), test_a_cancelled_window_cut_is_not_waited_out(), test_a_skipped_picture_event_scan_does_not_store_an_aws_bedrock_note(), test_a_window_cut_still_honours_cancel(), test_an_upload_still_honours_cancel() (+4 more)
 
 ### Community 58 - "Transport"
-Cohesion: 0.16
-Nodes (14): _pegasus_response(), HTTPS adapter. respond() and invoke() match the worker client contracts., _send_all(), Transport, test_a_bedrock_reply_still_honours_cancel(), test_a_cancelled_bedrock_retry_does_not_wait_out_the_backoff(), test_a_cancelled_invoke_closes_the_http_call_already_in_flight(), test_missing_bedrock_credentials_raise_bedrock_unavailable() (+6 more)
+Cohesion: 0.15
+Nodes (13): invalidate_iam(), _pegasus_response(), HTTPS adapter. respond() and invoke() match the worker client contracts., Drop the cached session credentials so the next call re-reads them (after an…, Transport, test_a_bedrock_reply_still_honours_cancel(), test_a_cancelled_bedrock_retry_does_not_wait_out_the_backoff(), test_a_cancelled_invoke_closes_the_http_call_already_in_flight() (+5 more)
 
 ### Community 59 - "Port"
 Cohesion: 0.08
-Nodes (19): _now(), Port, _raise(), Enqueue a meeting for sequential background analysis so concurrent jobs never…, Single-task background worker: processes meetings one at a time to preserve…, A reindex that fails leaves the meeting as it was: the brief it already had is…, Run the analysis again on the same recording so a name a person has since given…, Return the disk path that will hold one local upload. (+11 more)
+Nodes (22): _now(), Port, _raise(), Say on the row that the documents were not read, so nobody assumes the analysis…, Enqueue a meeting for sequential background analysis so concurrent jobs never…, Single-task background worker: processes meetings one at a time to preserve…, A reindex that fails leaves the meeting as it was: the brief it already had is…, Run the analysis again on the same recording so a name a person has since given… (+14 more)
 
 ### Community 60 - "cluster.py"
 Cohesion: 0.29
@@ -578,25 +570,25 @@ Nodes (15): name, private, scripts, build, dev, start, test, typecheck (+7 more)
 Cohesion: 0.20
 Nodes (8): BillingAlarms, Construct, IQueue, Construct, StagingStack, Construct, WorkQueue, Stack
 
-### Community 63 - "provider.py"
-Cohesion: 0.17
-Nodes (20): numbered_keys(), available(), GroqTransport(), load_keys(), available(), available(), load_keys(), OpenRouterTransport() (+12 more)
+### Community 63 - "overlap.py"
+Cohesion: 0.26
+Nodes (11): attach_hypotheses(), build_overlap(), commercial_use_allowed(), Hypothesis, license_id_from_card(), _overlap_ms(), download() is the weight fetch. It runs only after the license allows…, Read the Hugging Face card's structured license field. Prose is not scanned. (+3 more)
 
-### Community 64 - "ChatUnavailable"
-Cohesion: 0.09
-Nodes (45): ChatUnavailable, RuntimeError, No key is configured for this chat provider., NimUnavailable, RuntimeError, No NVIDIA NIM key is configured., BedrockUnavailable, No Bedrock API key and no AWS credentials are configured. (+37 more)
-
-### Community 65 - "storyline.tsx"
+### Community 64 - "test_digest_review.py"
 Cohesion: 0.12
-Nodes (21): counts(), KIND_LABEL, plural(), range(), ScreenCardView(), Storyline(), Concept, Diagram (+13 more)
+Nodes (31): _reviewed(), _size(), _verify_questions(), complete_with_open_span(), complete_with_tools(), _raise_if_stopped(), The call's arguments, with long strings cut: they are echoed back to the model…, complete(payload) -> turn. Returns the final turn, or None if complete() does.… (+23 more)
+
+### Community 65 - "public/project.py"
+Cohesion: 0.27
+Nodes (10): _analysis(), _context(), _media(), named_findings(), named_voice_fields(), _outputs(), parse_job(), project_result() (+2 more)
 
 ### Community 66 - "diagram.py"
-Cohesion: 0.25
-Nodes (20): Arrow, _border(), Box, _c4(), _chain(), _fit(), _flow(), _head() (+12 more)
+Cohesion: 0.17
+Nodes (27): Arrow, _border(), Box, _c4(), _chain(), _fit(), _flow(), _head() (+19 more)
 
 ### Community 67 - "quotient/app.py"
 Cohesion: 0.05
-Nodes (39): _disk(), __getattr__(), _isolated(), _load_verifier(), _OriginCORS, Motivation vs Logic Motivation: The process exposes one ASGI app: Streamable…, Echo a /v1 Origin only when it is on the MCP allow list., Contract tests inject a port and carry no table names. They must not open the… (+31 more)
+Nodes (40): _disk(), __getattr__(), _isolated(), _load_verifier(), Motivation vs Logic Motivation: The process exposes one ASGI app: Streamable…, Contract tests inject a port and carry no table names. They must not open the…, _Runtime, Protocol (+32 more)
 
 ### Community 68 - "properties"
 Cohesion: 0.05
@@ -611,8 +603,8 @@ Cohesion: 0.17
 Nodes (12): Auth, Budget, Compute, Current deployment: Lambda, nothing always on, Data, Deploy, IAM, Images (+4 more)
 
 ### Community 71 - "insights.tsx"
-Cohesion: 0.07
-Nodes (55): Insights(), KIND_LABEL, SERIES_COLORS, BarPart, ChartCard(), clip(), Column, DataTable() (+47 more)
+Cohesion: 0.11
+Nodes (39): Insights(), KIND_LABEL, SERIES_COLORS, voiceColor(), Bucket, buckets(), bucketWidth(), chartLegend() (+31 more)
 
 ### Community 72 - "MeetingMachine"
 Cohesion: 0.31
@@ -630,9 +622,9 @@ Nodes (67): parsePrepareResult(), toolErrorMessage(), parseDigest(), rows(), ded
 Cohesion: 0.09
 Nodes (21): additionalProperties, allOf, description, $id, minLength, type, properties, observation_id (+13 more)
 
-### Community 77 - "Span"
-Cohesion: 0.11
-Nodes (40): ImmutableRawText, raw_text is the Sonic string and cannot be replaced., accept_action(), action_schema(), apply_owner(), _checked(), _find_action_schema(), _first_person() (+32 more)
+### Community 77 - "test_gates.py"
+Cohesion: 0.23
+Nodes (20): confidence_of(), dual(), _finalize(), finalize_claim(), Resolution, resolve_quote(), claim_for(), publish() (+12 more)
 
 ### Community 78 - "MeetingLogs"
 Cohesion: 0.47
@@ -647,20 +639,20 @@ Cohesion: 0.24
 Nodes (19): clean_nim(), make_port(), fixture, A transcript meeting through the Port: submit checks, no audio steps, names…, submit(), test_a_cancelled_transcript_ingest_does_not_keep_reading(), test_a_cancelled_transcript_ingest_does_not_write_source_or_names(), test_a_name_a_person_typed_is_not_replaced_by_the_file() (+11 more)
 
 ### Community 86 - "Workspace"
-Cohesion: 0.15
-Nodes (23): SpanEdit(), saveSpeaker(), saveText(), citationFor(), useTask(), Workspace(), decideClash(), fire() (+15 more)
+Cohesion: 0.08
+Nodes (37): groupBySpeaker(), UnknownVoiceButton(), UnknownVoiceDialog(), useMediaSource(), citationFor(), useTask(), Workspace(), decideClash() (+29 more)
 
 ### Community 97 - "meeting.sonic.v1.json"
 Cohesion: 0.25
 Nodes (7): additionalProperties, description, $id, properties, $schema, title, type
 
-### Community 98 - "load_library"
-Cohesion: 0.24
-Nodes (18): load_library(), (library, items with status/reason/chars/summary filled in)., download(), FileNotFoundError, The stored object is bigger than the caller allows., Copy an uploaded object to a private temporary file and return its path. With…, TooLarge, _items() (+10 more)
+### Community 98 - "test_context.py"
+Cohesion: 0.23
+Nodes (21): load_library(), (library, items with status/reason/chars/summary filled in)., download(), FileNotFoundError, The stored object is bigger than the caller allows., Copy an uploaded object to a private temporary file and return its path. With…, TooLarge, _items() (+13 more)
 
 ### Community 99 - "to_markdown"
-Cohesion: 0.18
-Nodes (22): ConversionFailed, ConverterUnavailable, _csv_table(), _json_block(), _kill_group(), _limits(), Path, RuntimeError (+14 more)
+Cohesion: 0.14
+Nodes (26): ConversionFailed, ConverterUnavailable, _csv_table(), _json_block(), _kill_group(), _limits(), Path, RuntimeError (+18 more)
 
 ### Community 100 - "start-local.sh"
 Cohesion: 0.17
@@ -672,23 +664,23 @@ Nodes (8): kill_tree(), pid_alive(), pid_running(), process_args(), read_pidfile
 
 ### Community 102 - "test_digest.py"
 Cohesion: 0.10
-Nodes (53): ground_digest(), _claim(), _raw(), _span(), test_a_concept_starts_at_its_earliest_cited_line(), test_a_confirmed_figure_claim_is_kept_when_the_digest_omitted_it(), test_a_confirmed_figure_is_named_in_the_summary_when_the_digest_omitted_it(), test_a_decision_keeps_decided_by_only_when_one_voice_spoke_the_cited_lines() (+45 more)
+Nodes (55): ground_digest(), Compact transcript rows for the digest payload: id, m:ss, speaker label, text., transcript_lines(), _claim(), _raw(), _span(), test_a_concept_starts_at_its_earliest_cited_line(), test_a_confirmed_figure_claim_is_kept_when_the_digest_omitted_it() (+47 more)
 
-### Community 103 - "mcp/tools.py"
-Cohesion: 0.25
-Nodes (22): summary(), encode_cursor(), _accept_action(), _cancel_meeting(), _get_meeting(), _handlers(), _merge_speakers(), _model_options() (+14 more)
+### Community 103 - "PortError"
+Cohesion: 0.23
+Nodes (23): summary(), _accept_action(), _cancel_meeting(), _get_meeting(), _handlers(), _merge_speakers(), _model_options(), _optional_cursor() (+15 more)
 
 ### Community 104 - "server.py"
-Cohesion: 0.17
-Nodes (29): error(), resolve_client_response(), get_prompt(), list_prompts(), Motivation vs Logic Motivation: MCP prompts are partner workflows for a client…, _accepts(), _audit_http(), _authorize() (+21 more)
+Cohesion: 0.09
+Nodes (56): local_context(), is_text(), mime_for(), error(), JSON-RPC error codes used by the Quotient MCP endpoint., result(), resolve_client_response(), decode_cursor() (+48 more)
 
 ### Community 105 - "test_nim.py"
-Cohesion: 0.07
-Nodes (46): build_body(), _keys_from_environment(), _keys_from_secret(), load_keys(), NimTransport, parse_response(), _public(), Exception (+38 more)
+Cohesion: 0.06
+Nodes (48): build_body(), _keys_from_environment(), _keys_from_secret(), load_keys(), NimTransport, parse_response(), _public(), Exception (+40 more)
 
-### Community 106 - "test_auth.py"
+### Community 106 - "create_app"
 Cohesion: 0.11
-Nodes (29): Any, CognitoVerifier, Verify Cognito RS256 access tokens against the configured resource. Access…, PyJWKClient, base_headers(), Authorization metadata and the default-off local bypass., signed_token(), StaticJwks (+21 more)
+Nodes (33): Any, create_app(), CognitoVerifier, Verify Cognito RS256 access tokens against the configured resource. Access…, PyJWKClient, Starlette, base_headers(), Authorization metadata and the default-off local bypass. (+25 more)
 
 ### Community 107 - "AnalysisCancelled"
 Cohesion: 0.08
@@ -727,8 +719,8 @@ Cohesion: 0.08
 Nodes (41): items, type, items, type, items, items, type, items (+33 more)
 
 ### Community 116 - "export/project.py"
-Cohesion: 0.11
-Nodes (37): _blocks(), _inline(), mermaid_script(), _paragraph(), pdf_pieces(), _plain(), Bugs vs Fixes Bug: List markers were stripped, so a brief sentence became bare…, render_markdown() (+29 more)
+Cohesion: 0.14
+Nodes (32): mermaid_script(), _action_rows(), _at(), _clock(), _csv(), _csv_cell(), _digest_blocks(), _digest_has_likely() (+24 more)
 
 ### Community 117 - "properties"
 Cohesion: 0.05
@@ -742,9 +734,9 @@ Nodes (39): anyOf, type, anyOf, anyOf, type, anyOf, anyOf, anyOf (+31 more)
 Cohesion: 0.05
 Nodes (38): additionalProperties, enum, type, description, type, $id, additionalProperties, properties (+30 more)
 
-### Community 120 - "Path"
+### Community 120 - "write_pcm"
 Cohesion: 0.24
-Nodes (7): _load_entrypoints(), load_port(), _load_seed(), Path, Bring in what other processes have stored: meetings this one never saw, and…, Media entrypoint: ffprobe kind plus the model plan. Extensions are not used., _seed_module()
+Nodes (11): NoAudioTrack, The recording has no audio stream, so there is nothing to transcribe., ffmpeg_pcm_args(), Path, write_pcm(), test_a_nim_video_meeting_reads_frames_on_nim_and_skips_pegasus(), test_a_video_meeting_does_not_call_pegasus(), test_local_s3_video_ingest_records_skipped_visual_analysis() (+3 more)
 
 ### Community 121 - "mcp.tsx"
 Cohesion: 0.21
@@ -760,35 +752,31 @@ Nodes (39): anyOf, type, anyOf, anyOf, type, anyOf, anyOf, anyOf (+31 more)
 
 ### Community 127 - "models.ts"
 Cohesion: 0.09
-Nodes (50): chosenModels(), ApiKeyRecord, LoadedField, ModelChoice(), choose(), saveChoice(), ROLE_LABEL, effectiveProvider() (+42 more)
+Nodes (49): chosenModels(), ApiKeyRecord, LoadedField, ModelChoice(), choose(), saveChoice(), ROLE_LABEL, effectiveProvider() (+41 more)
 
 ### Community 128 - "Session"
-Cohesion: 0.11
-Nodes (8): AuthContext, local_context(), Cognito access-token verification and the explicitly local auth context., Return a context for a signature-checked access token, or None., Motivation vs Logic Motivation: Streamable HTTP keeps a session so progress,…, Session, SessionStore, Queue
+Cohesion: 0.13
+Nodes (4): AuthContext, Return a context for a signature-checked access token, or None., Session, Queue
 
 ### Community 129 - "meeting.screen_use.v1.json"
 Cohesion: 0.06
 Nodes (31): additionalProperties, description, anyOf, $id, maxLength, minLength, type, additionalProperties (+23 more)
 
-### Community 130 - "resources.py"
-Cohesion: 0.14
-Nodes (25): is_text(), mime_for(), JSON-RPC error codes used by the Quotient MCP endpoint., result(), decode_cursor(), Opaque cursors for MCP list methods., _content(), _json_block() (+17 more)
-
 ### Community 131 - "ContextLibrary"
-Cohesion: 0.13
-Nodes (19): ContextDoc, ContextLibrary, heading_title(), headings_of(), _marks(), _passages(), What travels in a prompt: the purpose, the index and the rules for reading it.…, The read_context tool for the agent loop: arguments in, one bounded result out… (+11 more)
+Cohesion: 0.10
+Nodes (28): ContextDoc, ContextLibrary, gist_of(), heading_title(), headings_of(), _marks(), _passages(), What travels in a prompt: the purpose, the index and the rules for reading it.… (+20 more)
 
 ### Community 132 - "quotient/port.py"
 Cohesion: 0.08
-Nodes (40): _action_row(), apply_line_names(), apply_locked_names(), _best_overlap_span(), _claim_row(), _final_voice(), _finding_row(), _kept_voice() (+32 more)
+Nodes (38): _action_row(), apply_line_names(), _best_overlap_span(), _claim_row(), _final_voice(), _finding_row(), _kept_voice(), _ledger_turns() (+30 more)
 
 ### Community 133 - "guide.tsx"
 Cohesion: 0.29
 Nodes (11): ApiScreen(), copy(), originSubscribe(), View, apiBase(), apiMcpUrl(), httpMcpUrl(), httpsMcpUrl() (+3 more)
 
 ### Community 134 - "_SonicSession"
-Cohesion: 0.40
-Nodes (3): RuntimeError, One Nova session. send() writes one event and returns any text already buffered., _SonicSession
+Cohesion: 0.26
+Nodes (8): RuntimeError, One Nova session. send() writes one event and returns any text already buffered., _send_all(), _SonicSession, _status_of(), test_send_all_gives_up_after_its_deadline(), test_send_all_waits_for_a_busy_non_blocking_socket_instead_of_failing(), test_send_all_waits_for_readability_when_tls_needs_to_read_first()
 
 ### Community 135 - "Port"
 Cohesion: 0.13
@@ -800,27 +788,27 @@ Nodes (20): PortError, Exception, _files(), port(), fixture, The action-recall p
 
 ### Community 137 - "Quotient hardening ledger"
 Cohesion: 0.01
-Nodes (333): A brief with no digest names the settled person (2026-12-28), A busy, oversized, or mis-pinned analysis names the condition (2026-12-28), A cached quality result still honours cancel (2026-12-28), A cancelled analysis is not recorded as a failure (2026-12-28), A cancelled context conversion does not write the cache (2026-12-28), A cancelled context load does not mark documents ready (2026-12-28), A cancelled diarizer does not wait out the one-second poll (2026-12-28), A cancelled ingest stage does not write the artifact cache (2026-12-28) (+325 more)
+Nodes (334): A brief with no digest names the settled person (2026-12-28), A busy, oversized, or mis-pinned analysis names the condition (2026-12-28), A cached quality result still honours cancel (2026-12-28), A cancelled analysis is not recorded as a failure (2026-12-28), A cancelled context conversion does not write the cache (2026-12-28), A cancelled context load does not mark documents ready (2026-12-28), A cancelled diarizer does not wait out the one-second poll (2026-12-28), A cancelled ingest stage does not write the artifact cache (2026-12-28) (+326 more)
 
 ### Community 138 - "Quotient"
 Cohesion: 0.10
 Nodes (21): Configuration, Contributing, Data handling and privacy, Deployment, Documentation, Environment file (`.env`), How it works, Known limitations (+13 more)
 
-### Community 139 - "types.ts"
-Cohesion: 0.08
-Nodes (34): Charts(), Stack(), TableView(), CANONICAL, Exports(), download(), absenceNote(), BarRow (+26 more)
+### Community 139 - "insights.ts"
+Cohesion: 0.14
+Nodes (19): Charts(), Stack(), TableView(), absenceNote(), BarRow, buildInsights(), confirmationCounts(), Insight (+11 more)
 
 ### Community 140 - "mcp/jobs.py"
 Cohesion: 0.14
 Nodes (30): cancel_meeting_tasks(), _collect_upload(), _elicitation(), _fanout(), issued_upload_id(), _names(), notify_resources(), _notify_status() (+22 more)
 
 ### Community 141 - "public.py"
-Cohesion: 0.26
+Cohesion: 0.24
 Nodes (26): _auth(), _finish(), TestClient, Integration key and /v1 job contract., _recording(), _stack(), test_a_bad_output_spec_is_rejected_before_an_upload_target(), test_a_job_cannot_name_another_persons_upload_or_playback_copy() (+18 more)
 
 ### Community 142 - "MemoryPort"
-Cohesion: 0.12
-Nodes (10): _blank_meeting(), MemoryPort, _now(), _pending_artifacts(), Motivation vs Logic Motivation: Partners can exercise MCP before the worker…, Move a ledger row. Not an MCP tool and not a model loop., _same_person(), test_task_sync_forwards_persisted_worker_stage_changes() (+2 more)
+Cohesion: 0.11
+Nodes (11): _blank_meeting(), MemoryPort, _now(), _pending_artifacts(), Motivation vs Logic Motivation: Partners can exercise MCP before the worker…, Move a ledger row. Not an MCP tool and not a model loop., _same_person(), test_task_sync_forwards_persisted_worker_stage_changes() (+3 more)
 
 ### Community 143 - "storage.py"
 Cohesion: 0.13
@@ -831,12 +819,12 @@ Cohesion: 0.19
 Nodes (17): _digit(), _direction(), grounded(), NumberScan, _orphan_unit(), Quantity, A magnitude word after a digit: "5 million", "$50k". Without it "$5 million"…, _same() (+9 more)
 
 ### Community 145 - "test_screenuse.py"
-Cohesion: 0.45
-Nodes (11): ground_screen_uses(), Keep a reading only when its screen was in this pack, its citations were shown,…, _pack(), _screen(), _span(), test_a_citation_outside_the_screen_window_is_removed_and_a_difference_needs_one(), test_a_difference_with_no_remaining_citation_is_cleared_and_the_reading_stays(), test_a_figure_that_is_neither_on_the_screen_nor_in_a_cited_line_drops_the_reading() (+3 more)
+Cohesion: 0.40
+Nodes (12): ground_screen_uses(), Keep a reading only when its screen was in this pack, its citations were shown,…, _start_ms(), _pack(), _screen(), _span(), test_a_citation_outside_the_screen_window_is_removed_and_a_difference_needs_one(), test_a_difference_with_no_remaining_citation_is_cleared_and_the_reading_stays() (+4 more)
 
-### Community 146 - "create_app"
-Cohesion: 0.11
-Nodes (48): create_app(), Starlette, MapVerifier, open_session(), Shared HTTP helpers for the Quotient MCP contract tests., rpc(), _resource(), test_brief_withholds_unresolved_claims_and_captions_use_source_time() (+40 more)
+### Community 146 - "open_session"
+Cohesion: 0.13
+Nodes (33): MapVerifier, open_session(), Shared HTTP helpers for the Quotient MCP contract tests., rpc(), test_media_resource_uses_owner_scoped_short_lived_url(), _answer(), _ContextOwningPort, _meeting_id() (+25 more)
 
 ### Community 147 - "metadata.py"
 Cohesion: 0.26
@@ -850,13 +838,13 @@ Nodes (16): Event, _port(), Path, test_a_cancelled_reindex_does_not_rebuild_the_
 Cohesion: 0.15
 Nodes (10): metadata, copy(), IntegrationKey(), copy(), Skill, Skills(), copy(), TIPS (+2 more)
 
-### Community 150 - "ObjectJobs"
-Cohesion: 0.27
-Nodes (4): _aws(), _job_item(), ObjectJobs, Job rows in the jobs table. The finished JSON goes to the artifacts bucket.
+### Community 150 - "audit_coverage.py"
+Cohesion: 0.67
+Nodes (3): cited_ids(), main(), Motivation vs Logic Motivation: Blind scoring says completeness is stuck at 3,…
 
 ### Community 151 - "screens.ts"
-Cohesion: 0.14
-Nodes (20): ScreenUse, attachReadings(), buildScreenCards(), chromeLines(), cleanLines(), collapseRows(), CONTROLS, dropMenuRuns() (+12 more)
+Cohesion: 0.19
+Nodes (17): buildScreenCards(), chromeLines(), cleanLines(), collapseRows(), CONTROLS, dropMenuRuns(), Highlight, highlights() (+9 more)
 
 ### Community 152 - "contracts/schemas/meeting.answer_check.v1.json"
 Cohesion: 0.14
@@ -875,8 +863,8 @@ Cohesion: 0.15
 Nodes (6): dynamic, metadata, metadata, metadata, Settings(), next
 
 ### Community 156 - "digest.py"
-Cohesion: 0.16
-Nodes (13): _clean(), _clean_item(), _due(), _due_supported(), _has_quantity(), _name_in(), _named_by_speech(), A weekday or month in a due phrase has to be in the lines it came from (or the… (+5 more)
+Cohesion: 0.15
+Nodes (14): claim_rows(), _clean(), _clean_item(), _due(), _due_supported(), _has_quantity(), _name_in(), _named_by_speech() (+6 more)
 
 ### Community 157 - "summary"
 Cohesion: 0.14
@@ -924,11 +912,11 @@ Nodes (7): Several processes share one stored meeting document: a save must not 
 
 ### Community 168 - "pegasus/client.py"
 Cohesion: 0.08
-Nodes (36): pegasus_output_tokens(), Tokens for one window. Short windows use the vendor floor. Long windows stop at…, A cited time lies outside the source or the scene part that produced it., TimestampOutside, build_body(), classify_observations(), classify_screens(), Observation (+28 more)
+Nodes (38): pegasus_output_tokens(), Tokens for one window. Short windows use the vendor floor. Long windows stop at…, A cited time lies outside the source or the scene part that produced it., TimestampOutside, A saved visual scan, or None when it is missing or does not have the expected…, _restore_scan(), build_body(), classify_observations() (+30 more)
 
-### Community 169 - "PortError"
+### Community 169 - "public/jobs.py"
 Cohesion: 0.11
-Nodes (19): partner_graph(), Partner graph body: spans, speakers, screens, and times. Motivation vs Logic…, JobBoard, _not_ready(), _now(), _public_upload(), Spans, speakers, screens, and times for one owned job., _analysis() (+11 more)
+Nodes (12): partner_graph(), Partner graph body: spans, speakers, screens, and times. Motivation vs Logic…, _aws(), _job_item(), JobBoard, _not_ready(), _now(), ObjectJobs (+4 more)
 
 ### Community 170 - "Model routing: NVIDIA NIM, Groq, OpenRouter, Fish Audio and ElevenLabs"
 Cohesion: 0.40
@@ -943,16 +931,16 @@ Cohesion: 0.29
 Nodes (11): Align, alignment(), Block, blocks(), fit(), inline(), Markdown(), paragraphBlock() (+3 more)
 
 ### Community 173 - "upload.ts"
-Cohesion: 0.13
-Nodes (27): takeFiles(), extensionOf(), isRecording(), choosePrimary(), contentForSchema(), EXTENSION_TYPES, fileFacts(), findUpload() (+19 more)
+Cohesion: 0.14
+Nodes (25): takeFiles(), extensionOf(), isRecording(), choosePrimary(), contentForSchema(), EXTENSION_TYPES, fileFacts(), isHttp() (+17 more)
 
 ### Community 175 - "start-local-minio.sh"
 Cohesion: 0.32
 Nodes (7): env_value(), fail(), QUOTIENT_MEDIA_BUCKET, QUOTIENT_S3_ACCESS_KEY_ID, QUOTIENT_S3_ENDPOINT_URL, QUOTIENT_S3_SECRET_ACCESS_KEY, start-local-minio.sh script
 
 ### Community 176 - "review.tsx"
-Cohesion: 0.13
-Nodes (20): Group, KIND_ORDER, KIND_TITLE, kindOf(), kindRank(), List(), merge(), REASON (+12 more)
+Cohesion: 0.10
+Nodes (24): Group, KIND_ORDER, KIND_TITLE, kindOf(), kindRank(), List(), merge(), REASON (+16 more)
 
 ### Community 177 - "contracts/schemas/meeting.digest_review.v1.json"
 Cohesion: 0.29
@@ -986,13 +974,13 @@ Nodes (5): build(), clock(), main(), Path, Motivation vs Logic Motivation: Blind
 Cohesion: 0.29
 Nodes (11): _port(), Path, A finished meeting is not analysed again unless a reindex asked for it., test_a_cancelled_analysis_is_not_recorded_as_a_failure(), test_a_cancelled_reindex_is_not_recorded_as_a_failed_reindex(), test_a_needs_review_meeting_is_not_analysed_again(), test_a_portal_chart_with_a_missing_span_time_does_not_fail_a_finished_analysis(), test_a_queued_claim_failure_keeps_its_sentence() (+3 more)
 
-### Community 185 - "test_context.py"
-Cohesion: 0.12
-Nodes (22): clean(), Printable text with tidy spacing, capped; the flag says whether it was cut., gist_of(), The first sentence-ish passage that is prose, not a heading, rule, table row or…, skipif, _library(), test_a_cancelled_converter_is_not_waited_out(), test_a_gist_leaves_table_rows_out_of_a_block_that_mixes_prose_and_a_table() (+14 more)
+### Community 185 - "loader.py"
+Cohesion: 0.22
+Nodes (9): clean(), Printable text with tidy spacing, capped; the flag says whether it was cut., _cache_path(), _evict(), Path, Converted text is cached per person: identical bytes from someone else must not…, test_cleaning_removes_control_characters_collapses_blanks_and_caps_length(), test_text_a_person_cannot_see_but_a_model_reads_is_removed_and_real_scripts_are_kept() (+1 more)
 
 ### Community 186 - "shell.tsx"
-Cohesion: 0.11
-Nodes (16): metadata, montserrat, pirulen, QuantumLoader, STEPS, isCurrent(), PRIMARY_LINKS, PrimaryLinks() (+8 more)
+Cohesion: 0.07
+Nodes (27): metadata, montserrat, pirulen, HomeLoader, HomeObject, HomeLoader(), readColor(), RINGS (+19 more)
 
 ### Community 187 - "test_purge.py"
 Cohesion: 0.24
@@ -1027,8 +1015,8 @@ Cohesion: 0.20
 Nodes (10): Diagram(), enqueue(), MermaidTheme, queue, readTheme(), sanitizeSvg(), page, dompurify (+2 more)
 
 ### Community 197 - "digest.ts"
-Cohesion: 0.13
-Nodes (15): DRAWABLE, isDrawable(), Basis, chapterAt(), ContentType, Decision, DigestAction, DigestLine (+7 more)
+Cohesion: 0.08
+Nodes (34): Overview(), DRAWABLE, isDrawable(), Basis, chapterAt(), Concept, ContentType, Decision (+26 more)
 
 ### Community 198 - "asked_span_id"
 Cohesion: 0.67
@@ -1302,9 +1290,9 @@ Nodes (3): value, minLength, type
 Cohesion: 0.67
 Nodes (3): what, minLength, type
 
-### Community 276 - ".wrap"
-Cohesion: 0.25
-Nodes (7): _blob_header(), _encode_frame_raw(), _EventSigner, _open_h2(), Chains the HTTP signature into each Sonic event. The secret is not logged., _signing_key(), _streaming_headers()
+### Community 276 - "wire.py"
+Cohesion: 0.13
+Nodes (19): _auth_headers(), bearer_token(), _blob_header(), _container_credentials(), _decode_frames(), _encode_frame(), _encode_frame_raw(), _EventSigner (+11 more)
 
 ### Community 277 - "captions.py"
 Cohesion: 0.24
@@ -1315,8 +1303,8 @@ Cohesion: 0.17
 Nodes (12): Architecture gaps and discrepancies, G10 — Worker idle modules, G1 — Durable meeting state (staging / production), G2 — Step Functions `MeetingMachine` vs worker `Port`, G3 — Staging Lambda worker vs in-process worker, G4 — `docs/staging.md` vs CDK template, G5 — Integration DynamoDB / S3 jobs vs MCP tasks, G6 — Checkpoint store vs CDK `checkpoints` table (+4 more)
 
 ### Community 280 - "test_media_robustness.py"
-Cohesion: 0.19
-Nodes (8): _FakeProcess, Stands in for the diarizer: writes its turns file when started, then reports it…, _run_with_output(), test_a_cancelled_diarizer_does_not_wait_out_the_poll(), test_a_cancelled_diarizer_is_not_treated_as_missing_speakers(), test_a_cancelled_meeting_stops_the_diarizer_and_everything_it_started(), test_a_diarizer_read_still_honours_cancel(), test_diarizer_output_that_is_not_an_object_or_has_bad_rows_never_crashes()
+Cohesion: 0.16
+Nodes (9): Deterministic media evidence: probe, PCM, VAD, idle, overlap, compaction, clock., _FakeProcess, Stands in for the diarizer: writes its turns file when started, then reports it…, _run_with_output(), test_a_cancelled_diarizer_does_not_wait_out_the_poll(), test_a_cancelled_diarizer_is_not_treated_as_missing_speakers(), test_a_cancelled_meeting_stops_the_diarizer_and_everything_it_started(), test_a_diarizer_read_still_honours_cancel() (+1 more)
 
 ### Community 281 - "SonicClient"
 Cohesion: 0.16
@@ -1327,8 +1315,8 @@ Cohesion: 0.17
 Nodes (12): API — MCP and HTTP, API — worker boundary, Component inventory, Contracts, Entry points, Infrastructure (CDK), Tests (architectural role), Web portal (+4 more)
 
 ### Community 283 - "TaskRecord"
-Cohesion: 0.13
-Nodes (10): clamp_ttl(), LimitError, Exception, Motivation vs Logic Motivation: submit_meeting is long-running. MCP tasks let…, TaskBoard, TaskRecord, tool_error(), utc_now() (+2 more)
+Cohesion: 0.14
+Nodes (9): clamp_ttl(), LimitError, Exception, Motivation vs Logic Motivation: submit_meeting is long-running. MCP tasks let…, TaskBoard, TaskRecord, tool_error(), utc_now() (+1 more)
 
 ### Community 284 - "Execution traces"
 Cohesion: 0.18
@@ -1342,9 +1330,9 @@ Nodes (9): Authorization, Endpoint, Errors, Examples, Graph, Quotient API, Seque
 Cohesion: 0.10
 Nodes (20): 10. Quotient implementation review: defects and hardening, 11. Key takeaways, 12. Agent checklist, 1. Architecture (end to end), 2. Recommended models (speed / quality), 3.1 Strict JSON schema: what NIM's grammar rejects, 3.2 Response cleaning [Q], 3. Request schema (the SDK contract) (+12 more)
 
-### Community 289 - "write_pcm"
-Cohesion: 0.08
-Nodes (32): NoAudioTrack, The recording has no audio stream, so there is nothing to transcribe., frame_metrics(), idle_spans(), IdleSpan, OpenCV frame-delta and Bhattacharyya histogram distance. Imported only when…, attach_hypotheses(), build_overlap() (+24 more)
+### Community 289 - "test_media.py"
+Cohesion: 0.18
+Nodes (10): frame_metrics(), idle_spans(), IdleSpan, OpenCV frame-delta and Bhattacharyya histogram distance. Imported only when…, test_a_cancelled_pcm_extract_is_not_waited_out(), test_a_cancelled_silence_detect_is_not_waited_out(), test_a_pcm_read_still_honours_cancel(), test_a_silence_scan_still_honours_cancel() (+2 more)
 
 ### Community 290 - "TranscriptCache"
 Cohesion: 0.24
@@ -1358,17 +1346,13 @@ Nodes (6): FakeClock, pytest_raises_immutable(), test_a_cancelled_sonic_stream_d
 Cohesion: 0.18
 Nodes (11): `accept_action`, `cancel_meeting`, `get_meeting`, `merge_speakers`, `prepare_context`, `read_graph`, `read_span`, `revise_speaker` (+3 more)
 
-### Community 293 - "home-loader.tsx"
-Cohesion: 0.21
-Nodes (11): HomeLoader, HomeObject, HomeLoader(), readColor(), RINGS, Satellite, buildStars(), HomeObject() (+3 more)
-
-### Community 294 - "wire.py"
-Cohesion: 0.14
-Nodes (22): _converse_response(), _converse_timeout(), _decode_frames(), _encode_frame(), _ensure_additional_properties_false(), _exception_message(), _has_disallowed_schema(), _header() (+14 more)
+### Community 294 - "_to_converse_body"
+Cohesion: 0.25
+Nodes (8): _converse_response(), _converse_timeout(), _ensure_additional_properties_false(), _has_disallowed_schema(), _strip_fence(), _to_converse_body(), test_to_converse_body_and_response_extraction(), test_long_reasoning_calls_to_bedrock_wait_longer_than_fast_ones()
 
 ### Community 295 - "handler"
-Cohesion: 0.17
-Nodes (15): handler(), AWS Lambda SQS worker handler for on-demand meeting processing., Hand the analysis to a one-off Fargate task, which has no time limit and stops…, start_long_job(), _model_access_failure(), _public_failure(), BaseException, main() (+7 more)
+Cohesion: 0.10
+Nodes (19): handler(), AWS Lambda SQS worker handler for on-demand meeting processing., Hand the analysis to a one-off Fargate task, which has no time limit and stops…, start_long_job(), _load_seed(), _model_access_failure(), _public_failure(), BaseException (+11 more)
 
 ### Community 296 - "dependencies"
 Cohesion: 0.25
@@ -1376,23 +1360,19 @@ Nodes (8): dependencies, dompurify, lucide-react, mermaid, next, react, react-do
 
 ### Community 297 - "loop/ingest.py"
 Cohesion: 0.07
-Nodes (56): default_provider(), default_speech(), normalise_provider(), normalise_speech(), vision_fallback(), assemble(), _assemble(), _clamp() (+48 more)
+Nodes (60): default_provider(), default_speech(), normalise_provider(), normalise_speech(), The transport that serves a provider's text models., transport_for(), vision_fallback(), assemble() (+52 more)
 
 ### Community 298 - "devDependencies"
 Cohesion: 0.25
 Nodes (8): devDependencies, jsdom, @types/jsdom, @types/node, @types/react, @types/react-dom, @types/three, typescript
 
 ### Community 299 - "gate.py"
-Cohesion: 0.05
-Nodes (49): _action_claims_published(), _actions(), _artifacts(), _charts(), _citation_view(), _claim_view(), _confidence(), _context_view() (+41 more)
-
-### Community 300 - "graph/screenuse.py"
-Cohesion: 0.26
-Nodes (11): _clock(), Compact transcript rows for the digest payload: id, m:ss, speaker label, text., transcript_lines(), batches(), _clip(), _line(), Heading plus the tail. Totals on a record sit after the rows, so a head-only…, Payloads of at most BATCH screens, each with the lines the model is allowed to… (+3 more)
+Cohesion: 0.06
+Nodes (46): _action_claims_published(), _actions(), _artifacts(), _charts(), _citation_view(), _claim_view(), _confidence(), _context_view() (+38 more)
 
 ### Community 301 - "._post"
-Cohesion: 0.50
-Nodes (3): _audit_llm(), _elapsed_ms(), _sleep_unless_stopped()
+Cohesion: 0.21
+Nodes (10): _audit_llm(), _elapsed_ms(), _exception_message(), _json_bytes(), _json_object(), _not_invocable(), _public(), _raise_http() (+2 more)
 
 ### Community 303 - "test_digest_visual.py"
 Cohesion: 0.36
@@ -1400,15 +1380,11 @@ Nodes (7): The on_screen payload: one row per distinct screen, in time order. A 
 
 ### Community 304 - "open_source"
 Cohesion: 0.14
-Nodes (14): open_source(), Say on the row that the documents were not read, so nobody assumes the analysis…, A transcript file takes the place of transcription: no audio, no voice…, True once a person stopped the reindex that is (still) running on this row., Turn the meeting's uploaded reference files into a library the agents can read.…, _reindex_stopped(), is_transcript_name(), test_a_cancelled_fetch_is_passed_into_the_download() (+6 more)
+Nodes (15): open_source(), _load_entrypoints(), load_port(), Path, A transcript file takes the place of transcription: no audio, no voice…, Media entrypoint: ffprobe kind plus the model plan. Extensions are not used., Turn the meeting's uploaded reference files into a library the agents can read.…, is_transcript_name() (+7 more)
 
 ### Community 305 - "test_flow_safety.py"
 Cohesion: 0.13
 Nodes (16): NoSpeech, The recording is long enough to hold speech but nothing was transcribed., A recording with nothing transcribed must fail, not publish as ready with every…, _require_speech(), apply_text_edits(), Text a person corrected survives a re-analysis: the newest correction for a…, port(), fixture (+8 more)
-
-### Community 306 - "iam_credentials"
-Cohesion: 0.33
-Nodes (5): _auth_headers(), bearer_token(), _container_credentials(), iam_credentials(), Session credentials for SigV4. The Bedrock API key is not logged and is not…
 
 ### Community 307 - ".local_media_path"
 Cohesion: 0.40
@@ -1423,24 +1399,16 @@ Cohesion: 0.09
 Nodes (23): _alternative_figure(), _digest(), _figures_from_claims(), _leaks(), Commentary about the transcript itself. Positional wording needs a speaker in…, Remove every clause or sentence that talks about the transcript itself; keep…, Clean one row in place. False when its main text was nothing but such…, True when the claim offers two quantities as alternatives, such as one question… (+15 more)
 
 ### Community 311 - "_port"
-Cohesion: 0.36
-Nodes (9): _port(), Path, test_a_copied_line_name_does_not_follow_a_reused_span_onto_another_person(), test_a_merge_follows_the_same_people_when_voices_are_renumbered(), test_a_name_given_to_a_voice_covers_all_its_lines_and_survives_a_rerun(), test_a_one_line_rename_survives_when_reanalysis_changes_the_span_id(), test_a_typed_name_stays_on_the_same_person_when_voices_are_renumbered(), test_merging_two_voices_makes_one_voice_with_one_name() (+1 more)
-
-### Community 312 - "loader.py"
-Cohesion: 0.33
-Nodes (5): _cache_path(), _evict(), Path, Converted text is cached per person: identical bytes from someone else must not…, Deterministic media evidence: probe, PCM, VAD, idle, overlap, compaction, clock.
-
-### Community 314 - "diarize_pcm"
-Cohesion: 0.53
-Nodes (5): diarize_pcm(), _kill_group(), Path, _python(), Speaker turns for 16 kHz mono 16-bit PCM, or None when diarization is…
+Cohesion: 0.29
+Nodes (11): apply_locked_names(), A name a person gave a voice outranks anything a later analysis produced for it., _port(), Path, test_a_copied_line_name_does_not_follow_a_reused_span_onto_another_person(), test_a_merge_follows_the_same_people_when_voices_are_renumbered(), test_a_name_given_to_a_voice_covers_all_its_lines_and_survives_a_rerun(), test_a_one_line_rename_survives_when_reanalysis_changes_the_span_id() (+3 more)
 
 ### Community 315 - "test_seed.py"
 Cohesion: 0.38
 Nodes (9): _Port, _seed(), test_a_missing_seed_object_installs_nothing(), test_a_non_list_and_an_oversized_document_are_skipped(), test_a_seed_document_is_installed_and_a_damaged_one_is_skipped(), test_install_keeps_an_existing_meeting_and_drops_export_bytes(), test_read_state_or_seed_prefers_state_over_seed(), test_save_remote_state_sends_if_match_after_a_read() (+1 more)
 
-### Community 317 - "worker/conftest.py"
-Cohesion: 0.40
-Nodes (3): free_provider_keys(), fixture, registry()
+### Community 316 - "api/tools.py"
+Cohesion: 0.19
+Nodes (10): _call(), _ContextPort, Contract tests for tools/list and initialize., A port that can sign context uploads, to exercise the tool without object…, test_initialize_and_tools_list_shape(), test_initialize_identity(), test_prepare_context_validates_input_and_returns_one_target_per_file(), test_prepare_context_without_object_storage_says_so_plainly() (+2 more)
 
 ### Community 320 - "vad.py"
 Cohesion: 0.43
@@ -1450,31 +1418,27 @@ Nodes (6): iter_windows(), probabilities_from_model(), model maps one 512-sample
 Cohesion: 0.22
 Nodes (6): test_a_cancelled_download_stops_before_the_object_is_fully_copied(), test_a_download_read_still_honours_cancel(), test_a_storage_outage_is_not_reported_as_a_missing_recording(), test_a_stored_upload_over_the_cap_is_refused(), test_local_upload_target_does_not_sign_aws_when_there_is_no_s3_endpoint(), test_port_refuses_non_media_and_oversize_uploads()
 
-### Community 322 - "invalidate_iam"
-Cohesion: 0.67
-Nodes (3): invalidate_iam(), Drop the cached session credentials so the next call re-reads them (after an…, test_a_hung_credential_export_does_not_stall_signing()
-
 ### Community 323 - "identity.py"
 Cohesion: 0.48
 Nodes (6): Identities, screens and the stale flag reach the client; unknown shapes are…, _row(), test_a_merged_voice_id_still_names_the_kept_person(), test_a_stale_analysis_and_a_running_reindex_show_in_the_summary_only_when_they_matter(), test_bad_identity_and_screen_rows_are_dropped_or_clamped(), test_identities_reach_the_span_and_the_page_but_not_typed_names()
 
-### Community 324 - "MemoryDirectory"
-Cohesion: 0.26
-Nodes (7): MemoryDirectory, TestClient, GET /v1/jobs/{id}/graph returns spans, speakers, screens, and times., _stack(), test_graph_of_a_finished_job_says_the_graph_is_gone_when_the_meeting_is_gone(), test_graph_route_returns_spans_speakers_screens_and_times(), _token()
+### Community 324 - "api/graph.py"
+Cohesion: 0.57
+Nodes (6): TestClient, GET /v1/jobs/{id}/graph returns spans, speakers, screens, and times., _stack(), test_graph_of_a_finished_job_says_the_graph_is_gone_when_the_meeting_is_gone(), test_graph_route_returns_spans_speakers_screens_and_times(), _token()
 
 ## Knowledge Gaps
-- **1403 isolated node(s):** `quotient-api`, `dynamic`, `dynamic`, `metadata`, `dynamic` (+1398 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2104 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **42 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **1404 isolated node(s):** `quotient-api`, `dynamic`, `dynamic`, `metadata`, `dynamic` (+1399 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2105 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **41 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `AnalysisCancelled` connect `AnalysisCancelled` to `quotient/port.py`, `test_context_port.py`, `storage.py`, `test_screenuse.py`, `sonic/client.py`, `test_reindex.py`, `test_media_robustness.py`, `SonicClient`, `test_sonic.py`, `write_pcm`, `transcript/ingest.py`, `FakeClock`, `wire.py`, `NotInvocable`, `pegasus/client.py`, `loop/ingest.py`, `Registry`, `graph/screenuse.py`, `._post`, `speech.py`, `quality.py`, `open_source`, `test_loop.py`, `test_chat.py`, `TranscriptError`, `loader.py`, `test_ingest_upload.py`, `Transport`, `diarize_pcm`, `Port`, `_port`, `test_context.py`, `ChatUnavailable`, `test_storage.py`, `_State`, `parse.py`, `Span`, `test_transcript_port.py`, `load_library`, `to_markdown`, `test_nim.py`, `resolve_visual`, `parse_transcript`?**
+- **Why does `AnalysisCancelled` connect `AnalysisCancelled` to `actions.py`, `quotient/port.py`, `test_context_port.py`, `storage.py`, `test_screenuse.py`, `sonic/client.py`, `wire.py`, `test_reindex.py`, `test_media_robustness.py`, `SonicClient`, `test_sonic.py`, `test_media.py`, `transcript/ingest.py`, `FakeClock`, `SchemaRejected`, `pegasus/client.py`, `loop/ingest.py`, `Registry`, `._post`, `ArtifactCache`, `quality.py`, `open_source`, `test_loop.py`, `NotInvocable`, `TranscriptError`, `_port`, `loader.py`, `Transport`, `Port`, `test_ingest_upload.py`, `test_digest_review.py`, `test_storage.py`, `parse.py`, `test_transcript_port.py`, `test_context.py`, `to_markdown`, `test_nim.py`, `resolve_visual`, `parse_transcript`, `write_pcm`?**
   _High betweenness centrality (0.059) - this node is a cross-community bridge._
-- **Why does `Port` connect `Port` to `quotient/port.py`, `test_context_port.py`, `mcp/jobs.py`, `test_reindex.py`, `NotInvocable`, `handler`, `Registry`, `quality.py`, `open_source`, `test_loop.py`, `.local_media_path`, `test_flow_safety.py`, `_port`, `_port`, `test_ingest_upload.py`, `test_storage.py`, `Span`, `test_transcript_port.py`, `AnalysisCancelled`, `Path`?**
+- **Why does `Port` connect `Port` to `test_storage.py`, `quotient/port.py`, `SchemaRejected`, `handler`, `test_context_port.py`, `Registry`, `AnalysisCancelled`, `ArtifactCache`, `open_source`, `quality.py`, `test_loop.py`, `NotInvocable`, `.local_media_path`, `test_flow_safety.py`, `test_reindex.py`, `_port`, `_port`, `test_transcript_port.py`?**
   _High betweenness centrality (0.020) - this node is a cross-community bridge._
-- **Why does `Span` connect `Span` to `ContextLibrary`, `quotient/port.py`, `test_screenuse.py`, `sonic/client.py`, `SonicClient`, `test_sonic.py`, `write_pcm`, `transcript/ingest.py`, `FakeClock`, `NotInvocable`, `loop/ingest.py`, `Registry`, `speech.py`, `quality.py`, `open_source`, `test_flow_safety.py`, `test_loop.py`, `sandbox.py`, `_port`, `_port`, `Port`, `ChatUnavailable`, `test_digest.py`, `parse_transcript`?**
+- **Why does `Span` connect `NotInvocable` to `actions.py`, `ContextLibrary`, `quotient/port.py`, `test_screenuse.py`, `sonic/client.py`, `SonicClient`, `test_sonic.py`, `test_media.py`, `transcript/ingest.py`, `FakeClock`, `SchemaRejected`, `loop/ingest.py`, `Registry`, `quality.py`, `open_source`, `test_flow_safety.py`, `test_loop.py`, `sandbox.py`, `_port`, `_port`, `Port`, `test_digest_review.py`, `test_gates.py`, `test_digest.py`, `parse_transcript`?**
   _High betweenness centrality (0.016) - this node is a cross-community bridge._
 - **Are the 126 inferred relationships involving `AnalysisCancelled` (e.g. with `ChatTransport` and `_State`) actually correct?**
   _`AnalysisCancelled` has 126 INFERRED edges - model-reasoned connections that need verification._
@@ -1483,4 +1447,4 @@ _Questions this graph is uniquely positioned to answer:_
 - **Are the 27 inferred relationships involving `MemoryPort` (e.g. with `PortError` and `test_brief_withholds_unresolved_claims_and_captions_use_source_time()`) actually correct?**
   _`MemoryPort` has 27 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `quotient-api`, `dynamic`, `dynamic` to the rest of the system?**
-  _1403 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _1404 weakly-connected nodes found - possible documentation gaps or missing edges._

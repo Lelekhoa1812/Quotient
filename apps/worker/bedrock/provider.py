@@ -85,9 +85,9 @@ GROQ_MODELS: dict[str, NimModel] = {
     m.id: m
     for m in (
         # Bugs vs Fixes
-        # Bug: The Groq catalogue notes can omit the latest key restriction and rate-limit probes.
-        # Fix: Keep the Groq role notes and name those latest results.
-        NimModel("openai/gpt-oss-20b", "GPT-OSS 20B", 131_072, 65_536, "fast", "Fast Groq passes. Latest schema probe: keys 1-2 and 4-6 restricted; keys 3 and 7 daily rate limited."),
+        # Bug: The Groq 20b catalogue note can keep keys 3 and 7 daily rate limited after key 3 returns a validated schema.
+        # Fix: Keep the Groq role note and name key 3 schema ok and key 7 daily rate limited.
+        NimModel("openai/gpt-oss-20b", "GPT-OSS 20B", 131_072, 65_536, "fast", "Fast Groq passes. Latest schema probe: keys 1-2 and 4-6 restricted; key 3 schema ok; key 7 daily rate limited."),
         NimModel("openai/gpt-oss-120b", "GPT-OSS 120B", 131_072, 65_536, "fast", "Stronger Groq reasoning. Latest schema probe: keys 1-2 and 4-6 restricted; keys 3 and 7 schema ok."),
     )
 }

@@ -2594,3 +2594,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the Super VL vision 503 commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `e2c14b6`. The working tree is clean.
 
 **Verified:** Those docs still named `38cf5fb`. Four baseline tests failed red because `38cf5fb` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `e2c14b6` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Settings names the latest Groq 20b key 3 schema result (2026-12-29)
+
+**Decision.** The Groq 20b catalogue note keeps the fast-pass role and names the latest probe: keys 1-2 and 4-6 restricted, key 3 schema ok, and key 7 daily rate limited. Groq 120b stays schema ok on keys 3 and 7.
+
+**Verified:** The 20b note still said keys 3 and 7 daily rate limited. The catalogue and model-routing tests failed red on that older sentence. After the change, Settings names key 3 schema ok and key 7 daily rate limited. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
