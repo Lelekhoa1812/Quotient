@@ -824,6 +824,40 @@ def test_a_public_job_names_requested_context_files_while_waiting_for_the_upload
         assert "object_key" not in waiting["items"][0]
 
 
+def test_a_stopped_meeting_or_job_does_not_name_an_unread_context_file_as_pending():
+    # Bugs vs Fixes
+    # Bug: Cancel before the context load leaves items "pending", so the Overview says "Reading" forever on a stopped meeting.
+    # Fix: Read a pending item of a cancelled or failed meeting as skipped, with the plain reason.
+    from quotient.graph.gate import project_meeting, summary
+
+    reason = "Not read: the meeting stopped first."
+    context = {"purpose": None, "items": [{"name": "notes.md", "status": "pending"}, {"name": "done.md", "status": "ready"}]}
+    for stored in ("cancelled", "failed"):
+        projected = project_meeting({"meeting_id": "m-stopped", "status": stored, "context": context})
+        for block in (projected["context"], projected["graph"]["context"], summary(projected)["context"]):
+            assert [(row["status"], row["reason"]) for row in block["items"]] == [("skipped", reason), ("ready", None)]
+    running = project_meeting({"meeting_id": "m-running", "status": "processing", "context": context})
+    assert running["context"]["items"][0]["status"] == "pending"
+
+    class ContextPort(MemoryPort):
+        def prepare_context(self, subject, files):
+            upload = {"index": 0, "filename": "notes.md", "upload_url": "http://127.0.0.1:9/x", "method": "PUT", "headers": {}}
+            return {"batch_id": "batch1", "uploads": [upload]}
+
+        def context_items(self, subject, batch_id):
+            return [{"name": "notes.md", "status": "pending"}]
+
+    app, _port, _directory, _board = _stack(ContextPort())
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        body = {**_recording(transcript=True), "context": {"files": [{"filename": "notes.md", "media_type": "text/markdown", "byte_size": 12}]}}
+        job_id = remote.post("/v1/jobs", headers=_auth(token), json=body).json()["job_id"]
+        assert remote.delete(f"/v1/jobs/{job_id}", headers=_auth(token)).status_code == 200
+        cancelled = remote.get(f"/v1/jobs/{job_id}", headers=_auth(token)).json()
+        assert cancelled["status"] == "cancelled"
+        assert [(row["status"], row["reason"]) for row in cancelled["items"]] == [("skipped", reason)]
+
+
 def test_v1_cors_echoes_the_request_origin_and_rate_limits_a_key():
     app, _port, _directory, _board = _stack(environ={"QUOTIENT_RATE_LIMIT": "2"})
     with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:

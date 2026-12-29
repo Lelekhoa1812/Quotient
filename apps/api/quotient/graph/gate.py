@@ -194,7 +194,7 @@ def project_meeting(raw: dict) -> dict:
         # Bugs vs Fixes
         # Bug: get_meeting names recorded context, but the graph omits it, so read_graph and the graph resource cannot name the reference material the analysis was given.
         # Fix: Copy the cleaned context block onto the graph, and leave a missing block empty rather than inventing purpose or items.
-        "context": _context_view(raw.get("context"), raw.get("context_names")),
+        "context": _context_view(raw.get("context"), raw.get("context_names"), raw.get("status")),
         "synthesis_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
         "dissent_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
     }
@@ -239,7 +239,7 @@ def project_meeting(raw: dict) -> dict:
         "speech_provider": _recorded_speech(raw.get("speech_provider")),
         "model_overrides": _recorded_overrides(raw.get("model_overrides")),
         "task_id": _task_id(raw.get("object_key")),
-        "context": _context_view(raw.get("context"), raw.get("context_names")),
+        "context": _context_view(raw.get("context"), raw.get("context_names"), raw.get("status")),
         "failure_message": _safe_failure(cleaned.get("failure_message")),
         "identity": _identity_state(cleaned),
         "graph": graph,
@@ -912,7 +912,10 @@ def _recorded_names(value: object) -> list[str]:
     return names
 
 
-def _context_view(value: object, names: object = None) -> dict | None:
+_UNREAD_STOPPED = "Not read: the meeting stopped first."
+
+
+def _context_view(value: object, names: object = None, stored: object = None) -> dict | None:
     """The person's purpose and each item's name and state; never storage keys or batch ids."""
     recorded = _recorded_names(names)
     if not isinstance(value, dict):
@@ -922,11 +925,17 @@ def _context_view(value: object, names: object = None) -> dict | None:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str):
             continue
         status = item.get("status") if item.get("status") in _CONTEXT_STATUS else "pending"
+        reason = item.get("reason") if isinstance(item.get("reason"), str) else None
+        # Bugs vs Fixes
+        # Bug: Cancel or a failure before the context load leaves items "pending", so a stopped meeting says it is still reading them.
+        # Fix: Read a pending item of a cancelled or failed meeting as skipped, with the plain reason.
+        if status == "pending" and stored in ("cancelled", "failed"):
+            status, reason = "skipped", _UNREAD_STOPPED
         chars = item.get("chars")
         items.append({
             "name": item["name"][:160],
             "status": status,
-            "reason": item.get("reason") if isinstance(item.get("reason"), str) else None,
+            "reason": reason,
             "chars": chars if isinstance(chars, int) and not isinstance(chars, bool) else None,
             "summary": item.get("summary") if isinstance(item.get("summary"), str) else None,
         })

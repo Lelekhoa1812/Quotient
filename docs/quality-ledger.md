@@ -2810,3 +2810,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** `brief.html` and `brief.pdf`, with or without a digest, name the purpose, the given names, and each reference file with its state and the reason it was not used. A meeting without context adds nothing, and a withheld brief stays unchanged.
 
 **Verified:** `export/project.py` never read `graph.context`, while the Overview shows it under "Context used". `test_a_downloaded_brief_names_the_recorded_context_the_analysis_was_given` failed red on the missing heading and passes after the change. API suite: 227 passed.
+
+## A stopped meeting does not say it is still reading a context file (2026-12-29)
+
+**Decision.** For a cancelled or failed meeting or public job, a context item that was never read is projected as skipped with the reason "Not read: the meeting stopped first." Stored rows are not rewritten, so a reindex still reads the files.
+
+**Verified:** Three of four stored local meetings that recorded context are cancelled and still hold `pending` items, which `get_meeting`, `read_graph`, and the public job named as `pending`. The portal does not show the context list on a stopped meeting. `test_a_stopped_meeting_or_job_does_not_name_an_unread_context_file_as_pending` failed red with `pending` and passes after the change. After restart, MCP `get_meeting` on a cancelled local meeting returned the item as `skipped` with that reason. API suite: 228 passed. Contracts: 11.

@@ -316,7 +316,7 @@ class JobBoard:
 
         files = job.get("context_files") if isinstance(job.get("context_files"), list) else []
         pending = [{"name": name, "status": "pending"} for name in files if isinstance(name, str) and name.strip()]
-        block = _context_view({"items": pending} if pending else None)
+        block = _context_view({"items": pending} if pending else None, stored=job.get("status"))
         items = block.get("items") if isinstance(block, dict) else None
         return items if isinstance(items, list) else []
 
