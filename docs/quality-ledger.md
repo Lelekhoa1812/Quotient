@@ -2204,3 +2204,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `b5eb242`, the preservation ledger, G9, and next-steps name `b5eb242`. The working tree is dirty only for the graph query stamp. Goal journals stay ignored.
 
 **Verified:** Those docs still named `98cca1e` and said the tree was dirty for frame thinking, docs, tests, and the stamp. The tightened dirty-wording test failed red on `docs, tests`. After the change, those docs name `b5eb242` and the graph query stamp only. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503 or 429, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps say the working tree is clean after 627c64b (2026-12-29)
+
+**Decision.** After `627c64b`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `627c64b`. The preservation test reads the Dirty files row, not the HEAD commit message.
+
+**Verified:** Those docs still said the working tree was dirty only for the graph query stamp. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503 or 429, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.

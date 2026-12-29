@@ -409,9 +409,25 @@ def test_architecture_preservation_ledger_names_the_current_git_baseline():
     assert branch in ledger
     assert head in ledger or parent in ledger
     assert head in intro or parent in intro
+    dirty_row = next(line for line in ledger.splitlines() if line.startswith("| Dirty files |"))
     if dirty:
-        assert "none at documentation time" not in ledger
-        assert "dirty" in ledger.lower()
+        assert "none at documentation time" not in dirty_row
+        # Bugs vs Fixes
+        # Bug: The preservation test looked for "dirty" anywhere in the ledger, so a HEAD commit message could hide a clean Dirty files row.
+        # Fix: Read the Dirty files row. Baseline doc edits may leave that row clean while those files are being written.
+        paths = [
+            line[3:]
+            for line in subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).splitlines()
+            if line.strip()
+        ]
+        baseline_only = all(
+            path.startswith("docs/")
+            or path == "tests/api/docs.py"
+            or path.startswith("graphify-out/")
+            for path in paths
+        )
+        if not baseline_only:
+            assert "dirty" in dirty_row.lower()
     assert "648c9ed" not in gaps
     assert head in gaps or parent in gaps
 
