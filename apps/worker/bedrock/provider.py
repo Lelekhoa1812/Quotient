@@ -62,7 +62,10 @@ NIM_MODELS: dict[str, NimModel] = {
         NimModel("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 1_048_576, 32_768, "slow", "Long-context fallback that passed the schema probe."),
         NimModel("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "Nemotron 3 Nano Omni 30B", 256_000, 65_536, "slow", "Small context. Use as a fallback."),
         NimModel("poolside/laguna-xs-2.1", "Laguna XS 2.1", 262_144, 32_768, "fast", "Fastest, fewer claims per pass."),
-        NimModel("z-ai/glm-5.3-flash", "GLM 5.3 Flash", 1_048_576, 32_768, "slow", "Reliable fallback with a long context."),
+        # Bugs vs Fixes
+        # Bug: Settings called GLM a reliable fallback after the latest schema probe returned HTTP 429 on every NIM key.
+        # Fix: Name that 429 result in the catalogue note. GLM stays the last fallback in the plan.
+        NimModel("z-ai/glm-5.3-flash", "GLM 5.3 Flash", 1_048_576, 32_768, "slow", "Last fallback. Latest schema probe HTTP 429 on keys 1-7."),
     )
 }
 

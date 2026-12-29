@@ -151,6 +151,12 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     ids = {m["id"] for m in options["nim_models"]}
     assert "nvidia/nemotron-3.5-super-vl-120b-a12b" in ids and "nvidia/nemotron-3-ultra-550b-a55b" not in ids
     assert not any("deepseek" in i for i in ids)
+    # Bugs vs Fixes
+    # Bug: Settings still called GLM a reliable fallback after the latest schema probe returned HTTP 429 on every NIM key.
+    # Fix: Require the GLM catalogue note to name that 429 result.
+    glm = next(item for item in options["nim_models"] if item["id"] == "z-ai/glm-5.3-flash")
+    assert "Reliable fallback" not in glm["notes"]
+    assert "HTTP 429 on keys 1-7" in glm["notes"]
     assert json.dumps(options)  # plain data
 
 
