@@ -1,14 +1,14 @@
 # Quotient — Repository Architecture
 
-Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `5070f90`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
+Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `f1bfbac`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
 
 ## Preservation ledger (baseline)
 
 | Item | Value |
 | --- | --- |
 | Branch | `main` |
-| HEAD | `5070f90` — Name Nano Omni schema as timed out in next-steps. |
-| Dirty files | working tree is clean. Goal journals are ignored. |
+| HEAD | `f1bfbac` — Say the working tree is clean after 5070f90 left porcelain empty. |
+| Dirty files | working tree is dirty for Nano Omni schema docs and tests. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence

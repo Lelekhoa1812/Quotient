@@ -267,12 +267,14 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     assert "NIM Super VL vision is 429 on keys 1-3 and 503 on keys 4-7" in blocking
     assert "NIM Super VL vision is 429 on keys 1-3 and 503 on keys 4-7" in confirming
     # Bugs vs Fixes
-    # Bug: Next steps can keep Nano Omni vision timed out after later Kollab schema probes time out.
-    # Fix: Require the latest schema-timeout wording in both blocking and confirming paragraphs.
+    # Bug: Next steps can keep timeout-only Nano Omni wording after a later probe also fails to connect on one key.
+    # Fix: Require the mixed timeout and connect-failure wording in both blocking and confirming paragraphs.
     assert "Nano Omni vision timed out" not in blocking
     assert "Nano Omni vision timed out" not in confirming
-    assert "Nano Omni schema timed out" in blocking
-    assert "Nano Omni schema timed out" in confirming
+    assert "Nano Omni schema timed out," not in blocking
+    assert "Nano Omni schema timed out," not in confirming
+    assert "Nano Omni schema timed out on keys 1-4 and 6-7 and failed to connect on key 5" in blocking
+    assert "Nano Omni schema timed out on keys 1-4 and 6-7 and failed to connect on key 5" in confirming
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in blocking
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in confirming
     assert "OpenRouter Super VL vision is 503" in blocking
@@ -791,10 +793,11 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "vision HTTP 429 on keys 1-4 and 503 on keys 5-7" not in evidence
     assert "vision HTTP 429 on keys 1-3 and 503 on keys 4-7" in evidence
     # Bugs vs Fixes
-    # Bug: The Nano Omni evidence row can keep schema ok after a later Kollab schema probe times out on every key.
-    # Fix: Require the latest Nano Omni timeout in the evidence table.
+    # Bug: The Nano Omni evidence row can keep timeout-only wording after a later probe also fails to connect on one key.
+    # Fix: Require the mixed timeout and connect-failure result in the evidence table.
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema ok" not in evidence
-    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out" in evidence
+    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out |" not in evidence
+    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-4 and 6-7; key 5 failed to connect" in evidence
 
 
 def test_staging_doc_does_not_claim_there_is_no_always_on_api_task():
