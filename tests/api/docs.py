@@ -599,7 +599,14 @@ def test_api_contract_names_nim_and_fish_as_the_public_job_defaults():
     assert "Fish Audio" in api
     assert "Bedrock" in api and "not offered" in api
     assert "Sonic" in api
-    assert "model_provider" not in api
+    send = api.split("## What you send", 1)[1].split("## ", 1)[0]
+    receive = api.split("## What you receive", 1)[1].split("## ", 1)[0]
+    # Bugs vs Fixes
+    # Bug: A finished public job can name a recorded family, but the contract either hid that or let POST accept a family.
+    # Fix: Keep POST from accepting model_provider, and require the receive section to name the recorded families.
+    assert "model_provider" not in send
+    assert "`model_provider`" in receive
+    assert "`speech_provider`" in receive
 
 
 def test_api_contract_does_not_claim_local_uploads_are_signed_bucket_puts():

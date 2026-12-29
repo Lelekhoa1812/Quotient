@@ -306,7 +306,13 @@ def _final(board: object, job_id: str, subject: str, view: dict) -> dict:
         return {"job_id": job_id, "status": status, "failure_message": view.get("failure_message") or view.get("progress_message") or ""}
     try:
         outputs = view.get("outputs") if isinstance(view.get("outputs"), dict) else {}
-        payload: dict = {"job_id": job_id, "meeting_id": view.get("meeting_id"), "status": status}
+        payload: dict = {
+            "job_id": job_id,
+            "meeting_id": view.get("meeting_id"),
+            "status": status,
+            "model_provider": view.get("model_provider"),
+            "speech_provider": view.get("speech_provider"),
+        }
         if outputs.get("transcript"):
             payload["transcript"] = board.result(job_id, subject, "transcript").get("transcript")  # type: ignore[attr-defined]
         if outputs.get("analysis"):

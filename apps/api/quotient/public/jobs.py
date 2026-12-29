@@ -176,11 +176,27 @@ class JobBoard:
                 job["result"] = loaded
         if not isinstance(payload, dict):
             raise PortError("conflict", _not_ready(kind, job["status"]))
+        families = self._recorded_families(job)
+        meeting_id = job.get("meeting_id")
+        subject = job.get("subject")
+        meeting_here = (
+            isinstance(meeting_id, str)
+            and meeting_id
+            and isinstance(subject, str)
+            and isinstance(self.port.meeting(meeting_id, subject), dict)  # type: ignore[attr-defined]
+        )
+        if not meeting_here:
+            families = {
+                "model_provider": payload.get("model_provider"),
+                "speech_provider": payload.get("speech_provider"),
+            }
         if kind == "transcript":
             return {
                 "job_id": job_id,
                 "meeting_id": payload.get("meeting_id"),
                 "status": payload.get("status"),
+                "model_provider": families.get("model_provider"),
+                "speech_provider": families.get("speech_provider"),
                 "transcript": payload.get("transcript") or {"audio": "", "video": ""},
             }
         analysis = payload.get("analysis") if isinstance(payload.get("analysis"), dict) else {}
@@ -199,7 +215,26 @@ class JobBoard:
             "job_id": job_id,
             "meeting_id": payload.get("meeting_id"),
             "status": payload.get("status"),
+            "model_provider": families.get("model_provider"),
+            "speech_provider": families.get("speech_provider"),
             "analysis": analysis,
+        }
+
+    def _recorded_families(self, job: dict) -> dict:
+        meeting_id = job.get("meeting_id")
+        subject = job.get("subject")
+        empty = {"model_provider": None, "speech_provider": None}
+        if not isinstance(meeting_id, str) or not meeting_id or not isinstance(subject, str):
+            return empty
+        raw = self.port.meeting(meeting_id, subject)  # type: ignore[attr-defined]
+        if not isinstance(raw, dict):
+            return empty
+        from quotient.graph.gate import project_meeting
+
+        projected = project_meeting(raw)
+        return {
+            "model_provider": projected.get("model_provider"),
+            "speech_provider": projected.get("speech_provider"),
         }
 
     def _finding_names(self, job: dict) -> dict[str, str]:
@@ -274,6 +309,10 @@ class JobBoard:
                 body["context_uploads"] = job["context_uploads"]
         if job.get("stream"):
             body["events_url"] = f"/v1/jobs/{job['job_id']}/events"
+        # Bugs vs Fixes
+        # Bug: Job status copies the job row and never reads the recorded analysis or speech family.
+        # Fix: Project a known family from the meeting, and leave a missing family empty.
+        body.update(self._recorded_families(job))
         return body
 
     def owned_row(self, job_id: str, subject: str) -> dict | None:

@@ -53,6 +53,11 @@ def project_result(raw: dict, outputs: dict, *, job_id: str) -> dict:
         "job_id": job_id,
         "meeting_id": projected.get("meeting_id"),
         "status": projected.get("status"),
+        # Bugs vs Fixes
+        # Bug: A public result stores the analysis and speech families on the meeting, but the job body omits them.
+        # Fix: Copy a known recorded family, and leave a missing family empty.
+        "model_provider": projected.get("model_provider"),
+        "speech_provider": projected.get("speech_provider"),
     }
     if outputs.get("transcript"):
         transcript = graph.get("raw_transcript")

@@ -69,6 +69,11 @@ def partner_graph(job_id: str, status: str, graph: dict) -> dict:
         "job_id": job_id,
         "meeting_id": meeting_id if isinstance(meeting_id, str) else None,
         "status": status,
+        # Bugs vs Fixes
+        # Bug: The partner graph copies spans and times and drops the recorded analysis and speech families.
+        # Fix: Copy a known recorded family from the projected graph, and leave a missing family empty.
+        "model_provider": graph.get("model_provider"),
+        "speech_provider": graph.get("speech_provider"),
         "spans": spans,
         "speakers": list(speakers.values()),
         "screens": screens,

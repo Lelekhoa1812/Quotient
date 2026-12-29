@@ -8,7 +8,7 @@ Evidence-backed architecture map for the **meeting** repository (product name: *
 | --- | --- |
 | Branch | `main` |
 | HEAD | `198e011` — Name a recorded Fish or ElevenLabs family on the meetings list and meeting page. |
-| Dirty files | working tree is clean. Goal journals are ignored. |
+| Dirty files | dirty: public job family projection, docs, and tests. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence

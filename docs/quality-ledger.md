@@ -2690,3 +2690,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the speech family badge commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `198e011`. The working tree is clean.
 
 **Verified:** Those docs still named `b3f9d80` and still said speech family badge, docs, and tests were dirty. Four baseline tests failed red because `b3f9d80` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `198e011` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 208. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 77 passed.
+
+## Public job responses name a recorded analysis and speech family (2026-12-29)
+
+**Decision.** A public job status, transcript, analysis, graph, and result event name the recorded analysis and speech families. A missing family stays empty. `POST /v1/jobs` still does not accept those fields.
+
+**Verified:** Public job GET omitted `model_provider`. `test_a_public_job_names_a_recorded_family_and_leaves_a_missing_one_empty` failed red with `KeyError: 'model_provider'`. After the change, a recorded Groq and ElevenLabs family is named, and a missing family stays empty. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 209. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 77 passed.
