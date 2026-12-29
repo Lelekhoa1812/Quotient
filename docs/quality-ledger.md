@@ -2222,3 +2222,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `5270c96`, the preservation ledger, G9, and next-steps name `5270c96`. The working tree is dirty for baseline docs. Goal journals stay ignored.
 
 **Verified:** Those docs still named `627c64b`. The baseline docs tests failed red on missing `5270c96`. After the change, those docs name `5270c96`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on key 1 and 503 on keys 2–7, Nano Omni timed out on all seven keys. A confirming NIM+Fish run stays blocked. Live Kollab Overview, Insights, Transcript, Evidence, Downloads, and Settings still open. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps say the working tree is clean after 950758e (2026-12-29)
+
+**Decision.** After `950758e`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `950758e`.
+
+**Verified:** Those docs still said the working tree was dirty for baseline docs. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `950758e`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on key 1 and 503 on keys 2–7, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
