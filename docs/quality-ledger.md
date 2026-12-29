@@ -2648,3 +2648,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The GLM catalogue note keeps the last-fallback role and names the latest probe: HTTP 429 on keys 1-6, and key 7 schema ok.
 
 **Verified:** The GLM note still said key 7 HTTP 200 without a validated schema. The catalogue and model-routing tests failed red on that older sentence. After the change, Settings names key 7 schema ok. Live Settings shows `Last fallback. Latest schema probe HTTP 429 on keys 1-6; key 7 schema ok.` NVIDIA NIM and Fish Audio stay checked, with Bedrock and Sonic disabled. Super VL was restored after the live check. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD 056b3b4 (2026-12-29)
+
+**Decision.** After the GLM Settings note commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `056b3b4`. The working tree is clean.
+
+**Verified:** Those docs still named `c7b7e68` and still said docs and tests were dirty. Three baseline tests failed red because `c7b7e68` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `056b3b4` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
