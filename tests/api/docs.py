@@ -616,6 +616,10 @@ def test_api_contract_names_nim_and_fish_as_the_public_job_defaults():
     # Fix: Require the receive section to name the recorded model overrides, and keep POST from accepting that field.
     assert "`model_overrides`" in receive
     assert "model_overrides" not in send
+    # Bugs vs Fixes
+    # Bug: A public job can store requested context names, but the HTTP contract omitted that GET names them.
+    # Fix: Require the receive section to name the recorded context names.
+    assert "`names`" in receive
 
 
 def test_api_contract_does_not_claim_local_uploads_are_signed_bucket_puts():
@@ -1053,6 +1057,18 @@ def test_mcp_get_meeting_says_the_fallback_ledger_stores_a_requested_model_overr
     assert "`model_overrides`" in section
     assert "fallback ledger stores a requested model override" in section
     assert "fallback ledger stores a requested model override" in architecture
+
+
+def test_mcp_get_meeting_says_the_fallback_ledger_stores_requested_context_names():
+    mcp = (ROOT / "MCP.md").read_text()
+    section = mcp.split("### `get_meeting`", 1)[1].split("### ", 1)[0]
+    architecture = (ROOT / "docs" / "architecture" / "ARCHITECTURE.md").read_text()
+    # Bugs vs Fixes
+    # Bug: The partner contract can omit that get_meeting names recorded context names, so a reader cannot see why requested proper nouns are readable after submit.
+    # Fix: Require get_meeting and the architecture worker boundary to say the fallback ledger stores requested context names.
+    assert "context.names" in mcp
+    assert "fallback ledger stores requested context names" in section
+    assert "fallback ledger stores requested context names" in architecture
 
 
 def test_mcp_get_meeting_says_the_fallback_ledger_stores_a_requested_family():

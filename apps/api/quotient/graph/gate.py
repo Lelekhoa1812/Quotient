@@ -235,7 +235,7 @@ def project_meeting(raw: dict) -> dict:
         "speech_provider": _recorded_speech(raw.get("speech_provider")),
         "model_overrides": _recorded_overrides(raw.get("model_overrides")),
         "task_id": _task_id(raw.get("object_key")),
-        "context": _context_view(raw.get("context")),
+        "context": _context_view(raw.get("context"), raw.get("context_names")),
         "failure_message": _safe_failure(cleaned.get("failure_message")),
         "identity": _identity_state(cleaned),
         "graph": graph,
@@ -886,10 +886,28 @@ _LEAKY = ("/Users/", "/home/", "/private/", "/tmp/", "Command [", "Command '[", 
 _CONTEXT_STATUS = {"pending", "ready", "skipped", "failed"}
 
 
-def _context_view(value: object) -> dict | None:
+# Bugs vs Fixes
+# Bug: A stored meeting records context_names, but the projection strips that field, so get_meeting cannot name the proper nouns the analysis was given.
+# Fix: Keep cleaned names of at most 64 characters, at most 32 of them, and leave a missing name list empty.
+def _recorded_names(value: object) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    names = []
+    for item in value:
+        if isinstance(item, str):
+            text = item.strip()
+            if text:
+                names.append(text[:64])
+        if len(names) >= 32:
+            break
+    return names
+
+
+def _context_view(value: object, names: object = None) -> dict | None:
     """The person's purpose and each item's name and state; never storage keys or batch ids."""
+    recorded = _recorded_names(names)
     if not isinstance(value, dict):
-        return None
+        return {"purpose": None, "items": [], "names": recorded} if recorded else None
     items = []
     for item in value.get("items") or []:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str):
@@ -904,7 +922,12 @@ def _context_view(value: object) -> dict | None:
             "summary": item.get("summary") if isinstance(item.get("summary"), str) else None,
         })
     purpose = value.get("purpose") if isinstance(value.get("purpose"), str) and value["purpose"].strip() else None
-    return {"purpose": purpose, "items": items} if (items or purpose) else None
+    if not (items or purpose or recorded):
+        return None
+    block = {"purpose": purpose, "items": items}
+    if recorded:
+        block["names"] = recorded
+    return block
 
 
 _UPLOAD_TASK = re.compile(r"^uploads/([A-Za-z0-9_-]{1,64})/")

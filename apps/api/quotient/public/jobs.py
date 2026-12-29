@@ -192,6 +192,7 @@ class JobBoard:
                 "model_overrides": payload.get("model_overrides"),
             }
         purpose = self._recorded_purpose(job)
+        context_names = self._recorded_names(job)
         if kind == "transcript":
             return {
                 "job_id": job_id,
@@ -201,6 +202,7 @@ class JobBoard:
                 "speech_provider": families.get("speech_provider"),
                 "model_overrides": families.get("model_overrides"),
                 "purpose": purpose,
+                "names": context_names,
                 "transcript": payload.get("transcript") or {"audio": "", "video": ""},
             }
         analysis = payload.get("analysis") if isinstance(payload.get("analysis"), dict) else {}
@@ -223,6 +225,7 @@ class JobBoard:
             "speech_provider": families.get("speech_provider"),
             "model_overrides": families.get("model_overrides"),
             "purpose": purpose,
+            "names": context_names,
             "analysis": analysis,
         }
 
@@ -267,6 +270,26 @@ class JobBoard:
 
         return _recorded_purpose({"purpose": job.get("purpose")})
 
+    def _recorded_names(self, job: dict) -> list[str]:
+        # Bugs vs Fixes
+        # Bug: A public job stores requested context names, but status, transcript, analysis, and graph omit them.
+        # Fix: Prefer the meeting context names, else the job row, and leave a missing name list empty.
+        meeting_id = job.get("meeting_id")
+        subject = job.get("subject")
+        if isinstance(meeting_id, str) and meeting_id and isinstance(subject, str):
+            raw = self.port.meeting(meeting_id, subject)  # type: ignore[attr-defined]
+            if isinstance(raw, dict):
+                from quotient.graph.gate import project_meeting
+                from quotient.public.project import _recorded_names
+
+                projected = project_meeting(raw)
+                named = _recorded_names(projected.get("context"))
+                if named:
+                    return named
+        from quotient.public.project import _recorded_names
+
+        return _recorded_names(job.get("context_names"))
+
     def _finding_names(self, job: dict) -> dict[str, str]:
         meeting_id = job.get("meeting_id")
         subject = job.get("subject")
@@ -306,6 +329,7 @@ class JobBoard:
         body = partner_graph(job_id, status, graph)
         body["model_overrides"] = projected.get("model_overrides")
         body["purpose"] = self._recorded_purpose(job)
+        body["names"] = self._recorded_names(job)
         return body
 
     def fail_orphans(self) -> None:
@@ -347,6 +371,7 @@ class JobBoard:
         # Fix: Project a known family from the meeting, and leave a missing family empty.
         body.update(self._recorded_families(job))
         body["purpose"] = self._recorded_purpose(job)
+        body["names"] = self._recorded_names(job)
         return body
 
     def owned_row(self, job_id: str, subject: str) -> dict | None:

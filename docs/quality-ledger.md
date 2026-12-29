@@ -2750,3 +2750,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the model override projection commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `cff3ad4`. The working tree is clean.
 
 **Verified:** Those docs still named `d5d3f13` and still said the model override projection, docs, and tests were dirty. Four baseline tests failed red because `d5d3f13` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `cff3ad4` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 218. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 80 passed.
+
+## get_meeting and a public job name recorded context names (2026-12-29)
+
+**Decision.** `get_meeting` and a public job name recorded context names. A missing name list stays empty. Overview names those proper nouns.
+
+**Verified:** `get_meeting` omitted context names. `test_submit_meeting_records_requested_context_names_and_leaves_a_missing_one_empty` failed red with `KeyError: 'context'`. After the change, requested names are named, and a missing name list stays empty. Live Kollab `get_meeting` leaves context empty when the meeting never stored names. A live public job named requested names, then cancelled. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 221. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 81 passed.

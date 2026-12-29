@@ -66,6 +66,10 @@ def project_result(raw: dict, outputs: dict, *, job_id: str) -> dict:
         # Bug: A public result stores the requested purpose on the meeting, but the job body omits it.
         # Fix: Copy a recorded purpose, and leave a missing purpose empty.
         "purpose": _recorded_purpose(projected.get("context")),
+        # Bugs vs Fixes
+        # Bug: A public result stores requested context names on the meeting, but the job body omits them.
+        # Fix: Copy cleaned context names, and leave a missing name list empty.
+        "names": _recorded_names(projected.get("context")),
     }
     if outputs.get("transcript"):
         transcript = graph.get("raw_transcript")
@@ -251,6 +255,14 @@ def _recorded_purpose(context: object) -> str | None:
         return None
     text = purpose.strip()
     return text or None
+
+
+def _recorded_names(context: object) -> list[str]:
+    from quotient.graph.gate import _recorded_names as recorded
+
+    if isinstance(context, dict):
+        return recorded(context.get("names"))
+    return recorded(context)
 
 
 def _safe_key(value: str) -> bool:

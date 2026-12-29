@@ -365,8 +365,16 @@ export function parseMeetingContext(value: unknown): MeetingContext | null {
       summary: asString(item.summary)?.trim() || null,
     });
   }
-  if (!purpose && items.length === 0) return null;
-  return { purpose, items };
+  // Bugs vs Fixes
+  // Bug: A meeting can record context names, but the parser drops them, so Overview cannot name the proper nouns the analysis was given.
+  // Fix: Keep cleaned names, and treat a names-only block as context rather than dropping it.
+  const names: string[] = [];
+  for (const entry of asArray(record.names)) {
+    const name = asString(entry)?.trim();
+    if (name) names.push(name);
+  }
+  if (!purpose && items.length === 0 && names.length === 0) return null;
+  return names.length > 0 ? { purpose, items, names } : { purpose, items };
 }
 
 export function parseMeetingId(result: unknown): string | null {

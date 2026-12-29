@@ -172,6 +172,47 @@ def test_submit_meeting_records_a_requested_purpose_and_leaves_a_missing_one_emp
         assert empty.get("context") in (None, {})
 
 
+def test_submit_meeting_records_requested_context_names_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: submit_meeting stores context_names on the meeting row, but get_meeting strips them, so a partner cannot read back the names they requested.
+    # Fix: Project cleaned context names, and leave a missing name list empty rather than inventing names.
+    port = MemoryPort()
+    app = create_app(auth_bypass=True, port=port, environ={})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        named = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {
+                    "object_key": "derivatives/meeting.mp4",
+                    "upload_complete": True,
+                    "context_names": ["  Acme  ", "Kollab"],
+                },
+            },
+        )
+        meeting_id = json.loads(named["result"]["content"][0]["text"])["meeting_id"]
+        meeting = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": meeting_id}})
+        body = meeting["result"]["structuredContent"]
+        assert body["context"]["names"] == ["Acme", "Kollab"]
+
+        bare = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {"object_key": "derivatives/other.mp4", "upload_complete": True},
+            },
+        )
+        bare_id = json.loads(bare["result"]["content"][0]["text"])["meeting_id"]
+        missing = rpc(client, headers, "tools/call", {"name": "get_meeting", "arguments": {"meeting_id": bare_id}})
+        empty = missing["result"]["structuredContent"]
+        assert empty.get("context") in (None, {})
+
+
 def test_submit_meeting_records_requested_model_overrides_and_leaves_a_missing_one_empty():
     # Bugs vs Fixes
     # Bug: MemoryPort.submit accepts model_overrides, then drops them, and get_meeting never names a recorded override, so a partner cannot read back the models they requested.

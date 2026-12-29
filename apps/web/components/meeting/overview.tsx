@@ -480,12 +480,14 @@ const CONTEXT_STATUS: Record<ContextUse["status"], string> = {
  * chip and its one-line summary; a skipped or failed item shows its plain reason. No context, no block.
  */
 function ContextUsed({ context }: { context: MeetingContext | null }) {
-  if (!context || (context.items.length === 0 && !context.purpose)) return null;
+  const names = context?.names ?? [];
+  if (!context || (context.items.length === 0 && !context.purpose && names.length === 0)) return null;
   const count = context.items.length;
   return (
     <details className="q-ctx-used">
       <summary>{count > 0 ? `Context used (${count})` : "Context used"}</summary>
       {context.purpose ? <p className="q-ctx-used-purpose">The meeting was described as: {context.purpose}</p> : null}
+      {names.length > 0 ? <p className="q-ctx-used-purpose">The meeting was given these names: {names.join(", ")}</p> : null}
       {count > 0 ? (
         <ul className="q-ctx-used-list">
           {context.items.map((item, index) => {

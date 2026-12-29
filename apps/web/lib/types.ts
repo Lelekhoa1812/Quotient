@@ -323,6 +323,7 @@ export type ContextUse = {
 export type MeetingContext = {
   purpose: string | null;
   items: ContextUse[];
+  names?: string[];
 };
 
 export type MeetingHeadline = {

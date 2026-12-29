@@ -340,6 +340,10 @@ test("the context block of a meeting parses defensively", () => {
     ],
   });
   assert.deepEqual(parseMeetingContext({ purpose: "Only a purpose" }), { purpose: "Only a purpose", items: [] });
+  // Bugs vs Fixes
+  // Bug: A meeting can record context names, but the portal parser drops them, so Overview cannot name the proper nouns the analysis was given.
+  // Fix: Keep cleaned names, and treat a names-only block as context rather than dropping it.
+  assert.deepEqual(parseMeetingContext({ names: ["  Acme  ", "Kollab"] }), { purpose: null, items: [], names: ["Acme", "Kollab"] });
 });
 
 test("get_meeting carries the context block, and a meeting without one has null", () => {
