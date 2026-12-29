@@ -2415,6 +2415,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `78fda41`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `78fda41` is neither HEAD nor parent. After the change, those docs name `864d138`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
 
+## Settings names OpenRouter Super VL vision as HTTP 503 (2026-12-29)
+
+**Decision.** Settings no longer calls OpenRouter Super VL a vision route. The catalogue note names the latest vision probe: HTTP 503 on keys 1-7.
+
+**Verified:** The catalogue still said `Free OpenRouter route with vision.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on that note. After the change, Settings shows `Latest vision probe HTTP 503 on keys 1-7.` NIM and Fish were restored after the live check. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.

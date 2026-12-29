@@ -80,7 +80,10 @@ GROQ_MODELS: dict[str, NimModel] = {
 OPENROUTER_MODELS: dict[str, NimModel] = {
     m.id: m
     for m in (
-        NimModel("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super VL", 1_000_000, 131_072, "fast", "Free OpenRouter route with vision."),
+        # Bugs vs Fixes
+        # Bug: Settings still called OpenRouter Super VL a vision route after the latest vision probe returned HTTP 503 on every OpenRouter key.
+        # Fix: Name that 503 result in the catalogue note so Settings does not claim vision is up.
+        NimModel("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super VL", 1_000_000, 131_072, "fast", "Latest vision probe HTTP 503 on keys 1-7."),
         NimModel("particle-ai/particle-1:free", "Particle-1", 1_048_576, 32_768, "slow", "Quality fallback; may rate-limit."),
     )
 }

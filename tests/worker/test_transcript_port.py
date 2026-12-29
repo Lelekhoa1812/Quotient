@@ -157,6 +157,12 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     glm = next(item for item in options["nim_models"] if item["id"] == "z-ai/glm-5.3-flash")
     assert "Reliable fallback" not in glm["notes"]
     assert "HTTP 429 on keys 1-7" in glm["notes"]
+    # Bugs vs Fixes
+    # Bug: Settings still called OpenRouter Super VL a vision route after the latest vision probe returned HTTP 503 on every OpenRouter key.
+    # Fix: Require the OpenRouter Super VL catalogue note to name that 503 result.
+    super_vl = next(item for item in options["family_models"] if item["id"] == "nvidia/nemotron-3.5-super-vl:free")
+    assert "Free OpenRouter route with vision." not in super_vl["notes"]
+    assert "HTTP 503 on keys 1-7" in super_vl["notes"]
     assert json.dumps(options)  # plain data
 
 
