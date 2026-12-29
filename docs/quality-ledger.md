@@ -2708,3 +2708,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** `MemoryPort.submit` stores a known requested analysis and speech family. A missing family stays empty. `get_meeting` can then name Groq and ElevenLabs after a fallback submit.
 
 **Verified:** `MemoryPort.submit` accepted `model_provider` and `speech_provider` and stored neither. `test_submit_meeting_records_a_requested_family_and_leaves_a_missing_one_empty` failed red because `get_meeting` returned `model_provider` `None` instead of `groq`. After the change, a requested Groq and ElevenLabs family is named, and a missing family stays empty. NIM Super VL vision returned HTTP 503 on keys 1-7. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 211. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 78 passed.
+
+## Architecture and next steps name HEAD 6ab63ef (2026-12-29)
+
+**Decision.** After the fallback ledger family commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `6ab63ef`. The working tree is clean.
+
+**Verified:** Those docs still named `abe92b3` and still said MemoryPort family store, docs, and tests were dirty. The dirty-row test failed red because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `6ab63ef` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 211. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 78 passed.
