@@ -1,14 +1,14 @@
 # Quotient — Repository Architecture
 
-Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `8bfc1c1`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
+Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `a45a41e`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
 
 ## Preservation ledger (baseline)
 
 | Item | Value |
 | --- | --- |
 | Branch | `main` |
-| HEAD | `8bfc1c1` — Say the working tree is clean after 6e3b746 left porcelain empty. |
-| Dirty files | dirty for the benchmark protocol, docs, and tests. Goal journals are ignored. |
+| HEAD | `a45a41e` — Make the benchmark harness initialize MCP with 2025-11-25. |
+| Dirty files | working tree is clean. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
