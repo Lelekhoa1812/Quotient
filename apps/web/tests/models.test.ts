@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   MODELS_STORAGE_KEY,
@@ -7,6 +8,7 @@ import {
   loadPreference,
   nimChoice,
   normalisePreference,
+  meetingProviderBadge,
   parseModelOptions,
   parsePreference,
   providerModels,
@@ -183,6 +185,22 @@ test("storage round trip, and a blocked store leaves the page working", () => {
 test("speed badges read Fast and Slow", () => {
   assert.equal(speedLabel("fast"), "Fast");
   assert.equal(speedLabel("slow"), "Slow");
+});
+
+test("a recorded free analysis family is named on the meetings list and the meeting page", () => {
+  // Bugs vs Fixes
+  // Bug: The meetings list can name only NIM, so a Groq or OpenRouter meeting stays unlabelled while the meeting page names that family.
+  // Fix: Require one badge helper to name NIM, Groq, and OpenRouter, and to leave Bedrock and a missing provider unlabelled.
+  assert.deepEqual(meetingProviderBadge("nim"), { label: "NIM", title: "Analysed with NVIDIA NIM" });
+  assert.deepEqual(meetingProviderBadge("groq"), { label: "Groq", title: "Analysed with Groq" });
+  assert.deepEqual(meetingProviderBadge("openrouter"), { label: "OpenRouter", title: "Analysed with OpenRouter" });
+  assert.equal(meetingProviderBadge("bedrock"), null);
+  assert.equal(meetingProviderBadge(null), null);
+  const home = readFileSync(new URL("../components/home.tsx", import.meta.url), "utf8");
+  const workspace = readFileSync(new URL("../components/meeting/workspace.tsx", import.meta.url), "utf8");
+  assert.match(home, /meetingProviderBadge/);
+  assert.match(workspace, /meetingProviderBadge/);
+  assert.doesNotMatch(home, /providers\[row\.meetingId\] === "nim"/);
 });
 
 test("settings pins name Fish and NIM while those families are selected", () => {

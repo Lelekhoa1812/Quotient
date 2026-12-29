@@ -38,7 +38,7 @@ import {
   isSubtitleFile,
   isTranscriptFile,
 } from "@/lib/mcp/upload";
-import { loadPreference, submitModelArgs, type ModelOptions, type SubmitModelArgs } from "@/lib/models";
+import { loadPreference, meetingProviderBadge, submitModelArgs, type ModelOptions, type SubmitModelArgs } from "@/lib/models";
 import { friendlyError } from "@/lib/present";
 import type { MeetingHeadline, ModelProvider } from "@/lib/types";
 
@@ -102,7 +102,7 @@ export function Home() {
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   // What each meeting was and what came out of it, from its walkaway (when it has one).
   const [headlines, setHeadlines] = useState<Record<string, MeetingHeadline>>({});
-  // Which model family analysed each meeting, so a NIM meeting can say so in the list.
+  // Which model family analysed each meeting, so a recorded free family can say so in the list.
   const [providers, setProviders] = useState<Record<string, ModelProvider>>({});
   // Reference material for the next meeting. It lives here so it survives opening and closing the modal.
   const [context, setContext] = useState<ContextState>(EMPTY_CONTEXT);
@@ -644,6 +644,7 @@ export function Home() {
                 const meta = [stamp, outcome || review].filter(Boolean).join(" · ");
                 const label = statusLabel(row.status) || (row.taskId ? "Working" : "");
                 const editing = editingKey === key;
+                const providerBadge = row.meetingId ? meetingProviderBadge(providers[row.meetingId] ?? null) : null;
                 return (
                   <div key={key} className="q-meeting">
                     {editing ? (
@@ -674,7 +675,7 @@ export function Home() {
                     ) : (
                       <Link className="q-meeting-main" href={href}>
                         <span className="q-meeting-title">{title}</span>
-                        {row.meetingId && providers[row.meetingId] === "nim" ? <span className="q-badge" title="Analysed with NVIDIA NIM">NIM</span> : null}
+                        {providerBadge ? <span className="q-badge" title={providerBadge.title}>{providerBadge.label}</span> : null}
                         {row.filename && !sameName(title, row.filename) ? <span className="q-meeting-file">{row.filename}</span> : null}
                         {headline?.summary ? <span className="q-meeting-gist">{headline.summary}</span> : null}
                         {meta ? <span className="q-meeting-meta">{meta}</span> : null}

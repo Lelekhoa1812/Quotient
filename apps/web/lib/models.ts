@@ -77,6 +77,21 @@ export function providerLabel(provider: ModelProvider): string {
   return PROVIDER_LABEL[provider];
 }
 
+// Bugs vs Fixes
+// Bug: A meetings list that names only NIM leaves a Groq or OpenRouter meeting unlabelled while the meeting page names that family.
+// Fix: Return one badge for each free recorded family, and leave Bedrock and a missing provider unlabelled.
+const MEETING_PROVIDER_BADGE: Partial<Record<ModelProvider, { label: string; title: string }>> = {
+  nim: { label: "NIM", title: "Analysed with NVIDIA NIM" },
+  groq: { label: "Groq", title: "Analysed with Groq" },
+  openrouter: { label: "OpenRouter", title: "Analysed with OpenRouter" },
+};
+
+/** Badge text for a stored meeting's recorded analysis family. */
+export function meetingProviderBadge(provider: ModelProvider | null): { label: string; title: string } | null {
+  if (!provider) return null;
+  return MEETING_PROVIDER_BADGE[provider] ?? null;
+}
+
 export function speechLabel(provider: SpeechProvider): string {
   return SPEECH_LABEL[provider];
 }

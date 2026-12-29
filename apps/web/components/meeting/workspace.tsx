@@ -27,6 +27,7 @@ import { Exports } from "@/components/meeting/exports";
 import { Progress } from "@/components/meeting/progress";
 import { Inspector } from "@/components/meeting/inspector";
 import { meetingTitle, statusLabel } from "@/lib/format";
+import { meetingProviderBadge } from "@/lib/models";
 import { durationText, speakerName, voiceNames } from "@/lib/present";
 import { emptyGraph, firstCitation, spanAt } from "@/lib/graph";
 import { hideLibrary, readLibrary } from "@/lib/library";
@@ -99,6 +100,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
   // A transcript meeting has no recording: no player, and no control that would move one.
   const source = graph.source ?? meeting?.source ?? null;
   const modelProvider = graph.modelProvider ?? meeting?.modelProvider ?? null;
+  const providerBadge = meetingProviderBadge(modelProvider);
   const playable = source === null;
 
   useEffect(() => {
@@ -390,7 +392,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
               ) : null}
               {spokenMs > 0 ? <span>{durationText(spokenMs)}</span> : null}
               {speakers >= 2 ? <span>{speakers} speakers</span> : null}
-              {modelProvider && modelProvider !== "bedrock" ? <span className="q-badge" title={`Analysed with ${modelProvider}`}>{modelProvider === "nim" ? "NIM" : modelProvider === "groq" ? "Groq" : "OpenRouter"}</span> : null}
+              {providerBadge ? <span className="q-badge" title={providerBadge.title}>{providerBadge.label}</span> : null}
             </p>
           </div>
           {source ? (
