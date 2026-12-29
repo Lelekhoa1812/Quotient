@@ -2361,6 +2361,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** `API.md` never named those families. `test_api_contract_names_nim_and_fish_as_the_public_job_defaults` failed red because `NVIDIA NIM` was absent. After the change, the contract names the defaults and says Bedrock and Sonic are not offered. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
 
+## Architecture and next steps name HEAD 4628839 (2026-12-29)
+
+**Decision.** After the API.md defaults commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `4628839`. The working tree is clean.
+
+**Verified:** Those docs still named `f40d383`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `f40d383` is neither HEAD nor parent. After the change, those docs name `4628839`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
