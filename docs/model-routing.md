@@ -35,7 +35,7 @@ Reasoner is unchanged. It routes each call the way FreeRouter does:
    the plan: super → laguna → GLM → nano for `slm`; super → inkling → nano → GLM for `llm`. At most 7 dispatches per call.
 5. If everything fails the meeting fails with "NVIDIA NIM did not answer after trying every model and key."
 
-## Evidence (live probes, 28 December 2026, Quotient schema probe; NIM, OpenRouter and Particle rechecked 29 December 2026)
+## Evidence (live probes, 28 December 2026, Quotient schema probe; NIM, OpenRouter, Particle and GLM rechecked 29 December 2026)
 
 Strict `json_schema` still needs `uniqueItems` stripped. After that:
 
@@ -45,7 +45,7 @@ Strict `json_schema` still needs `uniqueItems` stripped. After that:
 | `thinkingmachines/inkling-2-mini` | schema ok | Long-reasoning fallback |
 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-7 | Fallback |
 | `poolside/laguna-xs-2.1` | schema ok | Fast fallback |
-| `z-ai/glm-5.3-flash` | schema ok, slower | Last fallback |
+| `z-ai/glm-5.3-flash` | HTTP 429 on keys 1-7 | Last fallback |
 | `nvidia/nemotron-3-ultra-550b-a55b` | HTTP 404 | **Not offered** |
 | Groq `openai/gpt-oss-20b` / `120b` | 20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted | Groq family |
 | OpenRouter Super VL | schema HTTP 503 | OpenRouter primary vision |

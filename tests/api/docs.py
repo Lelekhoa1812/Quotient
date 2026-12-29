@@ -822,6 +822,11 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "keys 3 schema ok; keys 1–2 restricted" not in evidence
     assert "keys 3 schema ok; keys 1-2 restricted" not in evidence
     assert "20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" in evidence
+    # Bugs vs Fixes
+    # Bug: The GLM evidence row still said schema ok after two later probes returned HTTP 429 on every NIM key.
+    # Fix: Require the latest all-key 429 result and forbid the older schema-ok wording.
+    assert "z-ai/glm-5.3-flash` | schema ok, slower" not in evidence
+    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-7" in evidence
 
 
 def test_staging_doc_does_not_claim_there_is_no_always_on_api_task():
