@@ -58,6 +58,16 @@ def test_chat_body_keeps_schema_and_turns_an_image_into_an_image_url():
     assert vision["messages"][0]["content"][0]["type"] == "image_url"
 
 
+def test_openrouter_body_turns_reasoning_off_when_thinking_is_false():
+    # Bugs vs Fixes
+    # Bug: OpenRouter Super VL kept reasoning on, so a short budget spent the tokens on reasoning and left content empty.
+    # Fix: When the plan turns thinking off, send reasoning.enabled false.
+    off = build_chat_body(request(thinking=False), "nvidia/nemotron-3.5-super-vl:free", response_format="schema", thinking_style="openrouter")
+    assert off["reasoning"] == {"enabled": False}
+    on = build_chat_body(request(thinking=True), "particle-ai/particle-1:free", response_format="schema", thinking_style="openrouter")
+    assert on["reasoning"] == {"enabled": True}
+
+
 def test_a_429_then_success_is_retried_instead_of_exhausting(monkeypatch):
     import pytest
     from errors import NotInvocable

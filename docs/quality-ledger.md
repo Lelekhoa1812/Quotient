@@ -2210,3 +2210,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `627c64b`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `627c64b`. The preservation test reads the Dirty files row, not the HEAD commit message.
 
 **Verified:** Those docs still said the working tree was dirty only for the graph query stamp. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503 or 429, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## OpenRouter honours thinking off with reasoning.enabled false (2026-12-29)
+
+**Decision.** When the OpenRouter plan turns thinking off, the chat body sends `reasoning.enabled` false. When the plan turns thinking on, it sends `reasoning.enabled` true.
+
+**Verified:** `build_chat_body` ignored OpenRouter thinking. A live OpenRouter Super VL call with max_tokens 32 and default reasoning returned HTTP 200, empty content, reasoning present, finish length. `test_openrouter_body_turns_reasoning_off_when_thinking_is_false` failed red on missing `reasoning`. After the change, the built body sends `reasoning.enabled` false, and a live Super VL call with that body returned content and no reasoning. Latest NIM probes: text 200, vision 503 or 429, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.

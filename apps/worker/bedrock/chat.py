@@ -108,6 +108,13 @@ def build_chat_body(request: dict, model: str, *, response_format: str, thinking
     }
     if thinking_style == "groq":
         body["reasoning_effort"] = "low" if request.get("thinking") is False else "medium"
+    # Bugs vs Fixes
+    # Bug: OpenRouter Super VL kept reasoning on, so a short budget spent the tokens on reasoning and left content empty.
+    # Fix: Honour the plan's thinking flag with OpenRouter's reasoning.enabled switch.
+    if thinking_style == "openrouter" and request.get("thinking") is False:
+        body["reasoning"] = {"enabled": False}
+    elif thinking_style == "openrouter" and request.get("thinking") is True:
+        body["reasoning"] = {"enabled": True}
     tools = request.get("tools")
     if isinstance(tools, list) and tools:
         body["tools"] = [
