@@ -2451,6 +2451,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `7293a8f`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `7293a8f` is neither HEAD nor parent. After the change, those docs name `3bde812`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
 
+## Settings names the latest GLM key 7 result (2026-12-29)
+
+**Decision.** The GLM catalogue note names the latest schema probe: HTTP 429 on keys 1-6, and key 7 HTTP 200 without a validated schema. GLM stays the last fallback in the plan.
+
+**Verified:** Settings still showed `Last fallback. Latest schema probe HTTP 429 on keys 1-7.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on that note. After the change, the catalogue names the latest key result. Live Settings shows `Last fallback. Latest schema probe HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema.` NVIDIA NIM and Fish Audio stay checked, with Bedrock and Sonic disabled. Super VL was restored after the live check. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
