@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798524568.1354873,
-    "seen": 1798524698.766274,
-    "ast_hash": "b6851b56f552f995d7dade4aea3ed088",
+    "mtime": 1798524843.907339,
+    "seen": 1798524872.717303,
+    "ast_hash": "8d983842d7b3397779cec26e8a661f69",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798524570.4532616,
-    "seen": 1798524698.7662752,
-    "ast_hash": "db40eb945e84f6a118ef631f21fd0930",
+    "mtime": 1798524843.656168,
+    "seen": 1798524872.717304,
+    "ast_hash": "7cbfcf9290f5fbf3ac2d5dce501d6eea",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2634,9 +2634,9 @@
     "semantic_hash": ""
   },
   "tests/api/docs.py": {
-    "mtime": 1798524436.9078171,
-    "seen": 1798524546.343842,
-    "ast_hash": "e2b9b3b6063d1eb622ba02d2651a40f8",
+    "mtime": 1798524742.5419042,
+    "seen": 1798524872.717139,
+    "ast_hash": "3834d89f7916e65b1e53a3e488f1901d",
     "semantic_hash": ""
   }
 }

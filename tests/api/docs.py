@@ -475,7 +475,12 @@ def test_architecture_preservation_ledger_names_the_current_git_baseline():
             for path in paths
         )
         if not baseline_only:
-            assert "dirty" in dirty_row.lower()
+            # Bugs vs Fixes
+            # Bug: The Dirty files label already contains dirty, so a whole-row search cannot fail when the value says the tree is clean.
+            # Fix: Read the value cell after the label and require that cell to say dirty.
+            dirty_value = dirty_row.split("|")[2].strip().lower()
+            assert "dirty" in dirty_value
+            assert "working tree is clean" not in dirty_value
     assert "648c9ed" not in gaps
     assert head in gaps or parent in gaps
 

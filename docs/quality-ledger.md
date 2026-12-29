@@ -2499,6 +2499,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `bc1effd`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `bc1effd` is neither HEAD nor parent. After the change, those docs name `72e2e68`. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
 
+## Preservation dirty-row test reads the Dirty files value (2026-12-29)
+
+**Decision.** The preservation test no longer searches the whole Dirty files row for `dirty`. The row label already contains that word, so a clean value could not fail. The test now reads the value cell and requires that cell to say dirty when a non-baseline file is dirty.
+
+**Verified:** A whole-row search stayed true on `working tree is clean`. With a temporary non-baseline file present, the tightened `test_architecture_preservation_ledger_names_the_current_git_baseline` failed red on `working tree is clean`. After the probe file was removed, the docs suite passed. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
