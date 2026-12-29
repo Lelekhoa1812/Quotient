@@ -44,11 +44,11 @@ TOOLS: list[dict] = [
             {
                 "object_key": {
                     "type": "string",
-                    "description": "Object key of the uploaded media in the Quotient media bucket.",
+                    "description": "Object key of the uploaded media in Quotient storage.",
                 },
                 "upload_complete": {
                     "type": "boolean",
-                    "description": "False while the multipart upload is still open.",
+                    "description": "False while the upload is still open.",
                 },
                 "context_names": {
                     "type": "array",
@@ -61,7 +61,7 @@ TOOLS: list[dict] = [
                 },
                 "filename": {
                     "type": "string",
-                    "description": "Name of the file to upload. With an empty object_key the task returns a signed upload target.",
+                    "description": "Name of the file to upload. With an empty object_key the task returns an upload target.",
                 },
                 "media_type": {
                     "type": "string",
@@ -78,13 +78,18 @@ TOOLS: list[dict] = [
                 },
                 "model_provider": {
                     "type": "string",
-                    "enum": ["bedrock", "nim"],
-                    "description": "Which provider runs the text analysis: AWS Bedrock (default) or NVIDIA NIM. Call model_options to see what this server offers.",
+                    "enum": ["bedrock", "nim", "groq", "openrouter"],
+                    "description": "Which provider runs the text analysis: NVIDIA NIM (default), Groq, or OpenRouter. Call model_options to see what this server offers.",
                 },
                 "model_overrides": {
                     "type": "object",
                     "properties": {"slm": {"type": "string"}, "llm": {"type": "string"}},
-                    "description": "Optional NVIDIA NIM model per role (slm: fast passes, llm: long reasoning). Only models listed by model_options are accepted.",
+                    "description": "Optional model per role (slm: fast passes, llm: long reasoning) for the chosen family. Only models listed by model_options are accepted.",
+                },
+                "speech_provider": {
+                    "type": "string",
+                    "enum": ["sonic", "fish", "elevenlabs"],
+                    "description": "Which service transcribes a recording: Fish Audio (default) or ElevenLabs. Transcript uploads ignore this.",
                 },
             },
             [],
@@ -102,7 +107,7 @@ TOOLS: list[dict] = [
         "name": "prepare_context",
         "title": "Prepare context upload",
         "description": (
-            "Reserve signed upload targets for reference material (design documents, slides, spreadsheets, notes) "
+            "Reserve upload targets for reference material (design documents, slides, spreadsheets, notes) "
             "that the analysis may read: one entry per file, at most 20 files, 25 MB each, 100 MB in all. "
             "Upload each file with a PUT to its upload_url using the returned headers, then pass the returned "
             "batch_id to submit_meeting as context_batch. Reference only: it is never treated as what was said."
@@ -177,7 +182,7 @@ TOOLS: list[dict] = [
             "disagreements, and omissions. Every dimension is findings, none_in_transcript, or not_evaluated. "
             "Shared dimensions, charts, and the joined raw_transcript are included on the first page only. "
             "Each span includes raw_text and text. raw_transcript.audio joins span raw_text in time order. "
-            "raw_transcript.video joins Pegasus observation statements in time order. "
+            "raw_transcript.video joins screen text in time order when screens are stored, otherwise observation statements. "
             "Citations include start_ms, end_ms, and a playback path. "
             "Unpublished claims may appear here; the brief resource is the published projection."
         ),
@@ -425,7 +430,7 @@ def _handlers() -> dict[str, Callable]:
 def _model_options(arguments: dict, subject: str, port: object) -> dict:
     options = getattr(port, "model_options", None)
     if not callable(options):
-        return {"default": "bedrock", "providers": [{"id": "bedrock", "label": "AWS Bedrock", "available": True}], "nim_models": [], "roles": {}}
+        return {"default": "nim", "providers": [{"id": "nim", "label": "NVIDIA NIM", "available": True}], "nim_models": [], "roles": {}, "default_speech": "fish"}
     return options()
 
 
@@ -441,6 +446,8 @@ def submit_extras(arguments: dict) -> dict:
         extra["model_provider"] = arguments["model_provider"].strip().lower()
     if isinstance(arguments.get("model_overrides"), dict) and arguments["model_overrides"]:
         extra["model_overrides"] = {str(k): str(v) for k, v in arguments["model_overrides"].items()}
+    if isinstance(arguments.get("speech_provider"), str) and arguments["speech_provider"].strip():
+        extra["speech_provider"] = arguments["speech_provider"].strip().lower()
     return extra
 
 
@@ -624,8 +631,11 @@ def validate_submit_arguments(arguments: dict) -> str | None:
     if purpose is not None and (not isinstance(purpose, str) or len(purpose) > 2000):
         return "purpose must be text of at most 2000 characters"
     provider = arguments.get("model_provider")
-    if provider is not None and (not isinstance(provider, str) or provider.strip().lower() not in {"bedrock", "nim"}):
-        return "model_provider must be bedrock or nim"
+    if provider is not None and (not isinstance(provider, str) or provider.strip().lower() not in {"bedrock", "nim", "groq", "openrouter"}):
+        return "model_provider must be bedrock, nim, groq or openrouter"
+    speech = arguments.get("speech_provider")
+    if speech is not None and (not isinstance(speech, str) or speech.strip().lower() not in {"sonic", "fish", "elevenlabs"}):
+        return "speech_provider must be sonic, fish or elevenlabs"
     overrides = arguments.get("model_overrides")
     if overrides is not None:
         if not isinstance(overrides, dict) or len(overrides) > 4:

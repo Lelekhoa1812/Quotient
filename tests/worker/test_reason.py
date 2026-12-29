@@ -6,7 +6,7 @@ from bedrock.limits import LUNA_MAX_OUTPUT_TOKENS, LUNA_MODEL, SOL_FALLBACK, SOL
 from bedrock.reason import Reasoner
 from registry.load import Registry
 from support import registry
-from errors import InputTooLarge, NotInvocable, SchemaRejected
+from errors import AnalysisCancelled, InputTooLarge, NotInvocable, SchemaRejected
 
 
 class Transport:
@@ -163,3 +163,45 @@ def test_lower_max_tokens_truncated_json_and_oversize_input_fail():
             payload={"blob": "x" * (272_000 * 4)},
         )
     assert huge.requests == []
+
+
+def test_cancelling_does_not_wait_for_the_converse_call_already_in_flight():
+    import time
+
+    class SlowTransport:
+            def respond(self, request, should_stop=None):
+                del request
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    if should_stop is not None and should_stop():
+                        raise AnalysisCancelled()
+                    time.sleep(0.05)
+                return {"output_text": '{"label": "entails"}', "tool_calls": [], "usage": {"cached_tokens": 0}}
+
+    began = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        Reasoner(registry(), SlowTransport()).complete(
+            prompt_id="meeting.entailment.v1",
+            role="llm",
+            payload={"paraphrase": "Margin is fifteen percent.", "quotes": ["15%"]},
+            should_stop=lambda: time.monotonic() - began > 0.2,
+        )
+    assert time.monotonic() - began < 1.0
+
+
+def test_a_reasoner_turn_still_honours_cancel():
+    stop = {"on": False}
+
+    class Transport:
+        def respond(self, request):
+            del request
+            stop["on"] = True
+            return {"output_text": '{"label": "entails"}', "tool_calls": [], "usage": {"cached_tokens": 0}}
+
+    with pytest.raises(AnalysisCancelled):
+        Reasoner(registry(), Transport()).complete(
+            prompt_id="meeting.entailment.v1",
+            role="llm",
+            payload={"paraphrase": "Margin is fifteen percent.", "quotes": ["15%"]},
+            should_stop=lambda: stop["on"],
+        )

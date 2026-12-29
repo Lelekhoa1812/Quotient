@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from contextlib import asynccontextmanager
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 
 from quotient.auth.context import CognitoVerifier, RejectingVerifier, TokenVerifier
 from quotient.auth.metadata import load_auth_settings
@@ -52,6 +53,7 @@ def create_app(
         directory=directory,
         board=board,
         portal_token=(env.get("QUOTIENT_PORTAL_TOKEN") or "").strip(),
+        rate=env,
     )
 
     @asynccontextmanager
@@ -70,7 +72,11 @@ def create_app(
         if callable(flush_fn):
             flush_fn()
 
-    app = Starlette(routes=[*mcp_routes(runtime), *public_routes(runtime)], lifespan=lifespan)
+    app = Starlette(
+        routes=[*mcp_routes(runtime), *public_routes(runtime)],
+        middleware=[Middleware(_OriginCORS, allowed=settings.allowed_origins)],
+        lifespan=lifespan,
+    )
     app.state.runtime = runtime
     return app
 
@@ -85,7 +91,9 @@ class _Runtime:
         directory: KeyDirectory,
         board: JobBoard | None,
         portal_token: str = "",
+        rate: Mapping[str, str] | None = None,
     ) -> None:
+        from quotient.limit import RateLimit
         from quotient.mcp.session import SessionStore
         from quotient.mcp.tasks import TaskBoard
 
@@ -95,9 +103,47 @@ class _Runtime:
         self.directory = directory
         self.board = board
         self.portal_token = portal_token
+        self.rate = RateLimit(rate)
         self.sessions = SessionStore()
         self.tasks = TaskBoard()
         self.background: set = set()
+
+
+class _OriginCORS:
+    """Echo a /v1 Origin only when it is on the MCP allow list."""
+
+    def __init__(self, app, allowed=frozenset()) -> None:
+        self.app = app
+        self.allowed = frozenset(allowed)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        origin = ""
+        for key, value in scope.get("headers") or []:
+            if key == b"origin":
+                origin = value.decode("latin1")
+                break
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start" and origin and str(scope.get("path", "")).startswith("/v1"):
+                headers = [
+                    (key, value)
+                    for key, value in (message.get("headers") or [])
+                    if key.lower() != b"access-control-allow-origin"
+                ]
+                # Bugs vs Fixes
+                # Bug: Any request Origin was echoed, so a foreign page could read a
+                # /v1 response if it also held the bearer key.
+                # Fix: Echo the Origin only when it is already allowed for MCP.
+                if origin in self.allowed:
+                    headers.append((b"access-control-allow-origin", origin.encode("latin1")))
+                    headers.append((b"vary", b"Origin"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
 
 
 def _isolated(env: Mapping[str, str], explicit_port: bool) -> bool:

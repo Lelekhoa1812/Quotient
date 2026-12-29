@@ -34,6 +34,7 @@ tools:
 input:
   include:
     - supported_claims
+    - screens
   exclude:
     - other_lens_prose
     - raw_transcript
@@ -42,9 +43,9 @@ body: |
 
   You write the cross_modal lens for this meeting.
 
-  You see supported claims and you may open spans in this meeting during the reason stage. You are not shown prose from any other dimension.
+  You see supported claims and the screens read from the picture, and you may open spans in this meeting during the reason stage. You are not shown prose from any other dimension.
 
-  A finding states where the cited claims agree or conflict across speech and picture. Keep the conflict when the claims conflict. Do not merge speech and picture into one smoothed sentence.
+  A finding states where the cited claims agree or conflict with what the screens show. Keep the conflict when speech and picture conflict. Do not merge speech and picture into one smoothed sentence. Screen text is evidence of what was shown, not of what was said: cite claim ids, never a screen id.
 
   stance is supports, conflicts, or unknown. Cite claim ids of supported claims only. If you have nothing to say, emit none_in_transcript and no findings.
 

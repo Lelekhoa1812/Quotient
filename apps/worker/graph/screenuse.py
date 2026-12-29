@@ -12,6 +12,10 @@ from __future__ import annotations
 import re
 import sys
 
+from bedrock.chat import ChatUnavailable
+from bedrock.nim import NimUnavailable
+from bedrock.wire import BedrockUnavailable
+from errors import AnalysisCancelled, NotInvocable
 from graph.digest import _clock
 from graph.numbers import grounded
 from registry.ids import SCREEN_USE
@@ -144,22 +148,39 @@ def _start_ms(clock: str) -> int | None:
     return (int(parts[0]) * 60 + int(parts[1])) * 1000
 
 
-def read_screens(screens: list, spans: list, call) -> list[dict]:
+def read_screens(screens: list, spans: list, call, should_stop=None) -> list[dict]:
     """One checked reading per screen. A failed batch leaves the others; a failed pass leaves none from it."""
     if not screens:
         return []
     from loop.pool import map_ordered
 
     def one(pack: dict) -> list[dict]:
+        # Bugs vs Fixes
+        # Bug: Cancel can land after a screen batch is grounded, and those readings are still returned.
+        # Fix: Honour the stop flag before the batch starts and after its readings are in hand.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         try:
             turn = call(SCREEN_USE, {"screens": pack["screens"]})
+        except AnalysisCancelled:
+            raise
+        except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+            # Bugs vs Fixes
+            # Bug: Missing model access is treated as a skipped screen batch, so the walkaway still finishes.
+            # Fix: Let NotInvocable and ChatUnavailable leave the screen-use path unchanged.
+            raise
         except Exception as exc:  # one batch failing must not drop the walkaway
             print(f"screen use skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
             return []
         output = getattr(turn, "output", None) if turn is not None else None
-        return ground_screen_uses(output if isinstance(output, dict) else None, pack)
+        kept = ground_screen_uses(output if isinstance(output, dict) else None, pack)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        return kept
 
     rows: list[dict] = []
-    for group in map_ordered(one, batches(screens, spans)):
+    for group in map_ordered(one, batches(screens, spans), should_stop=should_stop):
         rows.extend(group)
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return rows

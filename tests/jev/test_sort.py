@@ -328,6 +328,124 @@ def test_run_sorts_after_the_gate(monkeypatch):
     assert client.payloads
 
 
+def test_a_cancelled_review_sort_is_not_kept_as_the_original_order():
+    import pytest
+    from errors import AnalysisCancelled
+
+    class Stopped:
+        def evaluate(self, payload, should_stop=None):
+            del payload, should_stop
+            raise AnalysisCancelled()
+
+    result = queued_result(["a", "b"], [claim("a", "A.", "A."), claim("b", "B.", "B.")])
+    with pytest.raises(AnalysisCancelled):
+        apply_order(result, Registry(), client=Stopped(), should_stop=lambda: True)
+
+
+def test_a_cancelled_walkaway_rank_is_not_left_in_the_original_order():
+    import pytest
+    from errors import AnalysisCancelled
+    from jev.rank import rank_digest
+
+    class Quiet:
+        def evaluate(self, payload, should_stop=None):
+            del should_stop
+            answers = {key: {"type": "score", "score": 1.0} for key in payload["questions"]}
+            return {"answers": answers}
+
+    digest = {
+        "title": "Pilot",
+        "decisions": [{"statement": "Minor"}, {"statement": "Critical"}, {"statement": "Useful"}],
+    }
+    with pytest.raises(AnalysisCancelled):
+        rank_digest(dict(digest), client=Quiet(), should_stop=lambda: True)
+
+
+def test_a_cancelled_jev_call_closes_the_http_call_already_in_flight(monkeypatch):
+    import socket
+    import threading
+    import time
+
+    import pytest
+    from errors import AnalysisCancelled
+    from jev import client as jev_client
+
+    disconnected = threading.Event()
+    in_flight = threading.Event()
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def hold():
+        conn, _ = server.accept()
+        conn.settimeout(0.1)
+        idle = time.monotonic() + 0.3
+        while time.monotonic() < idle:
+            try:
+                chunk = conn.recv(65536)
+                if chunk == b"":
+                    disconnected.set()
+                    conn.close()
+                    return
+                if chunk:
+                    in_flight.set()
+                idle = time.monotonic() + 0.3
+            except socket.timeout:
+                continue
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                if conn.recv(1) == b"":
+                    disconnected.set()
+                    break
+            except socket.timeout:
+                continue
+        conn.close()
+
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    monkeypatch.setattr(jev_client, "ENDPOINT", f"http://127.0.0.1:{port}/v1/systemone")
+    began = {"at": 0.0}
+
+    def should_stop():
+        if not in_flight.is_set():
+            return False
+        if began["at"] == 0.0:
+            began["at"] = time.monotonic()
+        return time.monotonic() - began["at"] > 0.2
+
+    with pytest.raises(AnalysisCancelled):
+        Client("jev-test").evaluate({"model": MODEL, "state": "s", "questions": {}}, should_stop=should_stop)
+    assert in_flight.wait(2)
+    assert began["at"] > 0
+    assert time.monotonic() - began["at"] < 1.0
+    assert disconnected.wait(1)
+    holder.join(2)
+    server.close()
+
+
+def test_a_cancelled_jev_retry_does_not_wait_out_retry_after():
+    import time
+
+    from errors import AnalysisCancelled
+
+    calls = {"n": 0}
+
+    def transport(_payload):
+        calls["n"] += 1
+        return 429, {"Retry-After": "5"}, b"{}"
+
+    began = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        Client("test-key", transport=transport).evaluate(
+            {"model": MODEL, "state": "s", "questions": {}},
+            should_stop=lambda: calls["n"] >= 1 and time.monotonic() - began > 0.2,
+        )
+    assert calls["n"] == 1
+    assert time.monotonic() - began < 0.5
+
+
 def test_walkaway_items_are_ordered_by_importance_and_fail_open():
     from jev.client import Client
     from jev.rank import rank_digest
@@ -352,3 +470,77 @@ def test_walkaway_items_are_ordered_by_importance_and_fail_open():
     kept = rank_digest(dict(digest), client=Client("key", transport=broken, sleep=lambda _s: None))
     assert [row["statement"] for row in kept["decisions"]] == ["Minor", "Critical", "Useful"]
     assert rank_digest(dict(digest), env={}) == digest  # no key: unchanged
+
+
+def test_a_jev_response_still_honours_cancel():
+    from errors import AnalysisCancelled
+
+    stop = {"on": False}
+
+    def transport(payload):
+        del payload
+        stop["on"] = True
+        return 200, {}, json.dumps({"ok": True}).encode()
+
+    with pytest.raises(AnalysisCancelled):
+        Client("key", transport=transport).evaluate({"x": 1}, should_stop=lambda: stop["on"])
+
+
+def test_a_ranked_walkaway_still_honours_cancel():
+    from errors import AnalysisCancelled
+    from jev.rank import rank_digest
+
+    stop = {"on": False}
+
+    class After:
+        def evaluate(self, payload, should_stop=None):
+            del should_stop
+            answers = {key: {"type": "score", "score": 1.0} for key in payload["questions"]}
+            stop["on"] = True
+            return {"answers": answers}
+
+    digest = {
+        "title": "Pilot",
+        "decisions": [{"statement": "Minor"}, {"statement": "Critical"}, {"statement": "Useful"}],
+    }
+    with pytest.raises(AnalysisCancelled):
+        rank_digest(dict(digest), client=After(), should_stop=lambda: stop["on"])
+
+
+def test_a_sorted_review_queue_still_honours_cancel():
+    from errors import AnalysisCancelled
+
+    stop = {"on": False}
+
+    class After:
+        def evaluate(self, payload, should_stop=None):
+            del should_stop
+            answers = {key: {"type": "score", "score": 1.0} for key in payload["questions"]}
+            stop["on"] = True
+            return {"answers": answers}
+
+    claims = [claim("a", "A.", "A."), claim("b", "B.", "B.")]
+    with pytest.raises(AnalysisCancelled):
+        order(REVIEW_SORT, claims, ["a", "b"], registry=Registry(), client=After(), should_stop=lambda: stop["on"])
+    stop["on"] = False
+    result = queued_result(["a", "b"], claims)
+    with pytest.raises(AnalysisCancelled):
+        apply_order(result, Registry(), client=After(), should_stop=lambda: stop["on"])
+
+
+def test_an_ordered_walkaway_section_still_honours_cancel():
+    from errors import AnalysisCancelled
+    from jev.rank import _ordered
+
+    stop = {"on": False}
+
+    class After:
+        def evaluate(self, payload, should_stop=None):
+            del should_stop
+            answers = {key: {"type": "score", "score": float(index)} for index, key in enumerate(payload["questions"])}
+            stop["on"] = True
+            return {"answers": answers}
+
+    rows = [{"statement": "a"}, {"statement": "b"}, {"statement": "c"}]
+    with pytest.raises(AnalysisCancelled):
+        _ordered(After(), "state", rows, "statement", should_stop=lambda: stop["on"])

@@ -24,8 +24,9 @@ import { formatMs } from "@/lib/format";
 import { attachReadings } from "@/lib/readings";
 import { buildScreenCards } from "@/lib/screens";
 import { buildStoryline, topicIndex } from "@/lib/storyline";
+import { unevaluatedNote } from "@/lib/insights";
 import { durationText, percentText, readable, speakerName } from "@/lib/present";
-import type { ActionItem, Claim, ContextUse, IdentityState, MeetingContext, ScreenView, Span, SynthesisSentence, VoiceIdentity } from "@/lib/types";
+import type { ActionItem, Claim, ContextUse, Dimension, IdentityState, MeetingContext, ScreenView, Span, SynthesisSentence, VoiceIdentity } from "@/lib/types";
 import { samePerson, talkTime, type TalkTimeRow } from "@/lib/voices";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -50,6 +51,7 @@ export function Overview({
   context = null,
   identities = {},
   screens = [],
+  notEvaluated = [],
   identity = null,
   unknown = [],
   onPlay,
@@ -72,6 +74,8 @@ export function Overview({
   identities?: Record<string, VoiceIdentity>;
   /** What the picture showed: slides, shared screens, diagrams. */
   screens?: ScreenView[];
+  /** Lenses the analysis did not finish. */
+  notEvaluated?: Dimension[];
   /** Set when a name was saved after the analysis ran, or a reindex failed. */
   identity?: IdentityState | null;
   /** Voices nobody has named. */
@@ -340,7 +344,7 @@ export function Overview({
 
       {storyline ? (
         <Section id="walkthrough" icon={<Route size={16} />} title="Walkthrough by topic">
-          <Storyline topics={topics} open={openTopics} onToggle={toggleTopic} onSetAll={setAllTopics} onPlay={onPlay} t={t} />
+          <Storyline topics={topics} open={openTopics} onToggle={toggleTopic} onSetAll={setAllTopics} onPlay={onPlay} t={t} unevaluated={unevaluatedNote(notEvaluated)} />
         </Section>
       ) : (
         <>
@@ -399,11 +403,11 @@ export function Overview({
                   const isUnknown = row.voiceIds.some((vId) => unknownSet.has(vId));
                   const matchedIdent = identities[row.id] ?? row.voiceIds.map((vId) => identities[vId]).find(Boolean);
                   return (
-                    <li key={row.id}>
+                    <li key={row.id || "unnamed"}>
                       <div className="q-who-line">
-                        <VoiceName id={row.id} name={row.name} locked={isLocked} onRename={rename} />
-                        {isUnknown && onIdentify ? <UnknownVoiceButton label={row.name} onOpen={() => onIdentify(row.id)} /> : null}
-                        {!isLocked && matchedIdent ? (
+                        {row.id ? <VoiceName id={row.id} name={row.name} locked={isLocked} onRename={rename} /> : <span>{row.name}</span>}
+                        {row.id && isUnknown && onIdentify ? <UnknownVoiceButton label={row.name} onOpen={() => onIdentify(row.id)} /> : null}
+                        {row.id && !isLocked && matchedIdent ? (
                           <span className="q-faint q-from" title={matchedIdent.conflict ? `The ${matchedIdent.source.includes("visual") ? "audio" : "video"} suggested "${matchedIdent.conflict}" instead.` : undefined}>
                             {matchedIdent.source === "audio" ? "named in the talk" : matchedIdent.source === "user" ? "" : "named from the video"}
                             {matchedIdent.conflict ? " · check" : ""}

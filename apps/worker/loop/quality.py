@@ -9,7 +9,10 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
-from errors import RegistryMissing, SchemaRejected
+from bedrock.chat import ChatUnavailable
+from bedrock.nim import NimUnavailable
+from bedrock.wire import BedrockUnavailable
+from errors import AnalysisCancelled, NotInvocable, RegistryMissing, SchemaRejected
 from loop.tools import complete_with_open_span, complete_with_tools
 from graph.actions import action_schema, ground_action, merge_actions, retain_durable
 from graph.chart import compute, render
@@ -105,10 +108,29 @@ def run(
     existing_disagreements: list | None = None,
 ):
     _require_speech(ledger)
+    # Bugs vs Fixes
+    # Bug: A cached quality result returned before the cancel flag was attached, so a retry that hit the cache left identity fusion unable to stop, and a cancelled meeting could still receive the cached walkaway.
+    # Fix: Attach the stop flag first, and raise AnalysisCancelled when the meeting is already stopped.
+    if should_stop is not None:
+        model.should_stop = should_stop
+        if should_stop():
+            raise AnalysisCancelled()
     cached = store.get(key)
+    # Bugs vs Fixes
+    # Bug: Cancel can land during the cache lookup, and the cached walkaway is still returned.
+    # Fix: Honour the stop flag after the lookup, before the cache is handed on.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     if cached is not None:
         return cached
     budget = Budget(iteration_ceiling, should_stop)
+
+    def raise_if_stopped():
+        # Bugs vs Fixes
+        # Bug: Cancel only stopped the next model spend, so the following stage still started and treated the stop as a missing answer.
+        # Fix: Raise AnalysisCancelled as soon as the meeting is cancelled.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
 
     def call(prompt_id: str, payload: dict):
         # Bugs vs Fixes
@@ -116,6 +138,7 @@ def run(
         # timeout, aborted the meeting before the publish gate could run.
         # Fix: Retry that call once, then skip the stage. The gate still
         # withholds a brief that fails its own checks.
+        raise_if_stopped()
         if not budget.allow():
             return None
         prompt = registry.prompt(prompt_id)
@@ -125,19 +148,38 @@ def run(
 
         print(f"quality call: {prompt_id}", file=sys.stderr, flush=True)
         try:
-            return once(payload)
+            turn = once(payload)
+            # Bugs vs Fixes
+            # Bug: Cancel can land after a quality model call returns, and that turn is still applied.
+            # Fix: Stop before the turn leaves call() if the meeting is already cancelled.
+            raise_if_stopped()
+            return turn
+        except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+            # Bugs vs Fixes
+            # Bug: Missing model access is a RuntimeError, so a denied call is retried and skipped like a bad window.
+            # A missing Groq, OpenRouter, or NIM key is also a RuntimeError, so the walkaway was skipped and the meeting still published.
+            # Fix: Let NotInvocable, ChatUnavailable, NimUnavailable, and BedrockUnavailable leave the quality call unchanged.
+            raise
         except (SchemaRejected, TimeoutError, RuntimeError) as exc:
             # Bugs vs Fixes
             # Bug: One Bedrock internal_server_error raised out of the loop and
             # marked the whole meeting failed before the publish gate.
             # Fix: Retry that call once, then skip the stage. A later gate
             # still withholds a brief that fails its own checks.
+            raise_if_stopped()
             if not budget.allow():
                 return None
             repaired = dict(payload)
             repaired["schema_error"] = str(exc)
             try:
-                return once(repaired)
+                turn = once(repaired)
+                # Bugs vs Fixes
+                # Bug: Cancel can land after a repaired quality call returns, and that turn is still applied.
+                # Fix: Stop before the repaired turn leaves call() if the meeting is already cancelled.
+                raise_if_stopped()
+                return turn
+            except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+                raise
             except (SchemaRejected, TimeoutError, RuntimeError) as again:
                 # The reason names the schema rule that failed, never the meeting's text.
                 print(
@@ -156,8 +198,13 @@ def run(
         gaps = list(existing_gaps or [])
         disagreements = list(existing_disagreements or [])
         synth_omissions = []
+        # Bugs vs Fixes
+        # Bug: A stored visual none_in_transcript survives reindex even when screens were read, so the graph still says the video showed nothing.
+        # Fix: Remap those visual dimensions to not_evaluated whenever screens exist or visual analysis was skipped.
+        _honest_visual_dimensions(dimensions, ledger)
     else:
         if ledger.index:
+            raise_if_stopped()
             if stage_callback:
                 stage_callback("Compacting transcript spans")
             turn = call(COMPACTION, {"spans": [_index_row(span) for span in ledger.index]})
@@ -174,20 +221,24 @@ def run(
         omissions = []
         disagreements = []
         if not budget.hit:
+            raise_if_stopped()
             if stage_callback:
                 stage_callback("Checking audio against visual evidence")
-            _cross(ledger, call, disagreements)
+            _cross(ledger, call, disagreements, should_stop)
         if not budget.hit:
+            raise_if_stopped()
             if stage_callback:
                 stage_callback("Extracting claims from the transcript")
-            _extract(ledger, call, claims, gaps)
+            _extract(ledger, call, claims, gaps, should_stop)
         if not budget.hit:
+            raise_if_stopped()
             if stage_callback:
                 stage_callback("Checking transcript coverage")
-            _coverage(ledger, call, claims, gaps, omissions)
+            _coverage(ledger, call, claims, gaps, omissions, should_stop)
         findings = []
         dimensions = {}
         if not budget.hit:
+            raise_if_stopped()
             if stage_callback:
                 stage_callback("Analyzing all ten evidence lenses")
             from graph.lenses import run_lenses
@@ -199,49 +250,64 @@ def run(
                     spans=ledger.spans,
                     meeting_id=ledger.meeting_id,
                     aliases={claim.id: claim.span_id for claim in claims if claim.span_id},
-                ), registry, claims)
+                ), registry, claims, screens=getattr(ledger, "screens", None))
             findings = lensed["findings"]
             dimensions = lensed["dimensions"]
-            # Visual lenses cannot say "nothing shown" about a video nobody looked at.
-            if any(VISUAL_SKIPPED in str(getattr(note, "statement", "")) for note in ledger.notes):
-                for name in ("cross_modal", "documentary"):
-                    if dimensions.get(name) == "none_in_transcript":
-                        dimensions[name] = "not_evaluated"
-            _apply_decisions(registry, claims, findings)
+            # Bugs vs Fixes
+            # Bug: Visual lenses see claims only. After frames are read they can still emit none_in_transcript, so a meeting with screens is published as showing nothing.
+            # Fix: Remap visual none_in_transcript to not_evaluated when screens exist or visual analysis was skipped.
+            _honest_visual_dimensions(dimensions, ledger)
+            _apply_decisions(registry, claims, findings, should_stop)
         sentences = []
         synth_omissions = []
         if not budget.hit and findings:
+            raise_if_stopped()
             if stage_callback:
                 stage_callback("Building the evidence-backed brief")
-            sentences, synth_omissions = _synthesize(call, findings)
+            sentences, synth_omissions = _synthesize(call, findings, should_stop)
         elif not budget.hit:
+            raise_if_stopped()
             if stage_callback:
                 stage_callback("Summarizing the available evidence")
             turn = call(SYNTHESIS, synthesis_payload([]))
             if turn is not None:
                 sentences = sentences_from(turn.output)
+                raise_if_stopped()
                 dissent = call(DISSENT, dissent_payload([], sentences))
                 if dissent is not None and dropped_ids(dissent.output):
                     synth_omissions = synthesis_omissions(dropped_ids(dissent.output))
+                raise_if_stopped()
     actions = []
     if not budget.hit:
+        raise_if_stopped()
         if stage_callback:
             stage_callback("Extracting and grounding follow-up actions")
-        actions = _actions(ledger, registry, findings, claims)
+        actions = _actions(ledger, registry, findings, claims, should_stop)
     digest = None
     if not budget.hit:
+        raise_if_stopped()
         if stage_callback:
             stage_callback("Writing the walkaway: summary, decisions, actions and topics")
-        digest = _digest(ledger, call, claims, actions)
+        digest = _digest(ledger, call, claims, actions, should_stop)
     chart = None
     if not budget.hit:
+        raise_if_stopped()
         if stage_callback:
             stage_callback("Building charts and checking publish readiness")
         try:
-            chart = _chart(ledger, call)
+            chart = _chart(ledger, call, should_stop)
+        except AnalysisCancelled:
+            raise
+        except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+            # Bugs vs Fixes
+            # Bug: Missing model access is treated as a rejected chart, so the meeting still publishes.
+            # Fix: Let NotInvocable and ChatUnavailable leave the chart path unchanged.
+            raise
         except Exception as exc:  # the chart is an extra; a rejected one must not fail the meeting
             print(f"chart skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
             chart = None
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     result = gate(
         meeting_id=ledger.meeting_id,
         duration_ms=ledger.duration_ms,
@@ -265,7 +331,9 @@ def run(
     # Motivation vs Logic
     # Motivation: Review urgency is a closed sort of ids the gate already queued.
     # Logic: Score order replaces review_queue only after a full answer. Any miss keeps the gate order, status, and brief.
-    result = apply_order(result, registry, client=review_client)
+    result = apply_order(result, registry, client=review_client, should_stop=should_stop)
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     store.put(key, result)
     return result
 
@@ -284,6 +352,7 @@ class _BudgetModel:
         self.budget = budget
         self.registry = registry
         self.spans = spans or []
+        self.should_stop = budget.should_stop
         self.meeting_id = meeting_id
         self.aliases = aliases or {}
 
@@ -291,34 +360,63 @@ class _BudgetModel:
         # A lens that opens a span first answers with a tool call; run it and ask again.
         from bedrock.turn import ModelTurn
         from errors import InputTooLarge, NotInvocable
+        from bedrock.chat import ChatUnavailable
+        from bedrock.nim import NimUnavailable
+        from bedrock.wire import BedrockUnavailable
 
         try:
             return complete_with_open_span(
-                lambda body: self._once(prompt_id, role, body), self.spans, self.meeting_id, payload, self.aliases
+                lambda body: self._once(prompt_id, role, body),
+                self.spans,
+                self.meeting_id,
+                payload,
+                self.aliases,
+                should_stop=self.should_stop,
             )
-        except NotInvocable:
+        except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
             raise  # model access is a configuration failure; do not hide it as "not evaluated"
-        except (SchemaRejected, InputTooLarge, RuntimeError, TimeoutError) as exc:
+        except SchemaRejected:
+            # Bugs vs Fixes
+            # Bug: Opening another meeting's span, or a tool that is not open_span, was treated as a skipped lens, so the meeting could still publish.
+            # Fix: Those isolation failures leave the lens path unchanged. Model schema misses are already retried in _once.
+            raise
+        except (InputTooLarge, RuntimeError, TimeoutError) as exc:
             print(f"lens skipped: {prompt_id} {type(exc).__name__}", file=sys.stderr, flush=True)
             return ModelTurn(output={"result": "not_evaluated"})
 
     def _once(self, prompt_id: str, role: str | None, payload: dict):
         from bedrock.turn import ModelTurn
 
+        if self.budget.should_stop is not None and self.budget.should_stop():
+            raise AnalysisCancelled()
         if not self.budget.allow():
             self.budget.hit = True
             return ModelTurn(output={"result": "not_evaluated"})
         print(f"quality call: {prompt_id}", file=sys.stderr, flush=True)
         try:
-            return self.model.complete(prompt_id=prompt_id, role=role, payload=payload)
+            turn = self.model.complete(prompt_id=prompt_id, role=role, payload=payload)
+            # Bugs vs Fixes
+            # Bug: A lens turn that finishes after cancel is still returned, so the cancelled meeting keeps that answer.
+            # Fix: Honour the stop flag after the turn is in hand and before it leaves this call.
+            if self.budget.should_stop is not None and self.budget.should_stop():
+                raise AnalysisCancelled()
+            return turn
         except (SchemaRejected, TimeoutError) as exc:
+            if self.budget.should_stop is not None and self.budget.should_stop():
+                raise AnalysisCancelled()
             if not self.budget.allow():
                 self.budget.hit = True
                 return ModelTurn(output={"result": "not_evaluated"})
             repaired = dict(payload)
             repaired["schema_error"] = str(exc)
             try:
-                return self.model.complete(prompt_id=prompt_id, role=role, payload=repaired)
+                turn = self.model.complete(prompt_id=prompt_id, role=role, payload=repaired)
+                # Bugs vs Fixes
+                # Bug: A repaired lens turn that finishes after cancel is still returned.
+                # Fix: Honour the stop flag after the repaired turn is in hand.
+                if self.budget.should_stop is not None and self.budget.should_stop():
+                    raise AnalysisCancelled()
+                return turn
             except (SchemaRejected, TimeoutError):
                 return ModelTurn(output={"result": "not_evaluated"})
 
@@ -333,7 +431,7 @@ def _index_row(span) -> dict:
     }
 
 
-def _cross(ledger: Ledger, call, disagreements: list) -> None:
+def _cross(ledger: Ledger, call, disagreements: list, should_stop=None) -> None:
     pairs = [
         (span, observation)
         for span in ledger.spans
@@ -342,6 +440,11 @@ def _cross(ledger: Ledger, call, disagreements: list) -> None:
     ]
 
     def one(pair) -> object:
+        # Bugs vs Fixes
+        # Bug: Cancel can land after a cross-modal turn returns, and that disagreement is still kept.
+        # Fix: Honour the stop flag before the pair starts and after the disagreement is recorded.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         span, observation = pair
         turn = call(
             CROSSMODAL,
@@ -352,19 +455,31 @@ def _cross(ledger: Ledger, call, disagreements: list) -> None:
                 "observation": observation.statement,
             },
         )
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         if turn is None:
             return None
-        return record_cross(span, observation, turn.output)
+        found = record_cross(span, observation, turn.output)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        return found
 
-    for found in map_ordered(one, pairs):
+    for found in map_ordered(one, pairs, should_stop=should_stop):
         if found is not None:
             disagreements.append(found)
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
 
 
-def _extract(ledger: Ledger, call, claims: list, gaps: list) -> None:
+def _extract(ledger: Ledger, call, claims: list, gaps: list, should_stop=None) -> None:
     speech = [span for span in ledger.spans if span.kind == "speech"]
     failures = 0
     for offset in range(0, len(speech), 20):
+        # Bugs vs Fixes
+        # Bug: Cancel can land after an extraction window returns, and those claims and gaps are still kept.
+        # Fix: Honour the stop flag before the window starts and after its claims are finished.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         window = speech[offset : offset + 20]
         turn = call(
             CLAIM,
@@ -381,6 +496,8 @@ def _extract(ledger: Ledger, call, claims: list, gaps: list) -> None:
                 ]
             },
         )
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         if turn is None:
             # Bugs vs Fixes
             # Bug: One failed window ended extraction, so every later window of the
@@ -398,11 +515,13 @@ def _extract(ledger: Ledger, call, claims: list, gaps: list) -> None:
             _claim_from(raw, ledger.meeting_id, f"claim-{offset}-{index}", allowed_span_ids=window_ids)
             for index, raw in enumerate(turn.output.get("claims") or [])
         ]
-        claims.extend(_finish_claims(ledger, call, drafted))
+        claims.extend(_finish_claims(ledger, call, drafted, should_stop))
         for raw in turn.output.get("gaps") or []:
             cited_ids = [span_id for span_id in raw.get("span_ids") or [] if span_id in window_ids]
             if cited_ids:
                 gaps.append(Gap(span_ids=cited_ids, reason=raw.get("reason") or ""))
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
 
 
 # Motivation vs Logic
@@ -412,7 +531,7 @@ def _extract(ledger: Ledger, call, claims: list, gaps: list) -> None:
 # Logic: A contradiction stands only if (1) its quote exists verbatim in this meeting and
 # (2) that quote does not itself entail the claim. A quote that fails either test is dropped, so the
 # claim is decided by the remaining checks instead of being condemned by an unverified one.
-def _verified_contradiction(ledger: Ledger, call, claim: Claim) -> str | None:
+def _verified_contradiction(ledger: Ledger, call, claim: Claim, should_stop=None) -> str | None:
     quote = claim.contradicting_quote
     if not quote:
         return None
@@ -428,12 +547,19 @@ def _verified_contradiction(ledger: Ledger, call, claim: Claim) -> str | None:
     # networks together" was marked contradicted by its own supporting sentence).
     # Fix: A contradiction needs the verification to say the quote contradicts the claim.
     turn = call(ENTAILMENT_SOL, {"paraphrase": claim.paraphrase, "cited_span_texts": [quote]})
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     if turn is not None and turn.output.get("label") == "contradicts":
         return quote
     return None
 
 
-def _contest(ledger: Ledger, call, claim: Claim) -> None:
+def _contest(ledger: Ledger, call, claim: Claim, should_stop=None) -> None:
+    def stopped():
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+
+    stopped()
     by_id = {span.id: span for span in ledger.spans}
     # Bugs vs Fixes
     # Bug: The search payload had the paraphrase and the quote, and no span id.
@@ -452,6 +578,7 @@ def _contest(ledger: Ledger, call, claim: Claim) -> None:
     turn = None
     for _ in range(4):
         turn = call(COUNTEREVIDENCE, payload)
+        stopped()
         if turn is None:
             return
         if not turn.tool_calls:
@@ -499,7 +626,8 @@ def _contest(ledger: Ledger, call, claim: Claim) -> None:
         claim.contradicting_quote = finding.get("quote") or None
     else:
         claim.contradicting_quote = turn.output.get("contradicting_quote") or None
-    claim.contradicting_quote = _verified_contradiction(ledger, call, claim)
+    claim.contradicting_quote = _verified_contradiction(ledger, call, claim, should_stop)
+    stopped()
     # Bugs vs Fixes
     # Bug: Entailment's contract reads cited_span_texts. The worker sent quotes,
     # so both models labeled neutral and every claim stayed unsupported.
@@ -526,17 +654,20 @@ def _contest(ledger: Ledger, call, claim: Claim) -> None:
     if not cited:
         # No span contains the quote, so there is nothing for entailment to read.
         # The claim stays unresolved without spending two model calls on empty text.
+        stopped()
         return
     pack = {"paraphrase": claim.paraphrase, "cited_span_texts": cited}
 
     def vote(prompt_id: str):
         return call(prompt_id, pack)
 
-    sol, luna = map_ordered(vote, (ENTAILMENT_SOL, ENTAILMENT_LUNA))
+    sol, luna = map_ordered(vote, (ENTAILMENT_SOL, ENTAILMENT_LUNA), should_stop=should_stop)
+    stopped()
     if sol is not None:
         claim.sol_label = sol.output.get("label")
     if luna is not None:
         claim.luna_label = luna.output.get("label")
+    stopped()
 
 
 # Motivation vs Logic
@@ -561,7 +692,14 @@ COVERAGE_ROUNDS = 1
 MAX_SUPPLEMENT_BATCHES = 12
 
 
-def _coverage(ledger, call, claims, gaps, omissions) -> None:
+def _coverage(ledger, call, claims, gaps, omissions, should_stop=None) -> None:
+    # Bugs vs Fixes
+    # Bug: Cancel can land after the coverage auditor returns, and the supplement still starts another model call.
+    # Fix: Honour the stop flag after the auditor, before each supplement batch, after each supplement, and before leftover speech becomes a gap.
+    def stopped():
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+
     speech = [span for span in ledger.spans if span.kind == "speech"]
     speech_ids = [span.id for span in speech]
 
@@ -577,6 +715,7 @@ def _coverage(ledger, call, claims, gaps, omissions) -> None:
         claimed, omitted = sets()
         return [span_id for span_id in speech_ids if span_id not in claimed and span_id not in omitted]
 
+    stopped()
     pending = uncovered()
     batch_number = 0
     for _ in range(COVERAGE_ROUNDS):
@@ -591,6 +730,7 @@ def _coverage(ledger, call, claims, gaps, omissions) -> None:
                 "omission_span_ids": sorted(omitted),
             },
         )
+        stopped()
         listed = turn.output.get("uncovered_span_ids") if turn is not None else None
         if listed is not None and set(listed) != set(pending):
             print(
@@ -603,6 +743,7 @@ def _coverage(ledger, call, claims, gaps, omissions) -> None:
         for start in range(0, len(pending), COVERAGE_BATCH):
             if batch_number >= MAX_SUPPLEMENT_BATCHES:
                 break
+            stopped()
             batch = [by_id[span_id] for span_id in pending[start : start + COVERAGE_BATCH]]
             supplement = complete_with_open_span(
                 lambda body: call(SUPPLEMENT, body),
@@ -614,7 +755,9 @@ def _coverage(ledger, call, claims, gaps, omissions) -> None:
                         for span in batch
                     ]
                 },
+                should_stop=should_stop,
             )
+            stopped()
             batch_number += 1
             if supplement is None:
                 print(f"coverage supplement batch {batch_number}: no answer for {len(batch)} spans", file=sys.stderr, flush=True)
@@ -628,37 +771,58 @@ def _coverage(ledger, call, claims, gaps, omissions) -> None:
                 file=sys.stderr,
                 flush=True,
             )
-            _apply_supplement(ledger, call, claims, omissions, supplement.output, prefix=f"supplement-{batch_number}")
+            _apply_supplement(ledger, call, claims, omissions, supplement.output, prefix=f"supplement-{batch_number}", should_stop=should_stop)
+            stopped()
         pending = uncovered()
         if set(pending) == before or batch_number >= MAX_SUPPLEMENT_BATCHES:
             break
 
-    # Any remaining conversational filler or unaddressed speech spans are omitted so speech coverage is complete
+    # Bugs vs Fixes
+    # Bug: Leftover speech with no claim or omission is labelled filler, so the
+    # publish gate treats coverage as complete and a missed line never reaches review.
+    # Fix: Remaining speech is a gap. Coverage stays incomplete until a claim,
+    # a reasoned omission, or a later pass closes the span.
     remaining = uncovered()
+    stopped()
     if remaining:
-        for span_id in remaining:
-            omissions.append(Omission(span_id=span_id, reason="Conversational context or filler not forming an independent factual claim"))
+        gaps.append(Gap(span_ids=list(remaining), reason="Speech with no claim, omission, or coverage decision"))
 
 
-def _synthesize(call, findings):
+def _synthesize(call, findings, should_stop=None):
+    # Bugs vs Fixes
+    # Bug: Cancel can land after a synthesis or dissent turn returns, and those sentences are still kept.
+    # Fix: Honour the stop flag after each turn and after the sentences are built.
+    def stopped():
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+
+    stopped()
     turn = call(SYNTHESIS, synthesis_payload(findings))
+    stopped()
     if turn is None:
         return [], []
     sentences = sentences_from(turn.output)
+    stopped()
     dissent = call(DISSENT, dissent_payload(findings, sentences))
+    stopped()
     if dissent is None:
         return sentences, []
     first = dropped_ids(dissent.output)
     if not first:
         return sentences, []
     again = call(SYNTHESIS, synthesis_payload(findings, first))
+    stopped()
     if again is None:
         return sentences, []
     sentences = sentences_from(again.output)
+    stopped()
     second = call(DISSENT, dissent_payload(findings, sentences))
+    stopped()
     if second is None:
         return sentences, []
-    return sentences, synthesis_omissions(dropped_ids(second.output))
+    omissions = synthesis_omissions(dropped_ids(second.output))
+    stopped()
+    return sentences, omissions
 
 
 def _omit_ids(output: dict) -> list[str]:
@@ -698,7 +862,7 @@ def _claim_from(
     )
 
 
-def _apply_supplement(ledger, call, claims, omissions, output: dict, *, prefix: str = "supplement") -> None:
+def _apply_supplement(ledger, call, claims, omissions, output: dict, *, prefix: str = "supplement", should_stop=None) -> None:
     drafted: list[Claim] = []
     meeting_span_ids = {span.id for span in ledger.spans if span.kind == "speech"}
     for index, item in enumerate(output.get("items") or []):
@@ -719,18 +883,28 @@ def _apply_supplement(ledger, call, claims, omissions, output: dict, *, prefix: 
                 allowed_span_ids={span_id},
             )
         )
-    claims.extend(_finish_claims(ledger, call, drafted))
+    claims.extend(_finish_claims(ledger, call, drafted, should_stop))
 
 
-def _finish_claims(ledger: Ledger, call, drafted: list[Claim]) -> list[Claim]:
+def _finish_claims(ledger: Ledger, call, drafted: list[Claim], should_stop=None) -> list[Claim]:
     def finish(claim: Claim) -> Claim:
-        _contest(ledger, call, claim)
-        return finalize_claim(claim, ledger.spans, duration_ms=ledger.duration_ms)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        _contest(ledger, call, claim, should_stop)
+        finished = finalize_claim(claim, ledger.spans, duration_ms=ledger.duration_ms)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        return finished
 
-    return map_ordered(finish, drafted)
+    return map_ordered(finish, drafted, should_stop=should_stop)
 
 
-def _apply_decisions(registry, claims, findings) -> None:
+def _apply_decisions(registry, claims, findings, should_stop=None) -> None:
+    # Bugs vs Fixes
+    # Bug: Cancel can land after the lenses return, and decision status is still written onto the claims.
+    # Fix: Honour the stop flag before the schema is read and pass it into apply_decision_status.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     from graph.lenses import apply_decision_status
 
     schema: dict = {}
@@ -738,16 +912,27 @@ def _apply_decisions(registry, claims, findings) -> None:
         schema = registry.schema(lens_id("decision"))
     except RegistryMissing:
         schema = {}
-    apply_decision_status(claims, findings, schema)
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
+    apply_decision_status(claims, findings, schema, should_stop)
 
 
-def _actions(ledger, registry, findings, claims):
+def _actions(ledger, registry, findings, claims, should_stop=None):
+    # Bugs vs Fixes
+    # Bug: Cancel can land while follow-up actions are grounded, and those actions are still returned.
+    # Fix: Honour the stop flag before each draft and before the durable merge returns.
+    def stopped():
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+
+    stopped()
     by_id = {claim.id: claim for claim in claims}
     built = []
     for finding in findings:
         if finding.dimension != "commitment":
             continue
         for draft in finding.action_drafts:
+            stopped()
             quote = ""
             claim_ids = draft.get("claim_ids") or []
             if claim_ids and claim_ids[0] in by_id:
@@ -755,6 +940,7 @@ def _actions(ledger, registry, findings, claims):
             built.append(
                 ground_action(draft, registry, ledger.spans, quote=quote, anchor_date=ledger.anchor_date)
             )
+            stopped()
     # A supported commitment is already verified even when the commitment
     # lens misses its action draft. Keep a conservative proposed action so a
     # person can accept it; do not infer an owner or deadline here.
@@ -785,15 +971,29 @@ def _actions(ledger, registry, findings, claims):
         # reported on stderr.
         if "origin" in action_schema(registry).get("properties", {}):
             draft["origin"] = "model"
+        stopped()
         try:
             built.append(ground_action(draft, registry, ledger.spans, quote=claim.quote, anchor_date=ledger.anchor_date))
         except SchemaRejected as error:
             print(f"fallback action skipped for {claim.id}: {error}", file=sys.stderr)
-    return retain_durable(ledger.previous_actions, merge_actions(built))
+        stopped()
+    actions = retain_durable(ledger.previous_actions, merge_actions(built))
+    stopped()
+    return actions
 
 
 MIN_SPEECH_CHECK_MS = 30_000
 VISUAL_SKIPPED = "Visual analysis was skipped"
+
+
+def _honest_visual_dimensions(dimensions: dict, ledger) -> None:
+    skipped = any(VISUAL_SKIPPED in str(getattr(note, "statement", "")) for note in getattr(ledger, "notes", None) or [])
+    looked = bool(getattr(ledger, "screens", None))
+    if not skipped and not looked:
+        return
+    for name in ("cross_modal", "documentary"):
+        if dimensions.get(name) == "none_in_transcript":
+            dimensions[name] = "not_evaluated"
 
 
 def _require_speech(ledger) -> None:
@@ -810,7 +1010,7 @@ def _require_speech(ledger) -> None:
     raise NoSpeech("no speech was transcribed")
 
 
-def _digest(ledger, call, claims, actions):
+def _digest(ledger, call, claims, actions, should_stop=None):
     """Walkaway pass. Never fails the analysis: any error leaves the meeting without a digest."""
     from graph.digest import claim_rows, ground_digest, screen_rows, transcript_lines
 
@@ -846,7 +1046,7 @@ def _digest(ledger, call, claims, actions):
         from errors import InputTooLarge
 
         try:
-            turn = complete_with_tools(lambda body: call(DIGEST, body), handlers, payload)
+            turn = complete_with_tools(lambda body: call(DIGEST, body), handlers, payload, should_stop=should_stop)
         except InputTooLarge:
             # Reference material pushed the prompt over the budget: write the walkaway without it
             # rather than lose the walkaway.
@@ -855,24 +1055,45 @@ def _digest(ledger, call, claims, actions):
             print("digest: context left out (over the input budget)", file=sys.stderr, flush=True)
             payload = {key: value for key, value in payload.items() if key != "context"}
             handlers = {}
-            turn = complete_with_tools(lambda body: call(DIGEST, body), handlers, payload)
+            turn = complete_with_tools(lambda body: call(DIGEST, body), handlers, payload, should_stop=should_stop)
         if turn is None:
             print("digest skipped: no answer", file=sys.stderr, flush=True)
             return None
+        # Bugs vs Fixes
+        # Bug: Cancel can land after the digest turn is grounded, and the review call still starts.
+        # Fix: Honour the stop flag after grounding and before the review, question check, rank, and screen readings.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         speakers = {row["speaker"] for row in lines if row.get("speaker") not in (None, "unknown")}
         digest = ground_digest(turn.output, ledger.spans, claims, actions, speakers, known_names)
-        digest = _reviewed(call, payload, turn.output, digest, lambda raw: ground_digest(raw, ledger.spans, claims, actions, speakers, known_names), handlers)
-        digest = _verify_questions(ledger, call, digest)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        digest = _reviewed(call, payload, turn.output, digest, lambda raw: ground_digest(raw, ledger.spans, claims, actions, speakers, known_names), handlers, should_stop)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        digest = _verify_questions(ledger, call, digest, should_stop)
         from jev.rank import rank_digest
 
-        digest = rank_digest(digest)
-        return _screen_readings(ledger, call, digest)
+        digest = rank_digest(digest, should_stop=should_stop)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        return _screen_readings(ledger, call, digest, should_stop)
+    except AnalysisCancelled:
+        # Bugs vs Fixes
+        # Bug: A cancelled walkaway is treated as a missing digest, so the quality loop still gates and stores a result.
+        # Fix: Let AnalysisCancelled leave the digest path unchanged.
+        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+        # Bugs vs Fixes
+        # Bug: Missing model access is treated as a missing walkaway, so the meeting still publishes.
+        # Fix: Let NotInvocable and ChatUnavailable leave the digest path unchanged.
+        raise
     except Exception as exc:  # the walkaway is optional; the evidence graph is not
         print(f"digest skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
         return None
 
 
-def _screen_readings(ledger, call, digest):
+def _screen_readings(ledger, call, digest, should_stop=None):
     """Attach a checked reading of each screen. A failure here keeps the walkaway without readings."""
     if not isinstance(digest, dict):
         return digest
@@ -882,7 +1103,11 @@ def _screen_readings(ledger, call, digest):
     try:
         from graph.screenuse import read_screens
 
-        digest["screen_uses"] = read_screens(screens, ledger.spans, call)
+        digest["screen_uses"] = read_screens(screens, ledger.spans, call, should_stop=should_stop)
+    except AnalysisCancelled:
+        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+        raise
     except Exception as exc:  # the readings are an improvement, never a reason to lose the walkaway
         print(f"screen use skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
     return digest
@@ -904,16 +1129,27 @@ def _size(digest) -> int:
     return sum(len(digest.get(name) or []) for name in _SECTIONS) if isinstance(digest, dict) else 0
 
 
-def _reviewed(call, payload, draft_output, draft, ground, handlers=None):
+def _reviewed(call, payload, draft_output, draft, ground, handlers=None, should_stop=None):
     if not isinstance(draft, dict) or not isinstance(draft_output, dict):
         return draft
+    # Bugs vs Fixes
+    # Bug: Cancel can land after the draft is grounded, and the digest review call still starts.
+    # Fix: Honour the stop flag before the review call and after the review is grounded.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     try:
         body = {**payload, "draft": draft_output}
-        turn = complete_with_tools(lambda request: call(DIGEST_REVIEW, request), handlers or {}, body)
+        turn = complete_with_tools(lambda request: call(DIGEST_REVIEW, request), handlers or {}, body, should_stop=should_stop)
         if turn is None:
             print("digest review skipped: no answer", file=sys.stderr, flush=True)
             return draft
         review = ground(turn.output)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+    except AnalysisCancelled:
+        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+        raise
     except Exception as exc:  # the draft is already a valid walkaway
         print(f"digest review skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
         return draft
@@ -943,7 +1179,7 @@ ANSWER_WINDOW_MS = 8 * 60_000
 ANSWER_LINES = 160
 
 
-def _verify_questions(ledger, call, digest):
+def _verify_questions(ledger, call, digest, should_stop=None):
     if not isinstance(digest, dict):
         return digest
     speech = sorted(
@@ -957,10 +1193,19 @@ def _verify_questions(ledger, call, digest):
     pending = list(digest.get("open_questions") or [])
 
     def check(row):
+        # Bugs vs Fixes
+        # Bug: Cancel can land after an answer check returns, and the question is still rewritten.
+        # Fix: Honour the stop flag before the check starts and after its answer is applied.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         asked = by_id.get(row.get("asked_span_id"))
         if asked is None:
             return
-        after = [span for span in speech if span.start_ms > asked.start_ms and span.start_ms - asked.start_ms <= ANSWER_WINDOW_MS][:ANSWER_LINES]
+        # Bugs vs Fixes
+        # Bug: The check used start_ms > asked, while digest grounding keeps a reply at the
+        # same millisecond, so a same-ms answer never reached the check and stayed as written.
+        # Fix: Show every later-or-same line except the asked span itself, matching digest.
+        after = [span for span in speech if span.id != asked.id and span.start_ms >= asked.start_ms and span.start_ms - asked.start_ms <= ANSWER_WINDOW_MS][:ANSWER_LINES]
         if not after:
             return
         turn = call(
@@ -974,6 +1219,8 @@ def _verify_questions(ledger, call, digest):
                 ],
             },
         )
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         output = getattr(turn, "output", None) if turn is not None else None
         if not isinstance(output, dict):
             return
@@ -985,7 +1232,7 @@ def _verify_questions(ledger, call, digest):
         shown = {span.id for span in after}
         answer_id = output.get("answer_span_id")
         answer = by_id.get(answer_id) if isinstance(answer_id, str) and answer_id in shown else None
-        if answer is None or answer.start_ms <= asked.start_ms:
+        if answer is None or answer.id == asked.id or answer.start_ms < asked.start_ms:
             return  # a reply may only be one of the lines the check was shown
         if output.get("answered") is not True:
             if asked.speaker_hypothesis_id and answer.speaker_hypothesis_id == asked.speaker_hypothesis_id:
@@ -1000,15 +1247,28 @@ def _verify_questions(ledger, call, digest):
         row["answer"] = (output.get("answer") or answer.text).strip()
         row["answer_span_id"] = answer.id
         row["answer_ms"] = answer.start_ms
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
 
     try:
-        map_ordered(check, pending)
+        map_ordered(check, pending, should_stop=should_stop)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+    except AnalysisCancelled:
+        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+        raise
     except Exception as exc:  # verification is an improvement, never a reason to lose the walkaway
         print(f"answer check skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
     return digest
 
 
-def _chart(ledger, call):
+def _chart(ledger, call, should_stop=None):
+    # Bugs vs Fixes
+    # Bug: Cancel can land after the chart model turn returns, and the computed chart is still attached.
+    # Fix: Honour the stop flag after the turn, after compute, and before the chart leaves this function.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     turn = call(
         CHART,
         {
@@ -1016,10 +1276,17 @@ def _chart(ledger, call):
             "span_ids": [span.id for span in ledger.spans if span.kind == "speech"],
         },
     )
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     if turn is None:
         return None
     output = turn.output or {}
     if output.get("charts") == [] or "aggregation" not in output:
         return None
     table = compute(output, cells=ledger.cells, spans={span.id: span for span in ledger.spans})
-    return render(table)
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
+    chart = render(table)
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
+    return chart

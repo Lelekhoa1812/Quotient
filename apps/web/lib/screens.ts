@@ -206,3 +206,14 @@ export function buildScreenCards(screens: ScreenView[]): ScreenCard[] {
   }
   return cards;
 }
+
+export function transcriptScreenNotes(screens: ScreenView[]): { key: string; at: number; text: string }[] {
+  // Bugs vs Fixes
+  // Bug: read_graph withholds observation rows, so Transcript never listed what was shown even when screens were stored.
+  // Fix: Build timed on-screen notes from the published screens, using the title or the first copied line.
+  return screens.flatMap((screen) => {
+    const text = screen.title.trim() || screen.text.trim().split("\n")[0]?.trim() || "";
+    if (!text) return [];
+    return [{ key: screen.id, at: screen.start_ms, text }];
+  });
+}

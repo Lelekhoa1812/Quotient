@@ -23,6 +23,9 @@ def clean_nim(monkeypatch):
     monkeypatch.delenv("NVIDIA_NIM_API_KEYS", raising=False)
     monkeypatch.delenv("NIM_SECRET_ARN", raising=False)
     monkeypatch.delenv("QUOTIENT_MODEL_PROVIDER", raising=False)
+    monkeypatch.delenv("QUOTIENT_SPEECH_PROVIDER", raising=False)
+    monkeypatch.setenv("NVIDIA_NIM_API_KEY_1", "nvapi-test")
+    monkeypatch.setenv("FISH_AUDIO_API_KEY_1", "fish-test")
     nim.reset_keys_for_tests()
     yield
     nim.reset_keys_for_tests()
@@ -37,14 +40,30 @@ def submit(port, **extra):
     return port.submit(subject="me", object_key="uploads/t1/sync.md", context_names=(), idempotency_key=None, **extra)
 
 
-def test_default_provider_is_bedrock_and_is_recorded(tmp_path):
+def test_default_provider_is_nim_and_is_recorded(tmp_path, monkeypatch):
+    monkeypatch.setenv("NVIDIA_NIM_API_KEY_1", "nvapi-test")
+    monkeypatch.setenv("FISH_AUDIO_API_KEY_1", "fish-test")
+    nim.reset_keys_for_tests()
     port = make_port(tmp_path)
     row = port._rows[submit(port)]
-    assert row["model_provider"] == "bedrock" and row["model_overrides"] == {}
+    assert row["model_provider"] == "nim" and row["model_overrides"] == {}
+    assert row["speech_provider"] == "fish"
 
 
-def test_nim_is_refused_when_the_server_has_no_keys(tmp_path):
-    with pytest.raises(PortError, match="NVIDIA NIM is not set up"):
+def test_bedrock_and_sonic_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("NVIDIA_NIM_API_KEY_1", "nvapi-test")
+    monkeypatch.setenv("FISH_AUDIO_API_KEY_1", "fish-test")
+    nim.reset_keys_for_tests()
+    with pytest.raises(PortError, match="not set up"):
+        submit(make_port(tmp_path), model_provider="bedrock")
+    with pytest.raises(PortError, match="not set up"):
+        submit(make_port(tmp_path), speech_provider="sonic")
+
+
+def test_nim_is_refused_when_the_server_has_no_keys(tmp_path, monkeypatch):
+    monkeypatch.delenv("NVIDIA_NIM_API_KEY_1", raising=False)
+    nim.reset_keys_for_tests()
+    with pytest.raises(PortError, match="not set up"):
         submit(make_port(tmp_path), model_provider="nim")
 
 
@@ -57,7 +76,7 @@ def test_nim_is_recorded_with_only_proven_overrides(tmp_path, monkeypatch):
 
 
 def test_unknown_provider_is_rejected(tmp_path):
-    with pytest.raises(PortError, match="bedrock or nim"):
+    with pytest.raises(PortError, match="bedrock, nim, groq or openrouter"):
         submit(make_port(tmp_path), model_provider="openai")
 
 
@@ -66,7 +85,7 @@ def test_transcript_ingest_builds_the_ledger_and_records_source_and_names(tmp_pa
     path.write_text(MARKDOWN, encoding="utf-8")
     import loop.ingest as ingest
 
-    monkeypatch.setattr(ingest, "open_source", lambda key: (path, None))
+    monkeypatch.setattr(ingest, "open_source", lambda key, **kwargs: (path, None))
     port = make_port(tmp_path)
     meeting_id = submit(port)
     ledger = port._ingest_transcript(meeting_id, "uploads/t1/sync.md")
@@ -81,12 +100,27 @@ def test_a_name_a_person_typed_is_not_replaced_by_the_file(tmp_path, monkeypatch
     path.write_text(MARKDOWN, encoding="utf-8")
     import loop.ingest as ingest
 
-    monkeypatch.setattr(ingest, "open_source", lambda key: (path, None))
+    monkeypatch.setattr(ingest, "open_source", lambda key, **kwargs: (path, None))
     port = make_port(tmp_path)
     meeting_id = submit(port)
     port._rows[meeting_id]["speaker_names"] = {"spk_0": "Maya C."}
     port._ingest_transcript(meeting_id, "uploads/t1/sync.md")
     assert port._rows[meeting_id]["speaker_names"]["spk_0"] == "Maya C."
+
+
+def test_a_cancelled_transcript_ingest_does_not_keep_reading(tmp_path, monkeypatch):
+    from errors import AnalysisCancelled
+
+    path = tmp_path / "sync.md"
+    path.write_text(MARKDOWN, encoding="utf-8")
+    import loop.ingest as ingest
+
+    monkeypatch.setattr(ingest, "open_source", lambda key, **kwargs: (path, None))
+    port = make_port(tmp_path)
+    meeting_id = submit(port)
+    port._rows[meeting_id]["status"] = "cancelled"
+    with pytest.raises(AnalysisCancelled):
+        port._ingest_transcript(meeting_id, "uploads/t1/sync.md")
 
 
 def test_a_transcript_meeting_has_no_playback_url(tmp_path):
@@ -109,10 +143,14 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     monkeypatch.setenv("NVIDIA_NIM_API_KEY_1", "nvapi-test")
     nim.reset_keys_for_tests()
     options = make_port(tmp_path).model_options()
-    assert [p["id"] for p in options["providers"]] == ["bedrock", "nim"]
-    assert options["providers"][1]["available"] is True and options["default"] == "bedrock"
+    assert [p["id"] for p in options["providers"]] == ["bedrock", "nim", "groq", "openrouter"]
+    assert options["providers"][0]["available"] is False
+    assert options["providers"][1]["available"] is True and options["default"] == "nim"
+    assert options["default_speech"] == "fish"
+    assert next(item["available"] for item in options["speech"] if item["id"] == "sonic") is False
     ids = {m["id"] for m in options["nim_models"]}
-    assert "nvidia/nemotron-3-ultra-550b-a55b" in ids and not any("deepseek" in i for i in ids)
+    assert "nvidia/nemotron-3.5-super-vl-120b-a12b" in ids and "nvidia/nemotron-3-ultra-550b-a55b" not in ids
+    assert not any("deepseek" in i for i in ids)
     assert json.dumps(options)  # plain data
 
 
@@ -154,3 +192,29 @@ def test_a_queued_transcript_is_marked_as_one_before_it_is_read(tmp_path):
     other._enqueue_analysis = lambda meeting_id: None
     recording = other._rows[other.submit(subject="me", object_key="uploads/t2/call.mp4", context_names=(), idempotency_key=None)]
     assert "source" not in recording
+
+
+def test_a_cancelled_transcript_ingest_does_not_write_source_or_names(tmp_path, monkeypatch):
+    from errors import AnalysisCancelled
+    import transcript.ingest as tx
+
+    path = tmp_path / "sync.md"
+    path.write_text(MARKDOWN, encoding="utf-8")
+    import loop.ingest as ingest
+
+    monkeypatch.setattr(ingest, "open_source", lambda key, **kwargs: (path, None))
+    port = make_port(tmp_path)
+    meeting_id = submit(port)
+    real = tx.assemble_transcript
+
+    def assemble_then_cancel(*args, **kwargs):
+        result = real(*args, **kwargs)
+        port._rows[meeting_id]["status"] = "cancelled"
+        return result
+
+    monkeypatch.setattr(tx, "assemble_transcript", assemble_then_cancel)
+    with pytest.raises(AnalysisCancelled):
+        port._ingest_transcript(meeting_id, "uploads/t1/sync.md")
+    row = port._rows[meeting_id]
+    assert row.get("source") == {"kind": "transcript", "format": "md", "timings": "pending"}
+    assert not row.get("speaker_names")

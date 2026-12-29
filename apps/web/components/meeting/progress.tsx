@@ -29,18 +29,22 @@ export function Progress({
 }: {
   meeting: MeetingStatus | null;
   task: TaskSnapshot | null;
-  onCancelTask: () => void;
-  onCancelMeeting: () => void;
+  onCancelTask: () => void | Promise<void>;
+  onCancelMeeting: () => void | Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const finished = meeting?.status === "ready" || meeting?.status === "needs_review";
   const inProgress = task?.status === "working" || meeting?.status === "queued" || meeting?.status === "working";
   const fraction = task?.progress ?? (finished ? 1 : null);
   const failed = meeting?.status === "failed" || task?.status === "failed";
   const stopped = meeting?.status === "cancelled" || task?.status === "cancelled";
+  const halt = stopping && !stopped;
   const message = task?.progressMessage || meeting?.progressMessage || task?.statusMessage || "";
   const transcript = meeting?.source?.kind === "transcript" || /transcript/i.test(message);
-  const headline = stopped
+  const headline = halt
+    ? "Stopping the analysis"
+    : stopped
     ? "This analysis was stopped"
     : failed
     ? "The analysis could not finish"
@@ -89,7 +93,9 @@ export function Progress({
         })}
       </ol>
       {(meeting || task) && !finished && !failed && !stopped ? (
-        confirming ? (
+        halt ? (
+          <p className="q-muted" role="status">Stopping the analysis…</p>
+        ) : confirming ? (
           <div className="q-inline" role="group" aria-label="Confirm stopping the analysis">
             <span>Stop the analysis? Work done so far will be lost.</span>
             <button
@@ -97,8 +103,18 @@ export function Progress({
               type="button"
               onClick={() => {
                 setConfirming(false);
-                if (task && task.status !== "completed" && task.status !== "cancelled" && task.status !== "failed") onCancelTask();
-                onCancelMeeting();
+                // Bugs vs Fixes
+                // Bug: Confirm closed at once, so Stop returned while the cancel was still in flight.
+                // Fix: Keep a Stopping state until the meeting or task reports cancelled.
+                setStopping(true);
+                void (async () => {
+                  try {
+                    if (task && task.status !== "completed" && task.status !== "cancelled" && task.status !== "failed") await onCancelTask();
+                    await onCancelMeeting();
+                  } catch {
+                    setStopping(false);
+                  }
+                })();
               }}
             >
               Yes, stop

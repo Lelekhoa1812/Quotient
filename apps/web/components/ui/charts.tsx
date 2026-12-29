@@ -295,13 +295,17 @@ export function StepLines({ series, durationMs, hidden, onSeek, height = 200, la
 export type BarPart = { key: string; label: string; value: number; color: string };
 
 /** Horizontal stacked bars, one row each, clickable to play the row's start. */
-export function StackedBars({ rows, active, format, onSeek, label }: { rows: { key: string; label: string; startMs: number; parts: BarPart[] }[]; active: string | null; format: (value: number) => string; onSeek: (ms: number) => void; label: string }) {
+export function StackedBars({ rows, active, format, onSeek, label }: { rows: { key: string; label: string; startMs: number; parts: BarPart[]; total?: number }[]; active: string | null; format: (value: number) => string; onSeek: (ms: number) => void; label: string }) {
   const playable = usePlayable();
-  const peak = Math.max(1, ...rows.map((row) => row.parts.reduce((sum, part) => sum + part.value, 0)));
+  // Bugs vs Fixes
+  // Bug: The topic bar total was the sum of speaking times, so a topic read longer than the Overview header for the same stretch.
+  // Fix: Use the topic length when the caller supplies it; speaking times still split the bar.
+  const rowTotal = (row: { parts: BarPart[]; total?: number }) => row.total ?? row.parts.reduce((sum, part) => sum + part.value, 0);
+  const peak = Math.max(1, ...rows.map(rowTotal));
   return (
     <ul className="q-sbars" aria-label={label}>
       {rows.map((row) => {
-        const total = row.parts.reduce((sum, part) => sum + part.value, 0);
+        const total = rowTotal(row);
         return (
           <li key={row.key}>
             <button type="button" className="q-sbar-label" disabled={!playable} onClick={() => onSeek(row.startMs)} title={`Play from ${formatMs(row.startMs)}`}>

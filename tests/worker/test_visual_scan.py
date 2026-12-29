@@ -94,3 +94,23 @@ def test_artifact_cache_round_trips_and_isolates_owner_and_audio(tmp_path, monke
     assert ArtifactCache.for_audio("alice", "diarization", b"audio", "v2").get() is None
     monkeypatch.setenv("QUOTIENT_TRANSCRIPT_CACHE_DIR", "off")
     assert ArtifactCache.for_audio("alice", "diarization", b"audio", "v1").get() is None
+
+
+def test_an_artifact_cache_read_still_honours_cancel(tmp_path, monkeypatch):
+    import pytest
+    from errors import AnalysisCancelled
+
+    monkeypatch.setenv("QUOTIENT_TRANSCRIPT_CACHE_DIR", str(tmp_path))
+    cache = ArtifactCache.for_audio("alice", "diarization", b"audio", "v1")
+    cache.put([[0, 1000, "spk_0"]])
+    stopped = {"now": False}
+    original = type(cache.path).read_text
+
+    def read_and_stop(self, *args, **kwargs):
+        data = original(self, *args, **kwargs)
+        stopped["now"] = True
+        return data
+
+    monkeypatch.setattr(type(cache.path), "read_text", read_and_stop)
+    with pytest.raises(AnalysisCancelled):
+        cache.get(should_stop=lambda: stopped["now"])

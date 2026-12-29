@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptyGraph, mergeGraph, parseGraph, parseMeetingStatus, parseModelProvider, parseSource, transcriptNotice } from "@/lib/graph";
+import { emptyGraph, mergeGraph, parseGraph, parseMeetingStatus, parseModelProvider, parseSource, spanAt, toolBody, transcriptNotice } from "@/lib/graph";
 import type { MeetingSource } from "@/lib/types";
 
 const TRANSCRIPT = {
@@ -43,12 +43,26 @@ test("a transcript source is read with its facts, and missing or odd values stay
   assert.equal(parseSource({ kind: "transcript", words: 10.9 })?.words, 10);
 });
 
-test("the model provider is bedrock or nim; anything else is unknown", () => {
+test("the model provider is a known family; anything else is unknown", () => {
   assert.equal(parseModelProvider("nim"), "nim");
   assert.equal(parseModelProvider("bedrock"), "bedrock");
+  assert.equal(parseModelProvider("groq"), "groq");
+  assert.equal(parseModelProvider("openrouter"), "openrouter");
   for (const odd of ["NIM", "openai", "", null, 1, undefined]) {
     assert.equal(parseModelProvider(odd), null, String(odd));
   }
+});
+
+test("a refused tool result is not read as an empty meeting", () => {
+  assert.throws(
+    () => toolBody({ isError: true, content: [{ type: "text", text: "Meeting not found." }] }),
+    /Meeting not found/,
+  );
+  assert.throws(
+    () => toolBody({ isError: true, content: [{ type: "text", text: '{"error":"Meeting not found."}' }] }),
+    (error: unknown) => error instanceof Error && error.message === "Meeting not found.",
+  );
+  assert.deepEqual(toolBody({ structuredContent: { meeting_id: "M1", status: "ready" } }), { meeting_id: "M1", status: "ready" });
 });
 
 test("get_meeting carries source and model_provider; a meeting without them has null", () => {
@@ -62,6 +76,16 @@ test("get_meeting carries source and model_provider; a meeting without them has 
   const recording = parseMeetingStatus({ meeting: { meeting_id: "M2", status: "ready", source: null } }, "M2");
   assert.equal(recording.source, null);
   assert.equal(recording.modelProvider, null);
+});
+
+test("a moment opens the speech line that covers that time", () => {
+  const spans = [
+    { id: "a", kind: "speech", start_ms: 0, end_ms: 4000, raw_text: "one", text: "one", coarse: false, overlap: false, session_id: null, seam: false, speaker_hypothesis_id: "spk_0", speaker_label: null, speaker_identity: null },
+    { id: "b", kind: "speech", start_ms: 5000, end_ms: 9000, raw_text: "two", text: "two", coarse: false, overlap: false, session_id: null, seam: false, speaker_hypothesis_id: "spk_1", speaker_label: null, speaker_identity: null },
+  ];
+  assert.equal(spanAt(spans, 5000)?.id, "b");
+  assert.equal(spanAt(spans, 1200)?.id, "a");
+  assert.equal(spanAt(spans, 4500), null);
 });
 
 test("read_graph carries the transcript source; playback stays empty and captions null when timings are estimated", () => {

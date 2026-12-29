@@ -2,14 +2,14 @@
 
 This document is the partner contract for the Quotient HTTP API. External apps use it to submit an audio or video recording, with or without context, and to read the raw transcript, the analysis, or both. The Quotient portal does not use these routes for its own meetings. Assistants that speak MCP use [MCP.md](MCP.md).
 
-The local default origin is `http://127.0.0.1:8080`. The AWS staging origin is the internet-facing load balancer in `ap-southeast-2`, `http://axion-meeting-staging-315925467.ap-southeast-2.elb.amazonaws.com`, on HTTP port 80. Paths below are the same on both origins.
+The local default origin is `http://127.0.0.1:8080`. The AWS staging origin is CloudFront HTTPS, `https://d13b140h08qjom.cloudfront.net`. Paths below are the same on both origins.
 
 ## Endpoint
 
 | Item | Value |
 | --- | --- |
 | Local base URL | `http://127.0.0.1:8080` |
-| Staging base URL | `http://axion-meeting-staging-315925467.ap-southeast-2.elb.amazonaws.com` |
+| Staging base URL | `https://d13b140h08qjom.cloudfront.net` |
 | Base URL | `{origin}` |
 | Jobs | `POST /v1/jobs` |
 | Submit | `POST /v1/jobs/{job_id}/submit` |
@@ -20,7 +20,7 @@ The local default origin is `http://127.0.0.1:8080`. The AWS staging origin is t
 | Analysis | `GET /v1/jobs/{job_id}/analysis` |
 | Graph | `GET /v1/jobs/{job_id}/graph` |
 | Request body | `application/json` |
-| CORS | Any origin. The key is still required. |
+| CORS | The request Origin is echoed only when it is on the allow list. The key is still required. |
 
 `POST /v1/jobs` answers `202` with a job id. It does not wait for the recording to finish. Upload the bytes, then call submit. Poll the job, or hold the event stream when `stream` is true.
 
@@ -36,9 +36,9 @@ Authorization: Bearer qnt_<key_id>_<secret>
 
 A missing or revoked key receives HTTP 401 and `{"error":"unauthorized"}`. The key is not an MCP access token, and an MCP access token is not accepted here.
 
-Key routes (`POST /v1/keys`, `GET /v1/keys`, `POST /v1/keys/revoke`) accept a connection from this computer only. The load balancer cannot mint or read the key. Settings calls those routes for you.
+Key routes (`POST /v1/keys`, `GET /v1/keys`, `POST /v1/keys/revoke`) accept a connection from this computer only. The staging CloudFront origin cannot mint or read the key. Settings calls those routes for you.
 
-When Settings says the key is stored on this computer only, the deployed load balancer will not accept it. Point the local API at the deployment's `KEYS_TABLE` before generating a key that must work there.
+When Settings says the key is stored on this computer only, the deployed staging origin will not accept it. Point the local API at the deployment's `KEYS_TABLE` before generating a key that must work there.
 
 ## What you send
 
@@ -58,7 +58,7 @@ When Settings says the key is stored on this computer only, the deployed load ba
 
 `context.files` follows the same limits as the product: at most 20 files, 25 MB each, 100 MB in all. Supported reference types are PDF, Word, PowerPoint, Excel, CSV, JSON, HTML, XML, EPUB, Markdown, and text. Context is reference material. It is not treated as what was said.
 
-A new recording receives a signed `PUT` in `upload`. Context files receive signed `PUT`s in `context_uploads`. Send each file with the returned method, URL, and headers. Then:
+A new recording receives an upload target `PUT` in `upload`. Context files receive upload target `PUT`s in `context_uploads`. On this computer with no S3 endpoint, that PUT writes the file to disk. With MinIO or AWS, it is a short-lived signed PUT. Send each file with the returned method, URL, and headers. Then:
 
 ```json
 { "upload_complete": true }
@@ -66,7 +66,7 @@ A new recording receives a signed `PUT` in `upload`. Context files receive signe
 
 to `POST /v1/jobs/{job_id}/submit`.
 
-A stored `object_key` has no `upload` field. Call submit after the object is already in the bucket.
+A stored `object_key` has no `upload` field. Call submit after the object is already stored.
 
 Quotient runs the full meeting pipeline either way. The output spec only chooses what the responses include. A transcript-only job still analyses the recording; `GET .../analysis` then answers 404. An analysis-only job answers 404 on `GET .../transcript`.
 
@@ -83,10 +83,10 @@ The analysis is included when the job is `ready` or `needs_review`. `status` say
 | Section | Contents |
 | --- | --- |
 | `summary` | `title`, `summary`, `outcome` |
-| `decisions` | Decisions grounded in the recording |
-| `actions` | Actions grounded in the recording |
-| `questions` | Open questions |
-| `findings` | Published findings |
+| `decisions` | Decisions grounded in the recording. `decided_by` names a settled person; an unnamed voice reads as `Speaker N`. |
+| `actions` | Actions grounded in the recording. `assignee` names a settled person; an unnamed voice reads as `Speaker N`. |
+| `questions` | Open questions. `asked_by` names a settled person; an unnamed voice reads as `Speaker N`. |
+| `findings` | Published findings. Finding text names a settled person; an unnamed voice reads as `Speaker N`. |
 
 `GET .../events` exists only when `stream` was `true`. Otherwise it answers 404 and the client polls `GET /v1/jobs/{job_id}`. The stream is `text/event-stream`:
 
@@ -99,7 +99,7 @@ The analysis is included when the job is `ready` or `needs_review`. `status` say
 ## Sequence
 
 1. `POST /v1/jobs` with the recording, any context, the outputs, and `stream`.
-2. `PUT` the recording and any context files to the signed URLs.
+2. `PUT` the recording and any context files to the upload URLs. On this computer with no S3 endpoint, that PUT writes the file to disk.
 3. `POST /v1/jobs/{job_id}/submit` with `upload_complete: true`.
 4. If `stream` is false, poll `GET /v1/jobs/{job_id}` until the status is `ready`, `needs_review`, `failed`, or `cancelled`. If `stream` is true, hold `GET /v1/jobs/{job_id}/events` until the `result` event.
 5. `GET /v1/jobs/{job_id}/transcript` and `GET /v1/jobs/{job_id}/analysis` for the pieces you asked for. The `result` event already carries those bodies when streaming.
@@ -109,10 +109,10 @@ The analysis is included when the job is `ready` or `needs_review`. `status` say
 sequenceDiagram
   participant App
   participant Quotient
-  participant Bucket
+  participant Storage
   App->>Quotient: POST /v1/jobs
-  Quotient-->>App: job_id and signed PUT
-  App->>Bucket: PUT recording
+  Quotient-->>App: job_id and upload target
+  App->>Storage: PUT recording
   App->>Quotient: POST /v1/jobs/id/submit
   alt stream true
     Quotient-->>App: progress events then result
@@ -251,8 +251,9 @@ The body does not include a media address.
 | 400 | The JSON, the output spec, the media type, or `upload_complete` is wrong. |
 | 401 | The key is missing or revoked. |
 | 403 | A key was minted or read from somewhere other than this computer. |
-| 404 | The job is not yours, the output was not requested, or streaming was left off. |
+| 404 | The job is not yours, the output was not requested, streaming was left off, or the graph is no longer on this server. |
 | 409 | A key already exists, or the transcript, analysis, or graph is not ready. |
+| 429 | This key has passed the per-minute request ceiling. `Retry-After` is 60. |
 | 503 | Object storage is not configured for a new upload. |
 
 A job that is still `queued` or `working` answers 409 on the transcript and analysis routes. Read `progress_message` on the job and try again. A failed or cancelled job names that in `failure_message`.

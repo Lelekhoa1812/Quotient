@@ -7,18 +7,24 @@
  * Logic: GET reports presence and non-secret values. POST sends a secret only
  * when the field is filled. Blank secrets keep the saved value.
  */
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Check, Copy } from "lucide-react";
 import { copyToClipboard } from "@/lib/clipboard";
 import { mcp } from "@/lib/mcp/client";
 import {
+  MODEL_PROVIDERS,
+  SPEECH_PROVIDERS,
   effectiveProvider,
+  effectiveSpeech,
+  familyModels,
   knownOverrides,
   loadPreference,
   nimChoice,
   providerLabel,
   providerModels,
   savePreference,
+  shownPins,
+  speechLabel,
   speedLabel,
   type ModelOptions,
   type ModelPair,
@@ -30,7 +36,7 @@ import type { ModelProvider } from "@/lib/types";
 
 type LoadedField = SettingField & { set: boolean; value: string };
 
-const PROVIDER_ORDER: ModelProvider[] = ["bedrock", "nim"];
+const PROVIDER_ORDER: ModelProvider[] = MODEL_PROVIDERS;
 
 const ROLE_LABEL: Record<keyof ModelPair, string> = {
   slm: "Fast passes (easy tasks)",
@@ -97,33 +103,71 @@ function ModelChoice() {
   }
 
   const provider = effectiveProvider(preference, options) ?? options.default;
-  const nimReady = options.providers.some((item) => item.id === "nim" && item.available);
+  const speech = effectiveSpeech(preference, options);
   const bedrock = providerModels(options, "bedrock");
+  const listed = familyModels(options, provider);
+  const missing = PROVIDER_ORDER.filter((id) => id !== "bedrock" && !options.providers.some((item) => item.id === id && item.available));
+  const pins = shownPins(provider, speech, {
+    slm: provider === "bedrock" ? bedrock.slm : nimChoice(preference, options, "slm", provider),
+    llm: provider === "bedrock" ? bedrock.llm : nimChoice(preference, options, "llm", provider),
+  });
+
+  function choose(next: Partial<ModelPreference>) {
+    saveChoice({
+      provider: next.provider ?? preference?.provider ?? provider,
+      speech: next.speech ?? preference?.speech ?? speech,
+      overrides: next.overrides ?? preference?.overrides ?? {},
+    });
+  }
 
   return (
     <fieldset className="q-settings-group">
       <legend>Models</legend>
-      <div className="q-segmented" role="group" aria-label="Model family">
-        {PROVIDER_ORDER.map((id) => {
-          const available = id === "nim" ? nimReady : options.providers.some((item) => item.id === id && item.available);
-          return (
-            <label key={id}>
-              <input
-                className="q-sr"
-                type="radio"
-                name="model-provider"
-                value={id}
-                checked={provider === id}
-                disabled={!available}
-                aria-describedby={!available && id === "nim" ? "nim-unavailable" : undefined}
-                onChange={() => saveChoice({ provider: id, overrides: preference?.overrides ?? {} })}
-              />
-              <span>{providerLabel(id)}</span>
-            </label>
-          );
-        })}
+      <div className="q-settings-switch">
+        <span>Text analysis</span>
+        <div className="q-segmented" role="group" aria-label="Model family">
+          {PROVIDER_ORDER.map((id) => {
+            const available = options.providers.some((item) => item.id === id && item.available);
+            return (
+              <label key={id}>
+                <input
+                  className="q-sr"
+                  type="radio"
+                  name="model-provider"
+                  value={id}
+                  checked={provider === id}
+                  disabled={!available}
+                  onChange={() => choose({ provider: id })}
+                />
+                <span>{providerLabel(id)}</span>
+              </label>
+            );
+          })}
+        </div>
       </div>
-      {!nimReady ? <p id="nim-unavailable" className="q-muted">NVIDIA NIM isn't set up on this server.</p> : null}
+      {missing.length > 0 ? <p className="q-muted">{missing.map(providerLabel).join(", ")} {missing.length === 1 ? "isn't" : "aren't"} set up on this server.</p> : null}
+      <div className="q-settings-switch">
+        <span>Transcription</span>
+        <div className="q-segmented" role="group" aria-label="Transcription">
+          {SPEECH_PROVIDERS.map((id) => {
+            const available = options.speech.some((item) => item.id === id && item.available);
+            return (
+              <label key={id}>
+                <input
+                  className="q-sr"
+                  type="radio"
+                  name="speech-provider"
+                  value={id}
+                  checked={speech === id}
+                  disabled={!available}
+                  onChange={() => choose({ speech: id })}
+                />
+                <span>{speechLabel(id)}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
       {provider === "bedrock" ? (
         <dl className="q-model-pins">
           <dt>Fast passes</dt>
@@ -131,42 +175,49 @@ function ModelChoice() {
           <dt>Long reasoning</dt>
           <dd>{bedrock.llm || "Not set"}</dd>
         </dl>
-      ) : null}
-      {provider === "nim" ? (
-        options.nimModels.length === 0 ? (
-          <p className="q-muted">No NVIDIA models are listed by this server.</p>
-        ) : (
-          (["slm", "llm"] as const).map((role) => {
-            const current = nimChoice(preference, options, role);
-            const model = options.nimModels.find((item) => item.id === current);
-            const id = `model-${role}`;
-            return (
-              <div key={role} className="q-label">
-                <label htmlFor={id}>{ROLE_LABEL[role]}</label>
-                <select
-                  id={id}
-                  className="q-field"
-                  value={current}
-                  aria-describedby={`${id}-help`}
-                  onChange={(event) => saveChoice({ provider: "nim", overrides: knownOverrides({ ...(preference?.overrides ?? {}), [role]: event.target.value }, options) })}
-                >
-                  {options.nimModels.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}{item.speed ? ` (${speedLabel(item.speed)})` : ""}
-                    </option>
-                  ))}
-                </select>
-                <div id={`${id}-help`} className="q-muted">
-                  {model?.speed ? <span className="q-badge" data-speed={model.speed}>{speedLabel(model.speed)}</span> : null}
-                  {model?.notes ? <span> {model.notes}</span> : null}
-                  {options.roles[role] ? <span className="q-faint"> {options.roles[role]}</span> : null}
-                </div>
+      ) : listed.length === 0 ? (
+        <p className="q-muted">No models are listed for this family.</p>
+      ) : (
+        (["slm", "llm"] as const).map((role) => {
+          const current = nimChoice(preference, options, role, provider);
+          const model = listed.find((item) => item.id === current);
+          const id = `model-${role}`;
+          return (
+            <div key={role} className="q-label">
+              <label htmlFor={id}>{ROLE_LABEL[role]}</label>
+              <select
+                id={id}
+                className="q-field"
+                value={current}
+                aria-describedby={`${id}-help`}
+                onChange={(event) => choose({ provider, overrides: knownOverrides({ ...(preference?.overrides ?? {}), [role]: event.target.value }, options, provider) })}
+              >
+                {listed.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}{item.speed ? ` (${speedLabel(item.speed)})` : ""}
+                  </option>
+                ))}
+              </select>
+              <div id={`${id}-help`} className="q-muted">
+                {model?.speed ? <span className="q-badge" data-speed={model.speed}>{speedLabel(model.speed)}</span> : null}
+                {model?.notes ? <span> {model.notes}</span> : null}
+                {options.roles[role] ? <span className="q-faint"> {options.roles[role]}</span> : null}
               </div>
-            );
-          })
-        )
+            </div>
+          );
+        })
+      )}
+      <p className="q-muted">The picture is read from sampled frames. A live Pegasus scan is not started. A transcript upload skips transcription.</p>
+      {pins.length > 0 ? (
+        <dl className="q-model-pins">
+          {pins.map((pin) => (
+            <Fragment key={pin.key}>
+              <dt>{pin.label}</dt>
+              <dd>{pin.value}</dd>
+            </Fragment>
+          ))}
+        </dl>
       ) : null}
-      <p className="q-muted">Audio transcription and video scanning always use AWS Bedrock. This choice applies to the text analysis, and to everything for a transcript upload.</p>
       {note ? <p role="status">{note}</p> : null}
     </fieldset>
   );
@@ -265,8 +316,8 @@ function IntegrationKey() {
 
   const active = Boolean(record && !record.revoked_at && record.token);
   const scopeNote = scope === "shared"
-    ? "This key is accepted by this computer and by the deployed load balancer. It does not expire."
-    : "This key is stored on this computer only. The deployed load balancer will not accept it. It does not expire.";
+    ? "This key is accepted by this computer and by the deployed staging origin. It does not expire."
+    : "This key is stored on this computer only. The deployed staging origin will not accept it. It does not expire.";
 
   return (
     <fieldset className="q-settings-group">
@@ -403,7 +454,7 @@ export function Settings() {
     }
   }
 
-  const groups = ["Keys", "Models"] as const;
+  const groups = ["Keys"] as const;
 
   return (
     <main id="main" tabIndex={-1} className="q-portal">
@@ -412,8 +463,8 @@ export function Settings() {
         <p className="q-lede">{!ready
           ? "Loading settings."
           : shared
-            ? "Choose the model family for text analysis under Models. The integration key can be shown, copied, and revoked. Service keys are the task role on this deployment. Release pins are shown for reference."
-            : "Choose the model family for text analysis under Models. API keys for this computer: a blank service key keeps the one already saved. The integration key can be shown, copied, and revoked. Release pins are shown for reference."}</p>
+            ? "Choose the model family for text analysis under Models. The integration key can be shown, copied, and revoked. Service keys are the task role on this deployment. The models in use are shown for reference."
+            : "Choose the text analysis family and the transcription service under Models. API keys for this computer: a blank service key keeps the one already saved. The integration key can be shown, copied, and revoked. The models in use are shown for reference."}</p>
       </header>
       {ready && !blocked ? <p className="q-muted">API base {base}</p> : null}
       {blocked ? <p role="status">Settings can be changed on this computer only.</p> : null}
@@ -428,7 +479,7 @@ export function Settings() {
             if (grouped.length === 0) return null;
             return (
             <fieldset key={group} className="q-settings-group">
-              <legend>{group === "Models" ? "Release pins" : group}</legend>
+              <legend>{group}</legend>
               {grouped.map((field) => (
                 <label key={field.key} className="q-label">
                   {field.label}

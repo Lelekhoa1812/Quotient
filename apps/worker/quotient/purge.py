@@ -45,7 +45,16 @@ def fetch(bucket: str, key: str) -> dict:
     fd, path = tempfile.mkstemp(prefix="purge-get-", suffix=".json")
     os.close(fd)
     try:
-        subprocess.run(["aws", "s3api", "get-object", "--bucket", bucket, "--key", key, path], check=True, capture_output=True, text=True)
+        # Bugs vs Fixes
+        # Bug: A hung AWS CLI held purge with no timeout, so a stuck get-object never returned.
+        # Fix: Give the CLI a bounded wait and let TimeoutExpired leave the fetch.
+        subprocess.run(
+            ["aws", "s3api", "get-object", "--bucket", bucket, "--key", key, path],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         return json.loads(Path(path).read_text(encoding="utf-8"))
     finally:
         Path(path).unlink(missing_ok=True)
@@ -56,11 +65,15 @@ def store(bucket: str, key: str, document: dict) -> None:
     os.close(fd)
     try:
         Path(path).write_text(json.dumps(document, ensure_ascii=False, default=str), encoding="utf-8")
+        # Bugs vs Fixes
+        # Bug: A hung AWS CLI held purge with no timeout, so a stuck put-object never returned.
+        # Fix: Give the CLI a bounded wait and let TimeoutExpired leave the store.
         subprocess.run(
             ["aws", "s3api", "put-object", "--bucket", bucket, "--key", key, "--body", path, "--content-type", "application/json"],
             check=True,
             capture_output=True,
             text=True,
+            timeout=60,
         )
     finally:
         Path(path).unlink(missing_ok=True)

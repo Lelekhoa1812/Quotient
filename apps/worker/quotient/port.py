@@ -12,6 +12,7 @@ import copy
 import functools
 import hashlib
 import importlib.util
+import re
 import shutil
 import json
 import os
@@ -95,6 +96,53 @@ def _span_row(span: object) -> dict:
         "session_id": getattr(span, "session_id", None),
         "speaker_hypothesis_id": getattr(span, "speaker_hypothesis_id", None),
     }
+
+
+_VOICE_ID = re.compile(r"\bspk_(\d+)\b", re.I)
+_VOICE_FIELDS = ("assignee", "asked_by", "decided_by", "speaker", "owner", "id")
+_VOICE_PROSE = ("title", "term", "text", "statement", "position", "task", "question", "risk", "answer", "explanation", "gist", "what", "reason", "label")
+
+
+def _kept_voice(voice: str, merges: dict) -> str:
+    seen: set[str] = set()
+    while voice in merges and voice not in seen:
+        seen.add(voice)
+        nxt = merges.get(voice)
+        if not isinstance(nxt, str) or not nxt:
+            break
+        voice = nxt
+    return voice
+
+
+def _rewrite_voice_text(text: str, merges: dict) -> str:
+    def repl(match):
+        kept = _kept_voice(f"spk_{match.group(1)}", merges)
+        if kept == f"spk_{match.group(1)}":
+            return match.group(0)
+        return ("S" + kept[1:]) if match.group(0)[0].isupper() else kept
+
+    return _VOICE_ID.sub(repl, text)
+
+
+def _rewrite_voice_tree(value: object, merges: dict) -> None:
+    if isinstance(value, dict):
+        for key, item in list(value.items()):
+            if key in _VOICE_FIELDS and isinstance(item, str):
+                value[key] = _kept_voice(item, merges)
+            elif isinstance(item, str) and key in _VOICE_PROSE:
+                value[key] = _rewrite_voice_text(item, merges)
+            else:
+                _rewrite_voice_tree(item, merges)
+    elif isinstance(value, list):
+        for item in value:
+            _rewrite_voice_tree(item, merges)
+
+
+def _rewrite_merged_voice_ids(row: dict, merges: dict) -> None:
+    if not merges:
+        return
+    for key in ("claims", "findings", "synthesis", "actions", "disagreements", "digest", "gaps", "omissions", "synthesis_omissions", "charts"):
+        _rewrite_voice_tree(row.get(key), merges)
 
 
 # Motivation vs Logic
@@ -285,24 +333,178 @@ def _public_failure(exc: BaseException) -> str:
     if type(exc).__name__ == "TranscriptError":
         return detail or "This file could not be read as a transcript."
     if type(exc).__name__ == "NimUnavailable":
-        return "NVIDIA NIM is not set up on this server. Choose AWS Bedrock in Settings, or add the NIM keys."
+        return "NVIDIA NIM is not set up on this server. Add the NIM keys, or choose another family in Settings."
+    # Bugs vs Fixes
+    # Bug: Missing Bedrock credentials are a generic RuntimeError, so the meeting asks for a blind retry.
+    # Fix: Name the missing Bedrock access so a person can sign in or choose another service.
+    if type(exc).__name__ == "BedrockUnavailable" or "bedrock api key is not configured" in lowered:
+        return "AWS Bedrock is not set up on this server. Sign in to AWS, or choose another service in Settings."
     if type(exc).__name__ == "NotInvocable" and "nim-exhausted" in lowered:
-        return "NVIDIA NIM did not answer after trying every model and key. Try again, or switch to AWS Bedrock in Settings."
+        return "NVIDIA NIM did not answer after trying every model and key. Try again, or choose another family in Settings."
+    # Bugs vs Fixes
+    # Bug: A denied, missing, or exhausted model call is reported as a generic retry, so a person retries without fixing access.
+    # Fix: Map the closed NotInvocable and ChatUnavailable codes to a sentence that names the missing access.
+    access = _model_access_failure(exc, lowered)
+    if access:
+        return access
     if isinstance(exc, subprocess.TimeoutExpired):
         return "The analysis took too long and was stopped. Please try again."
+    if type(exc).__name__ == "TooLarge":
+        return "This file is larger than the upload limit."
+    # Bugs vs Fixes
+    # Bug: A storage outage was reported as a missing recording or a generic retry.
+    # Fix: Name the storage read failure so a person retries after storage is back.
+    if type(exc).__name__ == "StorageUnavailable":
+        return "The recording could not be read from storage. Please try again."
+    # Bugs vs Fixes
+    # Bug: An upload failure already names an expired session, missing permission, or an unreachable store, but the meeting still asked for a blind retry.
+    # Fix: Map those closed upload failures to the sign-in, stored, or setup sentence, and keep CLI text out of the public message.
+    if "s3 upload failed" in lowered:
+        if "session expired" in lowered or "lack permission" in lowered:
+            return "The analysis service did not accept this computer's sign-in. Sign in to AWS again, then start the analysis again."
+        return "The recording could not be stored. Please try again."
+    if "local s3 credentials must include" in lowered or "quotient_media_bucket must be configured" in lowered:
+        return "Storage is not set up on this server. Please try again later."
+    # Bugs vs Fixes
+    # Bug: RegistryMissing is a FileNotFoundError, so a missing contract was reported as a missing recording.
+    # Fix: Name the missing analysis contracts before the recording fallback.
+    if type(exc).__name__ == "RegistryMissing":
+        return "The analysis contracts are not available on this server. Please try again later."
+    # Bugs vs Fixes
+    # Bug: An empty stored recording is a FileNotFoundError, so the meeting said the recording could not be found.
+    # Fix: Name the empty recording before the missing-recording fallback.
+    if isinstance(exc, FileNotFoundError) and "is empty" in lowered:
+        return "This recording is empty, so there is nothing to transcribe."
     if isinstance(exc, FileNotFoundError):
         return "The recording could not be found."
     if isinstance(exc, subprocess.CalledProcessError) and any(
         str(part).endswith(("ffprobe", "ffmpeg")) or str(part) in {"ffprobe", "ffmpeg"} for part in (exc.cmd or [])[:1]
     ):
         return "This file is not a readable audio or video recording."
-    if "http 403" in lowered or "http 401" in lowered or "check the configured aws identity" in lowered:
-        return "The analysis service did not accept this computer's sign-in. Sign in to AWS again, then start the analysis again."
+    # Bugs vs Fixes
+    # Bug: A recording with no recoverable duration, or with no audio or video stream, asks for a blind retry.
+    # Fix: Name the unreadable recording, the same sentence used when ffprobe itself fails.
+    if "ffprobe did not report a duration" in lowered or "neither an audio nor a video stream" in lowered:
+        return "This file is not a readable audio or video recording."
+    # Bugs vs Fixes
+    # Bug: An explicit spending-cap deny is an AccessDenied 403, so the meeting asks the person to sign in again.
+    # Fix: Name the spending cap before the sign-in mapping, and keep the policy name out of the public sentence.
+    if "bedrockbudgethardcapdeny" in lowered or "explicit deny" in lowered:
+        return "This AWS account has reached its spending cap for the analysis service. Raise the budget, or wait for it to reset, then start the analysis again."
+    # Bugs vs Fixes
+    # Bug: A denied NIM, Fish, Groq, OpenRouter, or ElevenLabs call arrives as HTTP 401/403, and the meeting told the person to sign in to AWS.
+    # Fix: Name the refused analysis key. Storage upload expiry still uses the AWS sign-in sentence above.
+    if (
+        "http 403" in lowered
+        or "http 401" in lowered
+        or "http403" in lowered
+        or "http401" in lowered
+        or "accessdenied" in lowered
+        or "unrecognizedclient" in lowered
+        or "expiredtoken" in lowered
+        or "check the configured aws identity" in lowered
+    ):
+        return "The analysis service did not accept this computer's key. Check the key in Settings, then start the analysis again."
     if "content filter" in lowered:
         return "The analysis service declined this recording."
     if "timed out" in lowered or isinstance(exc, TimeoutError):
         return "The analysis took too long and was stopped. Please try again."
+    # Bugs vs Fixes
+    # Bug: An oversized prompt, a busy model host, a temporary outage, or a pin mismatch all asked for a blind retry.
+    # Fix: Name those closed failures so a person can wait, shrink the input, or fix the server.
+    if type(exc).__name__ == "InputTooLarge":
+        return "This meeting is too large for one analysis pass. Remove some reference documents, then start the analysis again."
+    if type(exc).__name__ == "PinMismatch":
+        return "The analysis service is not configured correctly on this server."
+    if "throttl" in lowered or "rate exceeded" in lowered or "http429" in lowered or "http 429" in lowered:
+        return "The analysis service is busy. Wait a minute, then start the analysis again."
+    if "serviceunavailable" in lowered or "service unavailable" in lowered:
+        return "The analysis service is temporarily unavailable. Wait a few minutes, then start the analysis again."
+    # Bugs vs Fixes
+    # Bug: A model-host 5xx or a skipped required pass asked for a blind retry without naming the condition.
+    # Fix: Name a temporary host outage, and name a skipped required pass.
+    if type(exc).__name__ == "DimensionSkipped":
+        return "The analysis did not finish every required pass. Start the analysis again."
+    # Bugs vs Fixes
+    # Bug: A lens that opened another meeting's span now fails the meeting, but the failure asked for a blind retry.
+    # Fix: Name the foreign evidence, and name any other rejected analysis output.
+    if type(exc).__name__ == "SchemaRejected" and "meeting_id" in lowered:
+        return "The analysis opened evidence that does not belong to this meeting. Start the analysis again."
+    if type(exc).__name__ == "SchemaRejected":
+        return "The analysis output did not match the required format. Start the analysis again."
+    if (
+        "internalserver" in lowered
+        or "modelerror" in lowered
+        or "http500" in lowered
+        or "http502" in lowered
+        or "http503" in lowered
+        or "http529" in lowered
+        or "http 500" in lowered
+        or "http 502" in lowered
+        or "http 503" in lowered
+        or "http 529" in lowered
+    ):
+        return "The analysis service is temporarily unavailable. Wait a few minutes, then start the analysis again."
+    # Bugs vs Fixes
+    # Bug: An HTTP/2 negotiation failure is wrapped as missing speech, so the meeting asks the person to check the recording.
+    # Fix: Name the temporary host failure before the missing-speech mapping.
+    if "did not negotiate http/2" in lowered:
+        return "The analysis service is temporarily unavailable. Wait a few minutes, then start the analysis again."
+    # Bugs vs Fixes
+    # Bug: When every transcription window is rejected, the meeting asks for a blind retry even though the recording produced no speech.
+    # Fix: After the more specific sign-in, timeout, and host mappings, name the missing speech.
+    if "nothing could be transcribed" in lowered:
+        return "No speech could be transcribed from this recording. Check that it has clear audio and try again."
+    # Bugs vs Fixes
+    # Bug: A Pegasus length continuation that never finishes asks for a blind retry without naming the unfinished picture scan.
+    # Fix: Name the unfinished picture analysis so a person starts the analysis again.
+    if "pegasus length continuation did not finish" in lowered:
+        return "The picture analysis did not finish. Start the analysis again."
+    # Bugs vs Fixes
+    # Bug: A queued claim that entered the brief is failed with a specific sentence, then _analyze remaps the same RuntimeError to a generic retry.
+    # Fix: Name the unpublished review claim so the stored failure keeps that condition.
+    if "queued claim entered the brief" in lowered:
+        return "The analysis published a claim that still needs review. Start the analysis again."
     return "The analysis could not be completed. Please try again."
+
+
+def _model_access_failure(exc: BaseException, lowered: str) -> str | None:
+    name = type(exc).__name__
+    if name == "ChatUnavailable":
+        if "groq" in lowered:
+            return "Groq is not set up on this server. Add the Groq key in Settings, or choose another family in Settings."
+        if "openrouter" in lowered:
+            return "OpenRouter is not set up on this server. Add the OpenRouter key in Settings, or choose another family in Settings."
+        return None
+    if name != "NotInvocable":
+        return None
+    code = str(getattr(exc, "code", "") or "").lower()
+    if code in {"accessdeniedexception", "http403", "http401"} or "accessdenied" in lowered:
+        return "The analysis service did not accept this computer's key. Check the key in Settings, then start the analysis again."
+    # Bugs vs Fixes
+    # Bug: A rejected model id, a missing pin, or a model that is not ready yet is reported as a generic retry.
+    # Fix: Map those closed NotInvocable codes to the same plain sentences a person can act on.
+    if code in {"resourcenotfoundexception", "validationexception", "http404"}:
+        return "The analysis model is not available on this account. Choose another service in Settings, then start the analysis again."
+    if code == "modelnotreadyexception":
+        return "The analysis model is not ready yet. Wait a few minutes, then start the analysis again."
+    if code == "sonic-unavailable":
+        return "Amazon Sonic is not used on this server. Choose Fish Audio in Settings, or add its keys."
+    if code == "fish-unavailable":
+        return "Fish Audio is not set up on this server. Add the Fish Audio key in Settings, or choose another transcription service."
+    if code == "elevenlabs-unavailable":
+        return "ElevenLabs is not set up on this server. Add the ElevenLabs key in Settings, or choose another transcription service."
+    if code in {"no-model", "unpinned-role"}:
+        return "The chosen analysis service has no model configured. Choose another service in Settings."
+    if code.startswith("fish-exhausted"):
+        return "Fish Audio did not answer after trying every key. Try again, or choose another transcription service in Settings."
+    if code.startswith("elevenlabs-exhausted"):
+        return "ElevenLabs did not answer after trying every key. Try again, or choose another transcription service in Settings."
+    if code.startswith("groq-exhausted"):
+        return "Groq did not answer after trying every model and key. Try again, or choose another family in Settings."
+    if code.startswith("openrouter-exhausted"):
+        return "OpenRouter did not answer after trying every model and key. Try again, or choose another family in Settings."
+    return None
 
 
 def _worker_charts(result, ledger) -> list:
@@ -433,6 +635,16 @@ class Port:
                     # Export bytes are intentionally not copied into the meeting
                     # JSON state file; don't advertise an unavailable render.
                     artifacts["exports"] = "not_run"
+                # Bugs vs Fixes
+                # Bug: Staging stores portal meetings under subject "portal". The
+                # local bypass subject is "local-dev", so a copied ledger row is
+                # invisible to the local portal.
+                # Fix: On a local load, a portal-owned row belongs to local-dev.
+                if (
+                    os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() == "local"
+                    and row.get("subject") == "portal"
+                ):
+                    row["subject"] = "local-dev"
                 self._rows[row["meeting_id"]] = row
                 idem = row.get("idempotency_key")
                 if isinstance(idem, str):
@@ -525,7 +737,17 @@ class Port:
                 try:
                     mod = _seed_module()
                     if mod is not None:
-                        mod.save_remote_state(self._merged_for_write(mod, payload))
+                        # Bugs vs Fixes
+                        # Bug: A conditional put that loses the race returns false and the
+                        # pending document is dropped, so this process's meetings never land.
+                        # Fix: Re-read, merge, and put again, up to three times, before giving up.
+                        saved = False
+                        for _ in range(3):
+                            saved = bool(mod.save_remote_state(self._merged_for_write(mod, payload)))
+                            if saved:
+                                break
+                        if not saved:
+                            print("remote state save error: conditional put did not land", file=sys.stderr, flush=True)
                 except Exception as exc:
                     print(f"remote state save error: {exc}", file=sys.stderr, flush=True)
 
@@ -586,18 +808,28 @@ class Port:
         purpose: str | None = None,
         model_provider: str | None = None,
         model_overrides: dict | None = None,
+        speech_provider: str | None = None,
     ) -> str:
         from bedrock import provider as models
 
         chosen = models.normalise_provider(model_provider)
         if model_provider and not chosen:
-            _raise("invalid", "The model provider must be bedrock or nim.")
+            _raise("invalid", "The model provider must be bedrock, nim, groq or openrouter.")
         chosen = chosen or models.default_provider()
-        if chosen == "nim":
-            from bedrock import nim
-
-            if not nim.available():
-                _raise("invalid", "NVIDIA NIM is not set up on this server. Choose AWS Bedrock, or add the NIM keys.")
+        # Bugs vs Fixes
+        # Bug: Bedrock skipped the availability check, so a meeting could still start on AWS.
+        # Fix: Refuse any family the catalogue marks unavailable, including Bedrock.
+        if not models.provider_available(chosen):
+            _raise("invalid", f"{chosen} is not set up on this server. Choose another family, or add its keys.")
+        speech = models.normalise_speech(speech_provider)
+        if speech_provider and not speech:
+            _raise("invalid", "The transcription provider must be sonic, fish or elevenlabs.")
+        speech = speech or models.default_speech()
+        # Bugs vs Fixes
+        # Bug: Sonic skipped the availability check, so a recording could still be transcribed on AWS.
+        # Fix: Refuse any transcription service the catalogue marks unavailable, including Sonic.
+        if not models.speech_available(speech):
+            _raise("invalid", f"{speech} is not set up on this server. Choose Fish Audio, or add its keys.")
         with self._lock:
             if idempotency_key:
                 existing = self._idempotency.get((subject, idempotency_key))
@@ -638,7 +870,8 @@ class Port:
                 "observations": [],
                 "revisions": [],
                 "model_provider": chosen,
-                "model_overrides": models.clean_overrides(model_overrides) if chosen == "nim" else {},
+                "model_overrides": models.clean_overrides(model_overrides, chosen) if chosen != "bedrock" else {},
+                "speech_provider": speech,
             }
             # Say it is a transcript from the start, so the page does not call a queued transcript a recording.
             from media import storage as _storage
@@ -664,7 +897,7 @@ class Port:
         return meeting_id
 
     def prepare_context(self, subject: str, files: list[dict]) -> dict | None:
-        """Signed upload targets for reference files. The keys are minted here under context/<batch>/."""
+        """Upload targets for reference files. The keys are minted here under context/<batch>/."""
         from media import storage
 
         if len(files) > storage.CONTEXT_MAX_FILES:
@@ -686,7 +919,15 @@ class Port:
             for index, entry in enumerate(files):
                 key = storage.context_key(batch_id, index, entry.get("filename"))
                 content_type = storage.base_media_type(entry.get("media_type")) or "application/octet-stream"
-                url = storage.presign_put(key, content_type)
+                # Bugs vs Fixes
+                # Bug: Local context upload signed an AWS PUT, so a missing AWS login failed the request as an internal error.
+                # Fix: With no local S3 endpoint, the browser PUTs the reference file to this computer.
+                if storage.local_disk_mode():
+                    host_port = os.environ.get("QUOTIENT_MCP_PORT", "8080").strip() or "8080"
+                    batch, name = key.split("/", 2)[1:]
+                    url = f"http://127.0.0.1:{host_port}/local/context/{batch}/{name}"
+                else:
+                    url = storage.presign_put(key, content_type)
                 uploads.append({"index": index, "filename": entry["filename"], "upload_url": url, "method": "PUT",
                                 "headers": {"Content-Type": content_type}, "object_key": key})
                 items.append({"name": str(entry["filename"])[:160], "key": key, "bytes": size if isinstance((size := entry.get("byte_size")), int) else None})
@@ -724,7 +965,7 @@ class Port:
         return {"purpose": text or None, "items": items} if (items or text) else None
 
     def _load_context(self, meeting_id: str):
-        """Turn the meeting's uploaded reference files into a library the agents can read. Never raises."""
+        """Turn the meeting's uploaded reference files into a library the agents can read. Cancel raises; other failures skip the documents."""
         try:
             from context.loader import load_library
 
@@ -742,15 +983,29 @@ class Port:
                 block.get("purpose") or "",
                 cache_dir=Path(cache) if cache else None,
                 scope=hashlib.sha256(str(self._subject_of(meeting_id) or "").encode()).hexdigest()[:16],
+                should_stop=lambda: self._is_cancelled(meeting_id),
             )
+            # Bugs vs Fixes
+            # Bug: load_library can return after cancel, so a cancelled meeting still records the documents as ready.
+            # Fix: Raise before writing item status when the meeting is already stopped.
             with self._lock:
                 row = self._rows.get(meeting_id)
-                if row is not None:
-                    row["context"] = {**block, "items": items}
-                    self._save_locked()
+                if row is None or row.get("status") == "cancelled" or _reindex_stopped(row):
+                    from errors import AnalysisCancelled
+
+                    raise AnalysisCancelled()
+                row["context"] = {**block, "items": items}
+                self._save_locked()
             print(f"context: {len(library.docs)} of {len(items)} documents ready", file=sys.stderr, flush=True)
             return library if library else None
         except Exception as exc:  # reference material is an aid; the analysis does not depend on it
+            from errors import AnalysisCancelled
+
+            # Bugs vs Fixes
+            # Bug: A cancelled context load is treated as unread reference material, so analysis keeps going after stop.
+            # Fix: Let AnalysisCancelled leave the context path.
+            if isinstance(exc, AnalysisCancelled):
+                raise
             print(f"context skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
             self._mark_context_unread(meeting_id)
             return None
@@ -758,9 +1013,14 @@ class Port:
     def _mark_context_unread(self, meeting_id: str) -> None:
         """Say on the row that the documents were not read, so nobody assumes the analysis used them."""
         try:
+            # Bugs vs Fixes
+            # Bug: A cancelled context load that fails still writes failed status onto the stopped row.
+            # Fix: Leave the pending items alone when the meeting is already stopped.
             with self._lock:
                 row = self._rows.get(meeting_id)
-                block = row.get("context") if row else None
+                if row is None or row.get("status") == "cancelled" or _reindex_stopped(row):
+                    return
+                block = row.get("context")
                 if not isinstance(block, dict):
                     return
                 for item in block.get("items") or []:
@@ -859,6 +1119,12 @@ class Port:
                 row = self._rows.get(meeting_id)
                 if row is None or row["status"] in {"cancelled", "failed"} or _reindex_stopped(row):
                     return
+                # Bugs vs Fixes
+                # Bug: A duplicate queue delivery re-ran analysis on a finished meeting and
+                # replaced a published walkaway with a second pass.
+                # Fix: ready and needs_review stay put unless a reindex asked for another run.
+                if row["status"] in {"ready", "needs_review"} and not row.get("reindexing"):
+                    return
                 object_key = row["object_key"]
                 names = tuple(
                     name for name in row.get("context_names") or [] if isinstance(name, str) and name.strip()
@@ -871,6 +1137,13 @@ class Port:
                 self._save_locked()
             self._run_meeting(meeting_id, object_key, names, reindex=reindex)
         except Exception as exc:
+            from errors import AnalysisCancelled
+
+            # Bugs vs Fixes
+            # Bug: A cancelled analysis was treated as a failed analysis, so a stop could mark the meeting failed or record a reindex error.
+            # Fix: AnalysisCancelled is not a failure. Leave the cancelled or stopped row as cancel() already wrote it.
+            if isinstance(exc, AnalysisCancelled):
+                return
             message = _public_failure(exc)
             if not self._restore_after_reindex(meeting_id, message):
                 self._fail(meeting_id, message)
@@ -915,26 +1188,94 @@ class Port:
         return result
 
     def _find_cached_turns(self, meeting_id: str, row: dict, spans: list) -> list[tuple[int, int, str]]:
-        duration_ms = max((s.end_ms for s in spans if s.end_ms is not None), default=0)
-        candidates = [
-            Path("/tmp/quotient/artifacts"),
-            Path(__file__).resolve().parents[3] / "cache" / "artifacts",
-        ]
-        for cdir in candidates:
-            if not cdir.is_dir():
-                continue
-            for file_path in cdir.glob("*.json"):
-                try:
-                    with open(file_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    if isinstance(data, list) and data and isinstance(data[0], list) and len(data[0]) == 3:
-                        if isinstance(data[0][2], str) and data[0][2].startswith("spk_"):
-                            max_turn = max(item[1] for item in data)
-                            if abs(max_turn - duration_ms) <= 15000:
-                                return [tuple(item) for item in data]
-                except Exception:
-                    continue
-        return []
+        # Bugs vs Fixes
+        # Bug: Missing turns were filled from any cached diarization whose last turn was within 15 s of this meeting, so a reindex could attach another recording's voices.
+        # Fix: Replay only the cache keyed by this owner, this recording's audio, and the diarizer settings.
+        del spans
+        from errors import AnalysisCancelled
+        from loop.ingest import DIARIZER_VERSION, open_source
+        from media.artifacts import ArtifactCache
+        from media.pcm import write_pcm
+
+        object_key = str(row.get("object_key") or "")
+        if not object_key:
+            return []
+        scratch = None
+        pcm_dir = None
+        try:
+            path, scratch = open_source(object_key, should_stop=lambda: self._is_cancelled(meeting_id))
+            pcm_dir = tempfile.TemporaryDirectory(prefix="quotient-reindex-pcm-")
+            pcm_path = Path(pcm_dir.name) / "audio.pcm"
+            write_pcm(path, pcm_path, should_stop=lambda: self._is_cancelled(meeting_id))
+            cache = ArtifactCache.for_audio(self._subject_of(meeting_id) or str(row.get("subject") or ""), "diarization", pcm_path.read_bytes(), DIARIZER_VERSION)
+            saved = cache.get(should_stop=lambda: self._is_cancelled(meeting_id))
+            # Bugs vs Fixes
+            # Bug: A cached reindex turn lookup returns after PCM without looking at cancel, so a stopped meeting still rebuilds those voices.
+            # Fix: Honour cancel after the cache read, including a cache hit.
+            if self._is_cancelled(meeting_id):
+                raise AnalysisCancelled()
+            if isinstance(saved, list):
+                restored = [tuple(item) for item in saved if isinstance(item, (list, tuple)) and len(item) == 3]
+                if restored:
+                    return restored
+            return []
+        except AnalysisCancelled:
+            raise
+        except Exception:
+            return []
+        finally:
+            if pcm_dir is not None:
+                pcm_dir.cleanup()
+            if scratch is not None:
+                shutil.rmtree(scratch, ignore_errors=True)
+
+    def _diarize_missing_turns(self, meeting_id: str, row: dict, spans: list) -> list[tuple[int, int, str]]:
+        from errors import AnalysisCancelled
+        from loop.ingest import open_source
+        from media.diarize import diarize_pcm
+        from media.pcm import write_pcm
+
+        object_key = str(row.get("object_key") or "")
+        if not object_key:
+            return []
+        scratch = None
+        pcm_dir = None
+        try:
+            path, scratch = open_source(object_key, should_stop=lambda: self._is_cancelled(meeting_id))
+            pcm_dir = tempfile.TemporaryDirectory(prefix="quotient-reindex-diarize-")
+            pcm_path = Path(pcm_dir.name) / "audio.pcm"
+            write_pcm(path, pcm_path, should_stop=lambda: self._is_cancelled(meeting_id))
+            pcm = pcm_path.read_bytes()
+            found = diarize_pcm(pcm, should_stop=lambda: self._is_cancelled(meeting_id))
+            # Bugs vs Fixes
+            # Bug: Diarization can finish after cancel, and the recovered turns are still returned to the reindex.
+            # Fix: Honour cancel after diarization, before those turns are stored or reused.
+            if self._is_cancelled(meeting_id):
+                raise AnalysisCancelled()
+            if not found:
+                return []
+            # Bugs vs Fixes
+            # Bug: A reindex that had to diarize again did not keep the turns, so the next reindex paid the same diarization again.
+            # Fix: Store the raw turns under this recording's cache key, the same key ingest already replays.
+            from loop.ingest import DIARIZER_VERSION
+            from media.artifacts import ArtifactCache
+
+            ArtifactCache.for_audio(
+                self._subject_of(meeting_id) or str(row.get("subject") or ""),
+                "diarization",
+                pcm,
+                DIARIZER_VERSION,
+            ).put([list(item) for item in found])
+            return list(found)
+        except AnalysisCancelled:
+            raise
+        except Exception:
+            return []
+        finally:
+            if pcm_dir is not None:
+                pcm_dir.cleanup()
+            if scratch is not None:
+                shutil.rmtree(scratch, ignore_errors=True)
 
     def _reconstruct_ledger(self, meeting_id: str, row: dict):
         from graph.span import Span
@@ -969,12 +1310,25 @@ class Port:
 
         turns = [tuple(t) for t in (row.get("turns") or [])]
         from_transcript = (row.get("source") or {}).get("kind") == "transcript"
+        recovered = False
         if not turns and not from_transcript:
             turns = self._find_cached_turns(meeting_id, row, spans)
+            recovered = bool(turns)
+        if not turns and not from_transcript:
+            # Bugs vs Fixes
+            # Bug: An older meeting can keep speaker ids on most lines and still have no stored turns, so a reindex cannot recover the unlabeled lines.
+            # Fix: Diarize this recording again, map the new voices onto the ids already on the labeled lines, and fill only the unlabeled lines.
+            turns = self._diarize_missing_turns(meeting_id, row, spans)
+            recovered = bool(turns)
+        if recovered and turns:
+            turns = _remap_recovered_turns(spans, turns)
 
         if any(s.speaker_hypothesis_id is None for s in spans if s.kind == "speech") and turns:
             from media.diarize import attach_speakers
-            attach_speakers(spans, turns)
+            unlabeled = [span for span in spans if span.kind == "speech" and span.speaker_hypothesis_id is None]
+            attach_speakers(unlabeled or spans, turns)
+        if not turns and not from_transcript:
+            turns = [tuple(item) for item in _span_turns(spans) if item[2]]
 
         duration_ms = max((s.end_ms for s in spans if s.end_ms is not None), default=0)
         screens = [
@@ -1006,6 +1360,7 @@ class Port:
     def _run_meeting(self, meeting_id: str, object_key: str, names: tuple[str, ...], reindex: bool = False) -> None:
         from bedrock import provider as models
         from bedrock.reason import Reasoner
+        from errors import AnalysisCancelled
         from loop.ingest import assemble, open_source
         from registry.load import Registry
         from transcript.parse import is_transcript_name
@@ -1014,6 +1369,7 @@ class Port:
             settings_row = self._rows.get(meeting_id) or {}
             provider_name = models.normalise_provider(settings_row.get("model_provider")) or models.default_provider()
             overrides = settings_row.get("model_overrides")
+            speech_name = models.normalise_speech(settings_row.get("speech_provider")) or models.default_speech()
         ledger = None
         if reindex:
             with self._lock:
@@ -1023,6 +1379,8 @@ class Port:
                 self._set_progress(meeting_id, "Reindexing identity provenance")
                 try:
                     ledger = self._reconstruct_ledger(meeting_id, row)
+                except AnalysisCancelled:
+                    raise
                 except Exception as exc:
                     print(f"ledger reconstruction fallback: {exc}", file=sys.stderr, flush=True)
                     ledger = None
@@ -1032,9 +1390,9 @@ class Port:
             ledger.context = self._load_context(meeting_id)
         elif ledger is None:
             self._set_progress(meeting_id, "Preparing the media and building the transcript")
-            # A file that is not on this disk is copied from the media bucket into a
-            # private directory that is removed whatever happens next.
-            path, scratch = open_source(object_key)
+            # A file that is not on local disk is copied from MinIO or AWS object
+            # storage into a private directory that is removed whatever happens next.
+            path, scratch = open_source(object_key, should_stop=lambda: self._is_cancelled(meeting_id))
             if scratch is not None:
                 self._set_progress(meeting_id, "Fetching the recording")
             try:
@@ -1045,18 +1403,25 @@ class Port:
                     progress_callback=lambda message: self._set_progress(meeting_id, message),
                     should_stop=lambda: self._is_cancelled(meeting_id),
                     cache_scope=self._subject_of(meeting_id),
+                    speech_provider=speech_name,
+                    model_provider=provider_name,
                 )
             finally:
                 if scratch is not None:
                     shutil.rmtree(scratch, ignore_errors=True)
             ledger.context = self._load_context(meeting_id)
+        # Bugs vs Fixes
+        # Bug: Ingest can finish after cancel, and identity plus quality still start on the stopped meeting.
+        # Fix: Honour cancel before those later stages run.
+        if self._is_cancelled(meeting_id):
+            raise AnalysisCancelled()
         self._apply_identity_state(meeting_id, ledger)
         registry = Registry()
-        # Bedrock keeps the pinned release exactly (no plans); NIM gets the plan for its role split.
+        # Bedrock keeps the pinned release exactly (no plans); other families get the plan for their role split.
         reasoner = Reasoner(
             registry,
             models.transport_for(provider_name),
-            plans=models.plans("nim", overrides) if provider_name == "nim" else None,
+            plans=models.plans(provider_name, overrides) if provider_name != "bedrock" else None,
         )
         print(f"analysis stage: quality (provider {provider_name})", file=sys.stderr, flush=True)
         existing_data = None
@@ -1112,14 +1477,27 @@ class Port:
         from transcript.ingest import assemble_transcript
 
         self._set_progress(meeting_id, "Fetching the transcript")
-        path, scratch = open_source(object_key)
+        path, scratch = open_source(object_key, should_stop=lambda: self._is_cancelled(meeting_id))
         try:
+            # Bugs vs Fixes
+            # Bug: A cancelled transcript meeting keeps reading the file and then continues into analysis.
+            # Fix: Pass the meeting cancel check into transcript ingest.
             ledger, info = assemble_transcript(
-                path, meeting_id, progress_callback=lambda message: self._set_progress(meeting_id, message)
+                path,
+                meeting_id,
+                progress_callback=lambda message: self._set_progress(meeting_id, message),
+                should_stop=lambda: self._is_cancelled(meeting_id),
             )
         finally:
             if scratch is not None:
                 shutil.rmtree(scratch, ignore_errors=True)
+        # Bugs vs Fixes
+        # Bug: Transcript ingest can finish after cancel, then still write source and file names onto the stopped meeting.
+        # Fix: Honour cancel before those fields are stored.
+        from errors import AnalysisCancelled
+
+        if self._is_cancelled(meeting_id):
+            raise AnalysisCancelled()
         with self._lock:
             row = self._rows.get(meeting_id)
             if row is not None:
@@ -1151,6 +1529,24 @@ class Port:
             row = self._rows.get(meeting_id) or {}
             merges = dict(row.get("speaker_merges") or {})
             locked = dict(row.get("speaker_names") or {})
+            identities = dict(row.get("identities") or {})
+            old_turns = list(row.get("turns") or [])
+        # Bugs vs Fixes
+        # Bug: locked names and merges are keyed by voice id, and a fresh diarization can give that id to a different person.
+        # Fix: match old turns to the new turns by overlap, then replay merges and names on the remapped ids.
+        mapping = remap_voices(old_turns, _ledger_turns(ledger))
+        if mapping:
+            merges = {
+                mapping.get(src, src): mapping.get(dst, dst)
+                for src, dst in merges.items()
+                if isinstance(src, str) and isinstance(dst, str)
+            }
+            locked = remap_locked_names(old_turns, _ledger_turns(ledger), locked)
+            identities = {
+                mapping.get(voice, voice): item
+                for voice, item in identities.items()
+                if isinstance(voice, str)
+            }
         resolve = lambda voice: _final_voice(merges, voice)
         for span in getattr(ledger, "spans", []) or []:
             voice = getattr(span, "speaker_hypothesis_id", None)
@@ -1160,7 +1556,7 @@ class Port:
         for identity in getattr(ledger, "visual_identities", []) or []:
             voice = resolve(identity.speaker)
             known.setdefault(voice, identity.name)
-        for voice, item in (row.get("identities") or {}).items():
+        for voice, item in identities.items():
             if isinstance(item, dict) and item.get("name"):
                 known.setdefault(resolve(voice), item["name"])
         known.update({resolve(voice): name for voice, name in locked.items() if isinstance(name, str) and name.strip()})
@@ -1507,7 +1903,7 @@ class Port:
             return mime, bytes(body)
 
     def upload_target(self, task_id: str, filename: str | None, media_type: str | None, byte_size: object) -> dict | None:
-        """A signed PUT for one browser upload, or None when object storage is not configured."""
+        """An upload target for one browser upload, or None when upload storage is not configured."""
         from media import storage
 
         if not storage.upload_allowed(filename, media_type):
@@ -1519,17 +1915,68 @@ class Port:
             _raise("invalid", "The transcript is larger than 50 MB." if limit == storage.TRANSCRIPT_MAX_BYTES else "The recording is larger than 5 GB.")
         key = storage.upload_key(task_id, filename)
         content_type = storage.base_media_type(media_type) or "application/octet-stream"  # the signed header and the browser's PUT must agree
+        # Bugs vs Fixes
+        # Bug: Local portal upload signed an AWS PUT, so a missing AWS login failed Start analysis even with no S3 endpoint.
+        # Fix: With no local S3 endpoint, the browser PUTs the file to this computer.
+        if storage.local_disk_mode():
+            host_port = os.environ.get("QUOTIENT_MCP_PORT", "8080").strip() or "8080"
+            task, name = key.split("/", 2)[1:]
+            return {
+                "upload_url": f"http://127.0.0.1:{host_port}/local/upload/{task}/{name}",
+                "method": "PUT",
+                "headers": {"Content-Type": content_type},
+                "object_key": key,
+            }
         try:
             url = storage.presign_put(key, content_type)
         except storage.StorageUnavailable:
             return None
         return {"upload_url": url, "method": "PUT", "headers": {"Content-Type": content_type}, "object_key": key}
 
+    def open_local_upload(self, task_id: str, filename: str):
+        """Return the disk path that will hold one local upload."""
+        from media import storage
+
+        if not storage.local_disk_mode():
+            return None
+        key = storage.upload_key(task_id, filename)
+        path = storage.local_upload_path(key)
+        if path is None:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def open_local_context(self, batch_id: str, filename: str):
+        """Return the disk path that will hold one local reference file."""
+        from media import storage
+
+        if not storage.local_disk_mode():
+            return None
+        key = f"{storage.CONTEXT_PREFIX}{batch_id}/{filename}"
+        path = storage.local_object_path(key)
+        if path is None:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
     def uploaded_object(self, key: str) -> dict | None:
         """Size and type of an uploaded object (None when it is missing)."""
         from media import storage
 
-        return storage.head(key)
+        stored = storage.head(key)
+        if stored is None:
+            return None
+        # Bugs vs Fixes
+        # Bug: Submit only checked that the stored object had a positive size, so a
+        # upload PUT could land a file larger than the declared upload cap.
+        # Fix: Refuse a stored recording or transcript over the same cap used when
+        # the upload URL was issued.
+        name = str(key).rsplit("/", 1)[-1]
+        limit = storage.TRANSCRIPT_MAX_BYTES if storage.is_transcript_upload(name) else storage.MAX_UPLOAD_BYTES
+        size = stored.get("size")
+        if isinstance(size, int) and not isinstance(size, bool) and size > limit:
+            _raise("invalid", "The transcript is larger than 50 MB." if limit == storage.TRANSCRIPT_MAX_BYTES else "The recording is larger than 5 GB.")
+        return stored
 
     def media_url(self, meeting_id: str, subject: str) -> str | None:
         """Return a short-lived URL for the submitted source, scoped to its owner."""
@@ -1546,12 +1993,21 @@ class Port:
                 return None
         if not isinstance(key, str) or not key.startswith(("derivatives/", UPLOAD_PREFIX)):
             return None
+        endpoint = os.environ.get("QUOTIENT_S3_ENDPOINT_URL", "").strip()
+        # Bugs vs Fixes
+        # Bug: Local playback signed an AWS S3 URL, so an expired AWS session left the player on Loading the recording even when the file was on disk.
+        # Fix: With no local S3 endpoint, serve the derivatives file from this computer.
+        if os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() == "local" and not endpoint:
+            path = self.local_media_path(meeting_id)
+            if path is None:
+                return None
+            host_port = os.environ.get("QUOTIENT_MCP_PORT", "8080").strip() or "8080"
+            return f"http://127.0.0.1:{host_port}/local/media/{meeting_id}"
         bucket = os.environ.get("QUOTIENT_MEDIA_BUCKET", "").strip()
         if not bucket:
             if os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() != "local":
                 return None
             bucket = "axion-meeting-local"
-        endpoint = os.environ.get("QUOTIENT_S3_ENDPOINT_URL", "").strip()
         env = None
         if endpoint:
             env = os.environ.copy()
@@ -1584,6 +2040,32 @@ class Port:
         if result.returncode or not url.startswith(("http://", "https://")):
             return None
         return url
+
+    def local_media_path(self, meeting_id: str):
+        """Return the on-disk recording for a local meeting, or None."""
+        if os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() != "local":
+            return None
+        with self._lock:
+            row = self._rows.get(meeting_id)
+            if row is None:
+                return None
+            if (row.get("source") or {}).get("kind") == "transcript":
+                return None
+            if row.get("status") not in {"ready", "needs_review"} and not row.get("spans"):
+                return None
+            key = row.get("object_key")
+        if not isinstance(key, str) or not key.startswith(("derivatives/", UPLOAD_PREFIX)):
+            return None
+        from loop.ingest import resolve_object
+        from media.storage import local_upload_path
+
+        if key.startswith(UPLOAD_PREFIX):
+            path = local_upload_path(key)
+            return path if path is not None and path.is_file() else None
+        try:
+            return resolve_object(key)
+        except FileNotFoundError:
+            return None
 
     def store_export(self, meeting_id: str, subject: str, name: str, mime: str, body: bytes) -> None:
         """Record bytes a worker renderer already produced. Empty bodies are ignored."""
@@ -1687,16 +2169,18 @@ class Port:
             )
         except RuntimeError as exc:
             if "queued claim" in str(exc):
-                self._fail(meeting_id, "A queued claim entered the brief.")
+                self._fail(meeting_id, "The analysis published a claim that still needs review. Start the analysis again.")
             raise
         try:
             _refuse_queued_brief(result)
         except RuntimeError as exc:
             if "queued claim" in str(exc):
-                self._fail(meeting_id, "A queued claim entered the brief.")
+                self._fail(meeting_id, "The analysis published a claim that still needs review. Start the analysis again.")
             raise
-        with self._lock:
-            self._project(result, ledger, reasoner=model, registry=registry)
+        # Bugs vs Fixes
+        # Bug: Projection held the meeting lock across identity fusion, and cancel checks that same lock, so a finished analysis stalled and stop could not land.
+        # Fix: Project without holding the lock across the identity model call.
+        self._project(result, ledger, reasoner=model, registry=registry)
         return result
 
     def _subject_of(self, meeting_id: str) -> str:
@@ -1707,7 +2191,7 @@ class Port:
     def _is_cancelled(self, meeting_id: str) -> bool:
         with self._lock:
             row = self._rows.get(meeting_id)
-            return row is None or row["status"] == "cancelled" or _reindex_stopped(row)
+            return row is None or row.get("status") == "cancelled" or _reindex_stopped(row)
 
     def _fail(self, meeting_id: object, message: str) -> None:
         if not isinstance(meeting_id, str):
@@ -1725,75 +2209,135 @@ class Port:
         meeting_id = getattr(ledger, "meeting_id", None)
         if not isinstance(meeting_id, str):
             return
-        row = self._rows.get(meeting_id)
-        if row is None or row["status"] == "cancelled" or _reindex_stopped(row):
-            return
-        displays = {
-            span.get("span_id"): span.get("speaker_display")
-            for span in row["spans"]
-            if isinstance(span, dict) and span.get("speaker_display")
-        }
-        spans = [_span_row(span) for span in getattr(ledger, "spans", []) or []]
-        for span in spans:
-            display = displays.get(span.get("span_id"))
-            if display and not span.get("speaker_display"):
-                span["speaker_display"] = display
-        apply_locked_names(row, spans)
-        apply_text_edits(row, spans)
-        anchor = getattr(ledger, "anchor_date", None)
-        row["status"] = result.status
-        row["progress_message"] = (
-            "Analysis complete; this meeting needs review."
-            if result.status == "needs_review"
-            else "Analysis complete."
-        )
-        row["failure_message"] = None
-        row["prompt_release"] = result.prompt_release
-        row["spans"] = spans
-        row["observations"] = [
-            _observation_row(item) for item in getattr(ledger, "observations", []) or []
-        ]
-        row["observations"].extend(
-            _observation_row(item) for item in getattr(ledger, "notes", []) or []
-        )
-        row["claims"] = [_claim_row(claim) for claim in result.claims]
-        row["review_queue"] = [
-            claim_id for claim_id in getattr(result, "review_queue", []) if isinstance(claim_id, str)
-        ]
-        row["findings"] = [_finding_row(finding) for finding in result.findings]
-        row["synthesis"] = [_sentence_row(sentence, index) for index, sentence in enumerate(result.synthesis)]
-        row["actions"] = [
-            _action_row(action, index, anchor if isinstance(anchor, str) else None)
-            for index, action in enumerate(result.actions)
-        ]
-        row["disagreements"] = [
-            _record(item, ("sonic_span_id", "observation_id", "statement")) for item in result.disagreements
-        ]
-        row["omissions"] = [_record(item, ("span_id", "reason")) for item in result.omissions]
-        row["gaps"] = [_record(item, ("span_ids", "reason")) for item in getattr(result, "gaps", []) or []]
-        dimensions = result.dimensions if isinstance(result.dimensions, dict) else {}
-        row["none_in_transcript"] = [
-            name for name, value in dimensions.items() if value == "none_in_transcript"
-        ]
-        row["not_evaluated"] = [name for name, value in dimensions.items() if value == "not_evaluated"]
-        row["synthesis_omissions"] = [
-            _record(item, ("finding_id", "reason")) for item in getattr(result, "synthesis_omissions", []) or []
-        ]
-        row["charts"] = _worker_charts(result, ledger)
-        digest = getattr(result, "digest", None)
-        row["digest"] = digest if isinstance(digest, dict) else None
-        self._project_identity(row, ledger, row["digest"], reasoner=reasoner, registry=registry)
-        row["reindexing"] = False
-        row["reindex_error"] = None
-        row.pop("previous_status", None)
-        artifacts = dict(result.artifacts) if isinstance(result.artifacts, dict) else {}
-        for key in _ARTIFACT_KEYS:
-            artifacts.setdefault(key, "pending")
-        if (meeting_id, "burned.mp4") in self._exports:
-            artifacts["exports"] = "ready"
-        row["artifacts"] = artifacts
-        row["updated_at"] = _now()
-        self._save_locked()
+        # Bugs vs Fixes
+        # Bug: Projection held the meeting lock while it built the portal charts, so cancel waited for that table.
+        # A missing span time also raised TypeError after the walkaway was built, so a finished analysis failed.
+        # Fix: Build the charts before taking the lock. Charts are an extra; any chart failure stores no charts.
+        try:
+            charts = _worker_charts(result, ledger)
+        except Exception as exc:
+            from errors import AnalysisCancelled
+
+            if isinstance(exc, AnalysisCancelled):
+                raise
+            print(f"portal chart skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
+            charts = []
+        with self._lock:
+            row = self._rows.get(meeting_id)
+            if row is None or row["status"] == "cancelled" or _reindex_stopped(row):
+                return
+            before = copy.deepcopy(row)
+            previous = {
+                span.get("span_id"): span
+                for span in row["spans"]
+                if isinstance(span, dict) and span.get("span_id")
+            }
+            spans = [_span_row(span) for span in getattr(ledger, "spans", []) or []]
+            # Bugs vs Fixes
+            # Bug: a display copied by span id stays on that line after a fresh diarization gives the line to a different person.
+            # Fix: copy the old display only when turn overlap says the new voice is the same person.
+            mapping = remap_voices(row.get("turns") or [], getattr(ledger, "turns", None) or _span_turns(spans))
+            for span in spans:
+                old = previous.get(span.get("span_id"))
+                display = old.get("speaker_display") if old else None
+                if not display or span.get("speaker_display"):
+                    continue
+                old_voice = old.get("speaker_hypothesis_id")
+                new_voice = span.get("speaker_hypothesis_id")
+                same_person = mapping.get(old_voice) == new_voice if mapping else old_voice == new_voice
+                if same_person:
+                    span["speaker_display"] = display
+            apply_locked_names(row, spans)
+            apply_line_names(row, spans)
+            apply_text_edits(row, spans)
+            anchor = getattr(ledger, "anchor_date", None)
+            # Keep the meeting working until identity fusion finishes, so cancel can still land.
+            row["failure_message"] = None
+            row["prompt_release"] = result.prompt_release
+            row["spans"] = spans
+            row["observations"] = [
+                _observation_row(item) for item in getattr(ledger, "observations", []) or []
+            ]
+            row["observations"].extend(
+                _observation_row(item) for item in getattr(ledger, "notes", []) or []
+            )
+            row["claims"] = [_claim_row(claim) for claim in result.claims]
+            row["review_queue"] = [
+                claim_id for claim_id in getattr(result, "review_queue", []) if isinstance(claim_id, str)
+            ]
+            row["findings"] = [_finding_row(finding) for finding in result.findings]
+            row["synthesis"] = [_sentence_row(sentence, index) for index, sentence in enumerate(result.synthesis)]
+            row["actions"] = [
+                _action_row(action, index, anchor if isinstance(anchor, str) else None)
+                for index, action in enumerate(result.actions)
+            ]
+            row["disagreements"] = [
+                _record(item, ("sonic_span_id", "observation_id", "statement")) for item in result.disagreements
+            ]
+            row["omissions"] = [_record(item, ("span_id", "reason")) for item in result.omissions]
+            row["gaps"] = [_record(item, ("span_ids", "reason")) for item in getattr(result, "gaps", []) or []]
+            dimensions = result.dimensions if isinstance(result.dimensions, dict) else {}
+            row["none_in_transcript"] = [
+                name for name, value in dimensions.items() if value == "none_in_transcript"
+            ]
+            row["not_evaluated"] = [name for name, value in dimensions.items() if value == "not_evaluated"]
+            row["synthesis_omissions"] = [
+                _record(item, ("finding_id", "reason")) for item in getattr(result, "synthesis_omissions", []) or []
+            ]
+            row["charts"] = charts
+            digest = getattr(result, "digest", None)
+            row["digest"] = digest if isinstance(digest, dict) else None
+        try:
+            self._project_identity(row, ledger, row["digest"], reasoner=reasoner, registry=registry)
+        except Exception:
+            with self._lock:
+                current = self._rows.get(meeting_id)
+                if current is not None and (current["status"] == "cancelled" or _reindex_stopped(current)):
+                    kept = {
+                        "status": current["status"],
+                        "progress_message": current.get("progress_message"),
+                        "updated_at": current.get("updated_at"),
+                        "reindexing": current.get("reindexing"),
+                        "reindex_stopped_run": current.get("reindex_stopped_run"),
+                    }
+                    current.clear()
+                    current.update(before)
+                    current.update(kept)
+                    self._save_locked()
+            raise
+        with self._lock:
+            row = self._rows.get(meeting_id)
+            if row is None or row["status"] == "cancelled" or _reindex_stopped(row):
+                if row is not None:
+                    kept = {
+                        "status": row["status"],
+                        "progress_message": row.get("progress_message"),
+                        "updated_at": row.get("updated_at"),
+                        "reindexing": row.get("reindexing"),
+                        "reindex_stopped_run": row.get("reindex_stopped_run"),
+                    }
+                    row.clear()
+                    row.update(before)
+                    row.update(kept)
+                    self._save_locked()
+                return
+            row["status"] = result.status
+            row["progress_message"] = (
+                "Analysis complete; this meeting needs review."
+                if result.status == "needs_review"
+                else "Analysis complete."
+            )
+            row["reindexing"] = False
+            row["reindex_error"] = None
+            row.pop("previous_status", None)
+            artifacts = dict(result.artifacts) if isinstance(result.artifacts, dict) else {}
+            for key in _ARTIFACT_KEYS:
+                artifacts.setdefault(key, "pending")
+            if (meeting_id, "burned.mp4") in self._exports:
+                artifacts["exports"] = "ready"
+            row["artifacts"] = artifacts
+            row["updated_at"] = _now()
+            self._save_locked()
 
     def _project_identity(
         self,
@@ -1839,6 +2383,10 @@ class Port:
                 for q in digest.get("decisions") or []:
                     if isinstance(q, dict) and q.get("decided_by") in merges:
                         q["decided_by"] = merges[q["decided_by"]]
+            # Bugs vs Fixes
+            # Bug: Fusion rewrites span voices onto the kept id, but claim, gap, and digest text still name the merged-away id, so Evidence shows Speaker N or a raw spk_ id for a person already named.
+            # Fix: Rewrite leftover voice ids in claims, findings, synthesis, gaps, omissions, charts, and the digest onto the kept id.
+            _rewrite_merged_voice_ids(row, merges)
             row["speaker_merges"] = merges
         row["identities"] = {
             voice: {
@@ -1897,20 +2445,224 @@ def _record_text_edit(row: dict, span_id: str, text: str) -> None:
     row["revisions"] = revisions[-MAX_REVISIONS:]
 
 
+def _span_window(span: dict) -> tuple[int, int] | None:
+    try:
+        return int(span["start_ms"]), int(span["end_ms"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _best_overlap_span(old: dict, spans: list[dict], taken: set[str]) -> dict | None:
+    window = _span_window(old)
+    if window is None:
+        return None
+    a0, a1 = window
+    best = None
+    best_overlap = 0
+    for span in spans:
+        span_id = span.get("span_id")
+        if not isinstance(span_id, str) or span_id in taken:
+            continue
+        other = _span_window(span)
+        if other is None:
+            continue
+        overlap = max(0, min(a1, other[1]) - max(a0, other[0]))
+        if overlap > best_overlap:
+            best_overlap = overlap
+            best = span
+    return best if best_overlap > 0 else None
+
+
+def apply_line_names(row: dict, spans: list[dict]) -> None:
+    """A name a person gave one line stays on that line after a re-analysis."""
+    # Bugs vs Fixes
+    # Bug: a one-line rename is stored against a span id, and a fresh transcription can give that line a new id.
+    # Fix: if the old id is gone, put the name on the new span that covers the same time, then rewrite the stored id.
+    latest: dict[str, str] = {}
+    for revision in row.get("revisions") or []:
+        if (
+            isinstance(revision, dict)
+            and revision.get("scope") == "span"
+            and isinstance(revision.get("span_id"), str)
+            and isinstance(revision.get("display_name"), str)
+            and revision["display_name"].strip()
+        ):
+            latest[revision["span_id"]] = revision["display_name"]
+    by_id = {span.get("span_id"): span for span in spans if isinstance(span.get("span_id"), str)}
+    old_spans = {
+        span.get("span_id"): span
+        for span in row.get("spans") or []
+        if isinstance(span, dict) and isinstance(span.get("span_id"), str)
+    }
+    remapped: dict[str, str] = {}
+    taken: set[str] = set()
+    for old_id, name in latest.items():
+        target = by_id.get(old_id)
+        if target is None:
+            old = old_spans.get(old_id)
+            target = _best_overlap_span(old, spans, taken) if old else None
+        if target is None:
+            continue
+        target["speaker_display"] = name
+        new_id = target.get("span_id")
+        if isinstance(new_id, str):
+            taken.add(new_id)
+            remapped[old_id] = new_id
+    if remapped:
+        for revision in row.get("revisions") or []:
+            if isinstance(revision, dict) and revision.get("scope") == "span" and revision.get("span_id") in remapped:
+                revision["span_id"] = remapped[revision["span_id"]]
+
+
 def apply_text_edits(row: dict, spans: list[dict]) -> None:
     """Text a person corrected survives a re-analysis: the newest correction for a span wins over what the
     model transcribed this time. Only spans that still exist are touched."""
+    # Bugs vs Fixes
+    # Bug: a correction is stored against a span id, and a fresh transcription can give that line a new id.
+    # Fix: if the old id is gone, put the correction on the new span that covers the same time, then rewrite the stored id.
     latest: dict[str, str] = {}
     for revision in row.get("revisions") or []:
         if isinstance(revision, dict) and isinstance(revision.get("span_id"), str) and isinstance(revision.get("text"), str):
             latest[revision["span_id"]] = revision["text"]
-    for span in spans:
-        if span.get("span_id") in latest:
-            span["text"] = latest[span["span_id"]]
+    by_id = {span.get("span_id"): span for span in spans if isinstance(span.get("span_id"), str)}
+    old_spans = {
+        span.get("span_id"): span
+        for span in row.get("spans") or []
+        if isinstance(span, dict) and isinstance(span.get("span_id"), str)
+    }
+    remapped: dict[str, str] = {}
+    taken: set[str] = set()
+    for old_id, text in latest.items():
+        target = by_id.get(old_id)
+        if target is None:
+            old = old_spans.get(old_id)
+            target = _best_overlap_span(old, spans, taken) if old else None
+        if target is None:
+            continue
+        target["text"] = text
+        new_id = target.get("span_id")
+        if isinstance(new_id, str):
+            taken.add(new_id)
+            remapped[old_id] = new_id
+    if remapped:
+        for revision in row.get("revisions") or []:
+            if isinstance(revision, dict) and revision.get("span_id") in remapped and "text" in revision and "scope" not in revision:
+                revision["span_id"] = remapped[revision["span_id"]]
+
+
+def _turn_ranges(turns) -> dict[str, list[tuple[int, int]]]:
+    ranges: dict[str, list[tuple[int, int]]] = {}
+    for item in turns or []:
+        if not isinstance(item, (list, tuple)) or len(item) < 3:
+            continue
+        start, end, voice = item[0], item[1], item[2]
+        if not isinstance(voice, str) or not voice:
+            continue
+        try:
+            start_ms, end_ms = int(start), int(end)
+        except (TypeError, ValueError):
+            continue
+        ranges.setdefault(voice, []).append((start_ms, end_ms))
+    return ranges
+
+
+def _span_turns(spans) -> list[tuple[object, object, object]]:
+    turns = []
+    for span in spans or []:
+        if isinstance(span, dict):
+            turns.append((span.get("start_ms"), span.get("end_ms"), span.get("speaker_hypothesis_id")))
+        else:
+            turns.append((getattr(span, "start_ms", None), getattr(span, "end_ms", None), getattr(span, "speaker_hypothesis_id", None)))
+    return turns
+
+
+def _ledger_turns(ledger) -> list:
+    turns = getattr(ledger, "turns", None) or []
+    if turns:
+        return list(turns)
+    return _span_turns(getattr(ledger, "spans", None) or [])
+
+
+def _overlap_ms(left: list[tuple[int, int]], right: list[tuple[int, int]]) -> int:
+    total = 0
+    for a0, a1 in left:
+        for b0, b1 in right:
+            total += max(0, min(a1, b1) - max(a0, b0))
+    return total
+
+
+def _remap_recovered_turns(spans, turns):
+    """Keep recovered diarizer ids aligned with the voice ids already on the labeled lines."""
+    # Bugs vs Fixes
+    # Bug: A cached or fresh diarization numbers voices from the start, so unlabeled lines could take a new id while labeled lines kept the old one.
+    # Fix: Map each recovered voice onto the existing id that occupies the same time, then fill only the unlabeled lines.
+    old_turns = [tuple(item) for item in _span_turns(spans) if item[2]]
+    if not old_turns:
+        return [tuple(item) for item in turns]
+    mapping = {new: old for old, new in remap_voices(old_turns, turns).items()}
+    return [(start, end, mapping.get(voice, voice)) for start, end, voice in turns]
+
+
+def remap_voices(old_turns, new_turns) -> dict[str, str]:
+    """Match each old voice to the new voice that occupies the same time, one-to-one."""
+    old_ranges = _turn_ranges(old_turns)
+    new_ranges = _turn_ranges(new_turns)
+    if not old_ranges or not new_ranges:
+        return {}
+    pairs = []
+    for old_voice, old_iv in old_ranges.items():
+        for new_voice, new_iv in new_ranges.items():
+            overlap = _overlap_ms(old_iv, new_iv)
+            if overlap > 0:
+                pairs.append((overlap, old_voice, new_voice))
+    pairs.sort(reverse=True)
+    mapping: dict[str, str] = {}
+    used_old: set[str] = set()
+    used_new: set[str] = set()
+    for _overlap, old_voice, new_voice in pairs:
+        if old_voice in used_old or new_voice in used_new:
+            continue
+        mapping[old_voice] = new_voice
+        used_old.add(old_voice)
+        used_new.add(new_voice)
+    return mapping
+
+
+def remap_locked_names(old_turns, new_turns, locked: dict) -> dict[str, str]:
+    names = {
+        voice: name
+        for voice, name in (locked or {}).items()
+        if isinstance(voice, str) and isinstance(name, str) and name.strip()
+    }
+    mapping = remap_voices(old_turns, new_turns)
+    if not mapping:
+        return names
+    new_voices = set(_turn_ranges(new_turns))
+    remapped: dict[str, str] = {}
+    for voice, name in names.items():
+        if voice in mapping:
+            remapped[mapping[voice]] = name
+        elif voice not in new_voices:
+            remapped[voice] = name
+    return remapped
 
 
 def apply_locked_names(row: dict, spans: list[dict]) -> None:
     """A name a person gave a voice outranks anything a later analysis produced for it."""
+    # Bugs vs Fixes
+    # Bug: a typed name is stored against a voice id, and a fresh diarization can give that id to a different person.
+    # Fix: match the stored turns to the new spans by overlap, move the lock onto the new id, then apply it.
+    new_turns = _span_turns(spans)
+    mapping = remap_voices(row.get("turns") or [], new_turns)
+    if mapping:
+        row["speaker_names"] = remap_locked_names(row.get("turns") or [], new_turns, row.get("speaker_names") or {})
+        merges = row.get("speaker_merges") or {}
+        if isinstance(merges, dict) and merges:
+            row["speaker_merges"] = {
+                mapping.get(src, src): mapping.get(dst, dst)
+                for src, dst in merges.items()
+                if isinstance(src, str) and isinstance(dst, str)
+            }
     locked = row.get("speaker_names") or {}
     for span in spans:
         name = locked.get(span.get("speaker_hypothesis_id"))

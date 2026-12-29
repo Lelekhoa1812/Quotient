@@ -84,3 +84,24 @@ def test_submit_meeting_task_augmented_backwards_compatible():
         assert "result" in call
         assert "task" in call["result"]
         assert "taskId" in call["result"]["task"]
+
+
+def test_submit_meeting_refuses_an_unowned_upload_and_a_playback_copy():
+    port = MemoryPort()
+    app = create_app(auth_bypass=True, port=port, environ={})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        stolen = rpc(
+            client,
+            headers,
+            "tools/call",
+            {"name": "submit_meeting", "arguments": {"object_key": "uploads/demo/call.mp4", "upload_complete": True}},
+        )
+        assert stolen["result"]["isError"] is True
+        playback = rpc(
+            client,
+            headers,
+            "tools/call",
+            {"name": "submit_meeting", "arguments": {"object_key": "derivatives/AbCdEf-0.mp4", "upload_complete": True}},
+        )
+        assert playback["result"]["isError"] is True

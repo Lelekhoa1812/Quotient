@@ -114,7 +114,7 @@ Consequences implemented: credentials are re-read once on 401/403 and the failur
 2. **Educational content** (no concept summary; teaching moves read as commitments). Needs a content-type aware mode. Not started.
 3. **Prompt wording** for the question and gap lenses ("open question", "unresolved") and the synthesis step. Edited after the 84-minute soak so the running analysis is not contaminated.
 4. Speaker attribution is absent on every run; every line reads "Unnamed speaker".
-5. The JWKS fetch blocks the event loop on an outage; the brief.html loads mermaid from a CDN without SRI; the Mermaid sanitiser is hand-rolled. Not local-development issues; recorded for release.
+5. Token verification waits on a worker thread; the brief.html loads the pinned Mermaid UMD build with Subresource Integrity; the portal sanitises drawn diagrams with DOMPurify.
 
 ## Completion gates (strict status)
 | Gate | Status | Evidence / reason |
@@ -391,9 +391,9 @@ Reviewers: the Context UI, the Evidence/Transcript/Player screens, the home/sett
 - **UI:** renaming a voice has no confirmation; the line editor has no Cancel; the transcript renders 300 rows on every playback tick; the Assistants page reads as a developer specification and its URL contradicts the contract page; the Settings page does not explain its keys and always says "Saved"; focus handling and announcements in the evidence panel; an orphan Skills page.
 - **Glossary for claim extraction** (reference terms in their own field, expansion allowed only when the span uses the abbreviation) is designed in the review but not built.
 
-**Operational gaps closed afterwards (offline, tested).** A retry after a failed or cancelled meeting is now a new attempt instead of returning the dead one (a still-live meeting is still returned for the same key). A task past its time limit is dropped only once it has finished, so a running analysis can always be followed and cancelled. Only one process can open the meeting store (a second one refuses with a plain message; the lock goes when the owner exits, and in-process restarts are unaffected). Transcript text a person corrected is re-applied after a re-analysis (newest correction wins). Not a defect after all: `read_graph` already says unpublished claims may appear there, and the Evidence screen depends on it. Still open from the earlier list: cancel does not stop Pegasus or diarisation mid-run; the ledger is still one JSON file rewritten per save; a speaker-name lock can attach to a renumbered voice after a re-analysis. The new store lock takes effect when the stack is next restarted.
+**Operational gaps closed afterwards (offline, tested).** A retry after a failed or cancelled meeting is now a new attempt instead of returning the dead one (a still-live meeting is still returned for the same key). A task past its time limit is dropped only once it has finished, so a running analysis can always be followed and cancelled. Only one process can open the meeting store (a second one refuses with a plain message; the lock goes when the owner exits, and in-process restarts are unaffected). Transcript text a person corrected is re-applied after a re-analysis (newest correction wins). Not a defect after all: `read_graph` already says unpublished claims may appear there, and the Evidence screen depends on it. Still open from the earlier list: the ledger is still one JSON file rewritten per save. A speaker-name lock is remapped by turn overlap when a re-analysis renumbers voices. Cancel now stops diarization, frame reading, and remaining Pegasus windows. The new store lock takes effect when the stack is next restarted.
 
-**Cancel now stops speaker separation too (offline, tested with a real process group).** The diarizer is polled once a second, a cancelled meeting or a timeout kills it and everything it started, and the meeting carries on without speaker labels. Cancel still does not stop the visual-analysis (Pegasus) stage mid-call.
+**Cancel now stops speaker separation too (offline, tested with a real process group).** The diarizer is polled once a second, a cancelled meeting or a timeout kills it and everything it started, and the meeting carries on without speaker labels. Cancel also stops remaining Pegasus windows before the next upload, invoke, or length continuation. A call already in flight still finishes.
 
 ## Third offline pressure review (2026-10-09; three read-only Haiku reviewers, no model calls, nothing re-measured)
 Fixed after checking each finding against the code:
@@ -710,3 +710,1461 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 - Screen entries: 30 became 10 (FoodFlow) and 21 became 8 (SBC) after the merge fix, replayed on freshly read frames.
 - **Not improved:** completeness is level (the same 6 to 7.5 of 8 points); Maddy's own commitments (staging test, sending the URL) are still not listed as actions; a question that was answered is still sometimes shown unanswered (both versions, an older defect); the digest can repeat on-screen wording that the frames cannot confirm ("View, Manage and Allow" on a roles screen).
 - **Limits:** two 10-minute slices, one evaluator model (Haiku) and one run each; "attribution 1 to 5" is large enough to trust, the smaller deltas are within the single-writer noise floor recorded in the ninth proxy experiment. Visual cost: about 76 Sol calls per 10 minutes of video (about 4 minutes wall clock), which scales to the 160-frame cap.
+
+## Grounding, portal honesty, and long-job requeue (2026-12-28)
+
+**Decision.** Keep the owner-chosen claim gate for decisions, risks and concepts. Do not re-adopt rejected prompt experiments (longer summaries, conditions list, stricter tentative wording, coverage-pass/anti-padding) without a new live measurement. Staging Cognito for the portal stays an owner decision.
+
+**Verified by failing tests, then green:**
+- A figure label plus value must ground against the cited line (`Revenue grew 15%` is dropped on `Revenue fell 15 percent`).
+- A speaker name is kept only when that voice spoke a cited line, unless the picture or a person already named the voice.
+- Answer check uses `start_ms >= asked` and excludes the asked span, matching digest grounding.
+- Portal reads throw on MCP `isError`, including JSON `{"error":"..."}` bodies. Writes use the same path.
+- A finished meeting is not analysed again unless a reindex asked for it.
+- A Fargate task that never sees the meeting row puts the id back on `WORK_QUEUE_URL`.
+
+**Live portal (localhost:3000):** Settings shows Bedrock / NIM / Groq / OpenRouter and Sonic / Fish Audio / ElevenLabs; Groq reveals 20B and 120B; Fish and ElevenLabs keys report saved. Restored Bedrock + Sonic after the check. Opening the stored meeting shows `Meeting not found.` rather than a blank success: the row is subject `portal` from 2026-10-20, and local auth bypass reads as `local-dev`.
+
+**Still open:** completeness stuck at 3; claim-gated walkaway; coverage leftover-speech auto-omit; staging portal Origin/Host auth; S3 writes without If-Match; `/v1` CORS `*`; no rate limit; object_key BOLA; local meeting subject mismatch; disconnect notice not live-verified because stopping the API also stopped the local supervisor and portal.
+
+## Coverage honesty, local subject, and integration bounds (2026-12-28)
+
+**Decision.** Leftover speech is a coverage gap, not a fabricated filler omission. Local loads remap a `portal` row to `local-dev`. Shared `derivatives/` fixture keys stay submittable; `uploads/` keys and playback copies do not. S3 ledger writes use If-Match / If-None-Match. `/v1` echoes the request Origin only when it is on the MCP allow list. MCP `tools/call` and `/v1` share a per-subject minute limit (`QUOTIENT_RATE_LIMIT`, default 600) and return `Retry-After: 60` on 429. Claim gating and staging Cognito stay owner decisions. Rejected prompt experiments stay rejected.
+
+**Verified:** worker 401 passed, 1 skipped; API 99; Jev 22; contracts 11; portal 142; tsc clean. Live: home lists the Kollab meeting; the meeting page opens as Needs a check, 1 h 21 min, 3 speakers; Settings still Bedrock + Sonic with Groq, OpenRouter, Fish and ElevenLabs keys saved.
+
+**Still open:** completeness stuck at 3 (needs a live confirming run); claim-gated walkaway; staging portal Origin/Host auth; S3 412 retry after a lost race; CORS allow-list rather than Origin echo; disconnect notice live-unverified; git commit/push blocked on this host.
+
+## CORS allow-list, Retry-After, and disconnect (2026-12-28)
+
+**Decision.** `/v1` echoes a request Origin only when that Origin is already on the MCP allow list. A 429 from `/v1` or `tools/call` includes `Retry-After: 60`. Claim gating and staging Cognito stay owner decisions.
+
+**Verified:** live OPTIONS from `http://127.0.0.1:3000` returns that Origin; live OPTIONS from `https://evil.example` returns no `Access-Control-Allow-Origin`. After restart the Kollab meeting still opens as Needs a check, 1 h 21 min, 3 speakers, and Settings stays Bedrock + Sonic with Groq, OpenRouter, Fish and ElevenLabs keys saved. With the API down and the portal restarted alone, the meeting page shows `Quotient is disconnected. Check your connection and try again.` and a Try again button. Suites: worker 402 passed, 1 skipped; API 99; Jev 22; contracts 11; portal 142; tsc clean.
+
+**Still open:** completeness stuck at 3 (needs a live confirming run); claim-gated walkaway; staging portal Origin/Host auth; SQS ACK before Fargate sees the meeting; git commit/push blocked on this host.
+
+## Lambda waits for the meeting row (2026-12-28)
+
+**Decision.** The SQS handler waits until the stored meeting row is visible before `RunTask`. If the row never appears, the handler raises so the queue retries. Architecture gaps G1 and G3 now describe the S3 ledger and `task_runner.py`.
+
+**Verified:** `tests/worker/test_long_job.py` 12 passed, including a missing row that does not start Fargate and a late row that starts Fargate only after it appears. Worker suite 404 passed, 1 skipped.
+
+## Stored upload cap (2026-12-28)
+
+**Decision.** Submit and ingest refuse a stored recording over 5 GB or a transcript over 50 MB. The signed PUT still does not bind Content-Length; the stored object and the download copy are the enforcement points.
+
+**Verified:** worker 406 passed, 1 skipped; API 101; Jev 22; contracts 11; portal 142; tsc clean. Live meeting still opens; Settings stays Bedrock + Sonic with Groq, OpenRouter, Fish and ElevenLabs keys saved.
+
+## Speaker names from reported speech (2026-12-28)
+
+**Decision.** Without a known name, a walkaway speaker name is kept only when that voice says the name on a cited line that is not solely reported speech, or when another voice addresses them by that name and they then speak a cited reply. "Jamie said the deadline moved" does not name the speaker Jamie, and it does not count as addressing the next voice either. Address-and-reply still names Dr. Casserly.
+
+## Several-speaker action owners (2026-12-28)
+
+**Decision.** When several voices spoke the cited lines, a named owner is kept only when that voice made a first-person promise in those lines. Otherwise no owner is stated. A requester or bystander who merely spoke a cited line is not the owner, and a unique "i can" match is not used to invent one. The API applies the same rule at read time, so a stored meeting stops naming that requester without a new analysis.
+
+**Verified:** worker 408 passed, 1 skipped; API 101; Jev 22; contracts 11; portal 142; tsc clean. Live Kollab overview now shows No owner named on "Book the recurring Tuesday and Friday Kollab reviews" and on "Provide the link and login"; promised owners Liam Le and Bill Kollatos stay.
+
+## Reported speech and decided-by (2026-12-28)
+
+**Decision.** A speaker name is reported speech when a reporting verb appears later in the same sentence, not only in the next 24 characters. `decided_by` is kept only when one voice spoke the cited lines. The API applies the decided-by rule at read time.
+
+**Verified:** worker 410 passed, 1 skipped; API 102; Jev 22; contracts 11; portal 142; tsc clean. Live meeting still opens Needs a check. Settings stays Bedrock + Sonic with Groq, OpenRouter, Fish and ElevenLabs keys saved.
+
+## Long-meeting open and the rate limit (2026-12-28)
+
+**Decision.** The default per-subject minute ceiling is 600, not 120. Kollab stores 2906 spans, so one portal open is `get_meeting` plus 59 `read_graph` pages. Two opens filled the old 120 window, and the next reload returned 429. The portal now waits `Retry-After` once and, if the limit still holds, says to wait a minute instead of blaming the connection.
+
+**Verified:** live reload after two opens showed `This meeting could not be opened. Check your connection and reload the page.` with two `/mcp` 429s. `test_default_rate_limit_allows_two_reads_of_a_long_meeting` failed red on the third allow, then passed after the default moved to 600. Portal `friendlyError("Too many requests.")` failed red, then passed. After restart, 130 live `get_meeting` calls all returned 200, and three Kollab opens in one minute all loaded Needs a check, 1 h 21 min, 3 speakers, with No owner named on the booking and link actions. Settings stays Bedrock + Sonic; Groq, OpenRouter, Fish Audio and ElevenLabs keys remain saved. Suites: worker 411 passed, 1 skipped; API 103; Jev 22; contracts 11; portal 142; tsc clean.
+
+## Cancel stops remaining Pegasus windows (2026-12-28)
+
+**Decision.** A cancelled meeting stops Pegasus before the next upload, invoke, or length continuation. Diarization and frame reading already received `should_stop`; the visual scan did not.
+
+**Verified:** `test_cancelling_stops_remaining_pegasus_windows` failed red (`DID NOT RAISE AnalysisCancelled`), then `tests/worker/test_pegasus.py` 4 passed. The converter timeout test still raced SIGKILL reaping: 2 of 20 diagnostic runs found the grandchild alive immediately and gone 0.5 s later. The test now waits for that pid to disappear. Worker suite 411 passed, 1 skipped.
+
+## Speaker names stay with the same person after voices are renumbered (2026-12-28)
+
+**Decision.** A typed speaker name, a remembered merge, and a stored identity are matched to the new voices by turn overlap when a re-analysis renumbers them. A display copied from an old span id is kept only when that overlap says the line still belongs to the same person.
+
+**Verified:** `test_a_typed_name_stays_on_the_same_person_when_voices_are_renumbered` failed red (`known_names` stayed `{'spk_0': 'Priya Nair'}` after the new first voice was `spk_1`). `test_a_merge_follows_the_same_people_when_voices_are_renumbered` failed red (`['spk_0', 'spk_0']` instead of `['spk_1', 'spk_1']`). `test_a_copied_line_name_does_not_follow_a_reused_span_onto_another_person` failed red because the reused span id kept Priya Nair. After the overlap remap, `tests/worker/test_speaker_lock.py` 6 passed. Suites: worker 414 passed, 1 skipped; API 103; Jev 22; contracts 11; portal 142; tsc clean. After restart the Kollab meeting still opens as Needs a check, 1 h 21 min, 3 speakers, with No owner named on the booking and link actions. Settings stays Bedrock + Sonic with Groq, OpenRouter, Fish and ElevenLabs keys saved.
+
+## Corrected transcript lines survive a new span id (2026-12-28)
+
+**Decision.** A text correction is replayed onto the new span that covers the same time when a re-analysis gives that line a new id. The stored revision then uses the new id.
+
+**Verified:** `test_a_corrected_line_survives_when_reanalysis_changes_the_span_id` failed red (`hello there` instead of `hello there, Priya`). After the overlap remap, that test and the earlier same-id correction test passed. Worker suite 415 passed, 1 skipped.
+
+## Resource reads share the MCP rate limit (2026-12-28)
+
+**Decision.** `resources/read` counts toward the same per-subject minute ceiling as `tools/call`. A short task TTL still does not free a running concurrent slot.
+
+**Verified:** `test_mcp_resources_read_is_rate_limited_per_subject` failed red (third read returned 200). `test_a_short_ttl_does_not_free_a_running_concurrent_slot` passed: eight working submits with a 1-second TTL still refused the ninth. API suite 105 passed. After restart the Kollab meeting still opens as Needs a check, 1 h 21 min, 3 speakers, and the recording loads for playback.
+
+## One-line speaker names and Mermaid integrity (2026-12-28)
+
+**Decision.** A name a person gave one line is replayed onto the new span that covers the same time when a re-analysis gives that line a new id. The downloaded brief loads the pinned Mermaid UMD build with Subresource Integrity.
+
+**Verified:** `test_a_one_line_rename_survives_when_reanalysis_changes_the_span_id` failed red (`None` instead of `Guest`). `test_brief_exports_render_markdown_and_mermaid` failed red because the page still loaded the ESM stub with no integrity hash. After the fixes, worker suite 416 passed, 1 skipped; API suite 105 passed. The live Kollab brief already draws its diagram as inline SVG, so that download does not load the CDN script.
+
+## JWKS lookup no longer stalls other requests (2026-12-28)
+
+**Decision.** Cognito token verification still waits for the key set, but that wait runs on a worker thread. A slow identity provider no longer blocks `/health` or any other request on the same process.
+
+**Verified:** `test_a_slow_jwks_fetch_does_not_stall_health` failed red: `/health` waited 1.507 seconds behind a 1.5 second key-set lookup. After moving verification off the request loop, the API suite passed: 106.
+
+## Portal diagrams use DOMPurify (2026-12-28)
+
+**Decision.** A drawn diagram is sanitised with DOMPurify and the SVG profile before it is inserted. The old hand-written filter kept `<set attributeName="onclick">`.
+
+**Verified:** the new portal test failed red because the cleaned SVG still contained `<set`. After the DOMPurify change, that test passed and the portal suite passed: 143.
+
+## Cancel stops waiting on the Pegasus call already in flight (2026-12-28)
+
+**Decision.** Cancel still lets the current Pegasus HTTP call finish in the background, but the analysis no longer waits for that call before it stops.
+
+**Verified:** `test_cancelling_does_not_wait_for_the_pegasus_call_already_in_flight` failed red: the cancel never raised and the call ran for about two seconds. After the wait loop, that test and the earlier remaining-window cancel test passed.
+
+## Cancel closes the Pegasus HTTP call already in flight (2026-12-28)
+
+**Decision.** A cancelled meeting now closes the Bedrock socket for the Pegasus call that is already outstanding, including while the status line has not arrived yet.
+
+**Verified:** `test_a_cancelled_invoke_closes_the_http_call_already_in_flight` failed red: the post waited about two seconds and then saw the server hang up, without raising `AnalysisCancelled`. After holding the connection socket and closing it on cancel, that test passed.
+
+## Cancel closes the Converse call already in flight (2026-12-28)
+
+**Decision.** A cancelled meeting now passes the stop flag into Converse, so the same socket close used for Pegasus also ends the reasoning call already outstanding.
+
+**Verified:** `test_cancelling_does_not_wait_for_the_converse_call_already_in_flight` failed red: `complete()` ignored cancel and waited about two seconds. `test_respond_forwards_cancel_into_the_http_post` failed red because `respond()` did not pass the stop flag into `_post`. After the wiring, both tests passed and the worker suite passed: 420 passed, 1 skipped.
+
+## Cancel closes Groq, OpenRouter, and NIM calls already in flight (2026-12-28)
+
+**Decision.** A cancelled meeting now closes the HTTP socket for a Groq, OpenRouter, or NIM call that is already outstanding, the same way Bedrock Converse and Pegasus calls close.
+
+**Verified:** `test_a_cancelled_chat_call_closes_the_http_call_already_in_flight` and `test_a_cancelled_nim_call_closes_the_http_call_already_in_flight` failed red: `respond()` did not accept cancel, and the hanging call kept retrying. After both transports forwarded the stop flag into the shared HTTP open, those tests passed.
+
+## Cancel closes Fish and ElevenLabs calls already in flight (2026-12-28)
+
+**Decision.** A cancelled meeting now closes the HTTP socket for a Fish Audio or ElevenLabs chunk that is already outstanding. A cancelled chunk is no longer stored as missing speech.
+
+**Verified:** `test_a_cancelled_fish_call_closes_the_http_call_already_in_flight`, `test_a_cancelled_elevenlabs_call_closes_the_http_call_already_in_flight`, and `test_cancelled_chunk_transcription_is_not_stored_as_missing_speech` failed red: cancel did not raise `AnalysisCancelled`. After both clients used the shared cancellable HTTP open, and chunk transcription re-raised cancel, those tests passed. The Bedrock invoke abort test now starts its cancel clock only after the local server has the request, because IAM signing can take longer than 0.2 s. The converter timeout test waits until the grandchild pid exists before the timeout reaps the group.
+
+## Cancel stops the frame reader and the walkaway (2026-12-28)
+
+**Decision.** A cancelled meeting now stops remaining frame reads, passes the stop flag into the vision call already in flight, and lets a cancelled walkaway leave the quality loop instead of being stored as a missing digest.
+
+**Verified:** `test_cancelling_stops_the_frame_reader_instead_of_skipping_the_rest`, `test_cancelling_does_not_wait_for_the_frame_call_already_in_flight`, and `test_a_cancelled_walkaway_is_not_skipped_as_a_missing_digest` failed red: cancel did not raise `AnalysisCancelled`. After the frame reader and digest path re-raised cancel, those tests passed and the worker suite passed: 428 passed, 1 skipped.
+
+## Opening a meeting no longer says the recording is missing (2026-12-28)
+
+**Decision.** While the player is still resolving the playback URL, the empty player keeps “Loading the recording…”. It says the recording is unavailable only after that resolve finishes with no URL.
+
+**Verified:** live Kollab open showed “The recording isn't available for playback.” for about 700 ms after the speakers appeared, then the video loaded. `a meeting that is still opening the recording does not say playback is missing` failed red: the empty-player copy returned the unavailable sentence while the URL was still resolving. After the copy waited for resolve, that test passed and the portal suite passed: 145.
+
+## Cancel stops Jev ranking and review sort (2026-12-28)
+
+**Decision.** A cancelled meeting now stops Jev walkaway ranking and review-queue sorting, and closes the Jev HTTP call already in flight. A cancelled sort is no longer stored as a Jev miss that keeps the original order.
+
+**Verified:** `test_a_cancelled_review_sort_is_not_kept_as_the_original_order` failed red: `apply_order` swallowed `AnalysisCancelled` and kept the original queue. `test_a_cancelled_walkaway_rank_is_not_left_in_the_original_order` failed red: `rank_digest` ignored the stop flag and ranked anyway. `test_a_cancelled_jev_call_closes_the_http_call_already_in_flight` failed red: the client wrapped the closed socket as `JevFailed`. After Jev used a cancellable HTTP open and the quality loop passed the stop flag into rank and sort, those tests passed. Jev suite: 25 passed. Worker suite: 428 passed, 1 skipped.
+
+## Cancel stops identity fusion (2026-12-28)
+
+**Decision.** A cancelled meeting now stops identity fusion instead of treating the cancelled model call as a miss and finishing projection.
+
+**Verified:** `test_a_cancelled_identity_fusion_is_not_treated_as_a_model_miss` failed red: fusion printed `identity model fusion fallback: AnalysisCancelled` and returned names. After fusion re-raised cancel, that test passed. Worker suite: 429 passed, 1 skipped.
+
+## Cancel stops diarization instead of dropping speakers (2026-12-28)
+
+**Decision.** A cancelled meeting now stops diarization with `AnalysisCancelled`. A cancelled diarizer is no longer treated as a meeting with no speakers.
+
+**Verified:** `test_a_cancelled_diarizer_is_not_treated_as_missing_speakers` failed red: cancel printed `diarization skipped: cancelled` and returned `None`. After cancel raised, that test passed. A timeout still skips diarization.
+
+## Identity projection no longer stalls cancel (2026-12-28)
+
+**Decision.** Projection no longer holds the meeting lock across identity fusion. A finished analysis can check cancel, and a person can stop the meeting while names are still being fused. The meeting stays working until fusion finishes, so cancel is not refused as already finished.
+
+**Verified:** `test_identity_projection_finishes_when_the_reasoner_checks_cancel` failed red: projection did not finish within 2 s because the reasoner's cancel check waited on the lock projection already held. `test_cancel_during_identity_fusion_does_not_wait_for_the_model` failed red: cancel did not return within 1 s. After projection released the lock during fusion, both tests passed. Worker suite: 432 passed, 1 skipped.
+
+## Cancel stops context conversion and Sonic close (2026-12-28)
+
+**Decision.** A cancelled meeting now stops a context-document conversion already in flight, and it does not wait out Sonic session close. A cancelled context load is no longer treated as unread reference material that lets analysis continue.
+
+**Verified:** `test_a_cancelled_converter_is_not_waited_out` failed red: `to_markdown` did not accept `should_stop`. `test_a_cancelled_context_load_is_not_skipped_as_unread` failed red: `_load_context` printed `context skipped: AnalysisCancelled` and returned. `test_cancelling_does_not_wait_for_sonic_close` failed red: close waited 3 s and did not raise. After conversion polled stop and killed the process group, context load re-raised cancel, and Sonic close ran on a side thread, those tests passed. Worker suite: 435 passed, 1 skipped.
+
+## Cancel stops transcript ingest and tool handlers (2026-12-28)
+
+**Decision.** A cancelled meeting now stops HTML transcript conversion and transcript ingest. A cancelled tool handler is no longer treated as a missing result that lets the walkaway keep asking the model.
+
+**Verified:** `test_a_cancelled_html_transcript_is_not_waited_out` failed red: `parse_transcript` ignored cancel and the converter kept running. `test_a_cancelled_transcript_ingest_does_not_keep_reading` failed red: `_ingest_transcript` finished a cancelled meeting. `test_a_cancelled_tool_handler_is_not_treated_as_a_missing_result` failed red: `complete_with_tools` swallowed `AnalysisCancelled`. After transcript ingest passed the stop flag and the tool loop re-raised cancel, those tests passed. Worker suite: 438 passed, 1 skipped.
+
+## Cancel stops a stored-object download (2026-12-28)
+
+**Decision.** A cancelled meeting now stops copying a recording, transcript, or context file from storage. The partial copy is removed, and cancel is not reported as a missing recording.
+
+**Verified:** `test_a_cancelled_download_stops_before_the_object_is_fully_copied` failed red: `download` ignored cancel and kept reading. `test_a_cancelled_fetch_is_passed_into_the_download` failed red: `open_source` did not pass the stop flag. After download checked stop between chunks and ingest passed that flag, those tests passed. Worker suite: 440 passed, 1 skipped.
+
+## Cancel stops media prepare and a cancelled reindex rebuild (2026-12-28)
+
+**Decision.** A cancelled meeting now stops PCM extraction, silence detection, ffprobe, frame extract, window cut, and S3 upload. A cancelled reindex no longer treats reconstruction cancel as a failed rebuild and starts a full assemble.
+
+**Verified:** `test_a_cancelled_pcm_extract_is_not_waited_out` failed red: `write_pcm` ignored cancel and waited on ffmpeg. The silence, probe, frame-extract, upload, and window-cut cancel tests failed the same way. `test_a_cancelled_reindex_does_not_rebuild_the_meeting_from_scratch` covers reconstruction cancel leaving `_run_meeting` instead of falling back to assemble. After those media steps polled stop and killed the process group, and reconstruction re-raised cancel, those tests passed. Worker suite: 447 passed, 1 skipped.
+
+## Credential export no longer stalls signing (2026-12-28)
+
+**Decision.** A hung `aws configure export-credentials` now times out after 4 seconds and signing falls back to the bearer key, instead of holding the credential lock with no limit.
+
+**Verified:** `test_a_hung_credential_export_does_not_stall_signing` failed red: `iam_credentials` was still blocked after 5 s. After the CLI export gained a 4 s timeout, that test passed. Worker suite: 448 passed, 1 skipped.
+
+## Reindex no longer borrows another recording's voices (2026-12-28)
+
+**Decision.** A reindex that has to rebuild turns now replays only the diarization cache keyed by this owner, this recording's audio, and the diarizer settings. It no longer takes the first cached turn list whose last time is within 15 seconds of this meeting.
+
+**Verified:** `test_reindex_does_not_attach_another_recordings_voices_by_duration` failed red: reconstruction attached `spk_9` from a foreign cache file matched only by duration. After lookup used the owner-and-audio cache key, that test passed. `test_reindex_replays_this_recordings_cached_voices` keeps the matching cache. The stored Kollab row has no turns and 148 speech spans without a voice id; several leftover cache files end within 15 seconds of that recording, so the old scan could have attached the wrong voices. Worker suite: 450 passed, 1 skipped.
+
+## Missing model access fails the meeting (2026-12-28)
+
+**Decision.** A denied or unconfigured model call now fails the meeting. It is no longer retried as a bad window, stored as a missing walkaway, skipped as an unread frame, stored as a failed Pegasus window, or treated as an identity-fusion miss.
+
+**Verified:** `test_missing_model_access_is_not_skipped_as_a_missing_digest` failed red: a reindex-style quality run with existing claims swallowed `NotInvocable` and published without a digest. `test_missing_pegasus_access_is_not_stored_as_a_failed_window`, `test_missing_frame_model_access_is_not_skipped_as_an_unread_frame`, and `test_missing_identity_model_access_is_not_treated_as_a_model_miss` failed the same way on their paths. After those paths re-raised `NotInvocable`, the tests passed. Worker suite: 455 passed, 1 skipped.
+
+## Missing model access names the missing service (2026-12-28)
+
+**Decision.** A meeting that fails because a model is denied, missing, unconfigured, or exhausted now tells the person which access is missing. It no longer says only “The analysis could not be completed. Please try again.”
+
+**Verified:** `_public_failure(NotInvocable(..., "AccessDeniedException"))` returned the generic retry sentence. `test_missing_model_access_is_not_reported_as_a_generic_retry` failed red on that sentence. After the closed access codes mapped to plain sentences, that test passed. The portal keeps those sentences: `a missing-model failure keeps the server sentence` failed red with “Something went wrong. Please try again.” Worker suite: 456 passed, 1 skipped. Portal suite: 146 passed.
+
+## Unavailable and unpinned models name the missing model (2026-12-28)
+
+**Decision.** A meeting that fails because the model id is rejected, the prompt role is unpinned, or the model is not ready yet now tells the person what to do. It no longer says only “The analysis could not be completed. Please try again.”
+
+**Verified:** `_public_failure(NotInvocable(..., "ValidationException"))` returned the generic retry sentence. `test_an_unavailable_or_unpinned_model_is_not_reported_as_a_generic_retry` failed red on that sentence. After those closed codes mapped to plain sentences, that test passed. The portal keeps the new not-ready sentence: `a missing-model failure keeps the server sentence` failed red with “Something went wrong. Please try again.” Worker suite: 457 passed, 1 skipped. Portal suite: 146 passed.
+
+## Cancel stops a Groq, OpenRouter, or NIM rate wait (2026-12-28)
+
+**Decision.** A cancelled meeting no longer waits out a full per-key rate window on Groq, OpenRouter, or NIM. The wait now stops as soon as the meeting is cancelled.
+
+**Verified:** A Groq call whose key had already used its minute waited 60.065 s and then continued, even after cancel was set at 0.2 s. `test_a_cancelled_chat_call_does_not_wait_out_the_rate_window` and `test_a_cancelled_nim_call_does_not_wait_out_the_rate_window` failed red with `DID NOT RAISE AnalysisCancelled`. After the wait polled the stop flag, both tests passed, and the same Groq reproduction cancelled in 0.222 s. Worker suite: 459 passed, 1 skipped.
+
+## Cancel stops a Bedrock retry backoff and a Jev Retry-After wait (2026-12-28)
+
+**Decision.** A cancelled meeting no longer waits out a Bedrock 500 backoff or a Jev Retry-After pause. Both waits now stop as soon as the meeting is cancelled.
+
+**Verified:** After the first Bedrock 500, cancel waited 1.809 s and then stopped. After a Jev 429 with Retry-After 5, cancel waited 5.001 s. `test_a_cancelled_bedrock_retry_does_not_wait_out_the_backoff` failed red at 2.02 s. `test_a_cancelled_jev_retry_does_not_wait_out_retry_after` failed red at 5.01 s. After both waits polled the stop flag, those tests passed, and the reproductions cancelled in 0.719 s and 0.217 s. Worker suite: 460 passed, 1 skipped. Jev suite: 26 passed.
+
+## Cancel stops a Sonic frame-pace wait (2026-12-28)
+
+**Decision.** A cancelled meeting no longer waits out a Sonic frame-pace sleep. The wait now stops as soon as the meeting is cancelled. When no stop flag is set, the client still sleeps the full 32 ms pace once, so the existing clock tests keep the same recorded sleeps.
+
+**Verified:** With a frozen clock, the unfixed client slept a growing pace delay and cancelled only after 2.039 s, even though stop was set at 0.3 s. `test_a_cancelled_sonic_stream_does_not_wait_out_the_frame_pace` failed red at 2.04 s. After the pace wait polled the stop flag in 50 ms slices, that test passed. Sonic suite: 21 passed. Worker suite: 461 passed, 1 skipped. Portal suite: 146 passed. Typecheck clean.
+
+## Cancel does not wait for sibling workers (2026-12-28)
+
+**Decision.** When one parallel worker is cancelled, the pool now raises immediately. It no longer waits for the other workers to finish. Those siblings still see the stop flag and stop on their own.
+
+**Verified:** A cancelled worker beside a 2 s sibling raised `AnalysisCancelled` only after 2.004 s. `test_a_cancelled_worker_does_not_wait_for_its_siblings` failed red at 2.01 s. After the pool dropped queued work and returned the cancel at once, that test passed, and the same reproduction cancelled in 0.103 s. Worker suite: 463 passed, 1 skipped.
+
+## A hung purge CLI no longer waits forever (2026-12-28)
+
+**Decision.** Purge now gives each AWS CLI read and write 60 seconds. A hung `get-object` or `put-object` raises instead of holding the operator command with no limit.
+
+**Verified:** A hung fetch waited 3.006 s and then continued. `test_a_hung_purge_fetch_does_not_wait_forever` failed red at 3.00 s. `test_a_hung_purge_store_does_not_wait_forever` failed red with `purge waited out the hung aws cli`. After both calls gained a 60 s timeout, those tests passed. Purge suite: 7 passed. Worker suite: 465 passed, 1 skipped.
+
+## A long-job crash names missing model access (2026-12-28)
+
+**Decision.** A Fargate task that fails outside `_analyze` now stores the same public failure sentence the analysis path uses. A denied model call no longer becomes “The analysis could not be completed. Please try again.”
+
+**Verified:** A task-runner crash with `NotInvocable(..., "AccessDeniedException")` stored the generic retry sentence. `test_a_missing_model_outside_the_analysis_is_not_reported_as_a_generic_retry` failed red on that sentence. After the crash path used `_public_failure`, that test passed, and the same reproduction stored the sign-in sentence. Long-job suite: 13 passed. Worker suite: 466 passed, 1 skipped.
+
+## Cancel stops the next quality stage (2026-12-28)
+
+**Decision.** A cancelled quality run now raises as soon as the stop flag is set. It no longer starts the next stage and treat the cancel as a missing answer.
+
+**Verified:** After the first claim call set the stop flag, the unfixed run still started coverage and printed `coverage supplement batch 1: no answer for 1 spans`. `test_a_cancelled_quality_run_does_not_start_the_next_stage` failed red because `Checking transcript coverage` was in the stage list. After each stage and model call raised `AnalysisCancelled` on stop, that test passed, and the same reproduction cancelled after the claim call without starting coverage. Worker suite: 467 passed, 1 skipped.
+
+## Reindex recovers missing turns from this recording (2026-12-28)
+
+**Decision.** When a recording meeting has no stored turns, a reindex now diarizes that recording again, maps the new voices onto the ids already on the labeled lines, and fills only the unlabeled lines that overlap a recovered turn. The recovered turns are cached, so the next reindex replays them. A line that still overlaps no turn stays unnamed.
+
+**Verified:** `test_reindex_diarizes_again_when_stored_turns_are_missing` failed red because the second line stayed unnamed. `test_reindex_caches_a_fresh_diarization_and_keeps_the_existing_voice_ids` failed red because the second reconstruct diarized again. After the reconstruct path diarized, remapped, and cached, both tests passed. A stored Kollab reconstruct then recovered 1,233 turns and 14 voices. The 148 unlabeled lines stayed unlabeled: 146 of them sit in gaps between labeled lines, and none of those 148 overlapped a recovered turn. A second reconstruct replayed the cache and returned the same 1,233 turns. Worker suite: 469 passed, 1 skipped.
+
+## A denied AWS sign-in names the sign-in (2026-12-28)
+
+**Decision.** A denied or expired AWS call now tells the person to sign in again. It no longer asks for a blind retry when the failure arrived as `AccessDeniedException`, `UnrecognizedClientException`, `HTTP401`, or `HTTP403`.
+
+**Verified:** `_public_failure` returned the generic retry sentence for those four failures. `test_a_denied_aws_sign_in_is_not_reported_as_a_generic_retry` failed red on the generic sentence. After those codes mapped to the sign-in sentence, that test passed. Worker suite: 470 passed, 1 skipped.
+
+## A missing analysis contract is not a missing recording (2026-12-28)
+
+**Decision.** A missing contract registry now says the analysis contracts are not available. It no longer says the recording could not be found.
+
+**Verified:** `_public_failure(RegistryMissing("meeting.digest.v1"))` returned `The recording could not be found.` `test_a_missing_registry_is_not_reported_as_a_missing_recording` failed red on that sentence. After `RegistryMissing` was mapped before the recording fallback, that test passed. Worker suite: 471 passed, 1 skipped. Portal suite: 146 passed. Typecheck clean.
+
+## A busy, oversized, or mis-pinned analysis names the condition (2026-12-28)
+
+**Decision.** An oversized prompt, a busy model host, a temporary outage, and a pin mismatch now name that condition. They no longer ask for a blind retry.
+
+**Verified:** Those four failures returned `The analysis could not be completed. Please try again.` `test_a_busy_or_oversized_analysis_is_not_reported_as_a_generic_retry` failed red on the oversized sentence. After the mapping, that test passed. Worker suite: 472 passed, 1 skipped. Portal suite: 146 passed. Typecheck clean.
+
+## A model-host outage or skipped pass names the condition (2026-12-28)
+
+**Decision.** After retries, a model-host 500, 502, 503, or 529, an `InternalServerException`, and a `ModelErrorException` now name a temporary outage. A skipped required lens pass now says the analysis did not finish every required pass. Neither asks for a blind retry.
+
+**Verified:** Those failures returned `The analysis could not be completed. Please try again.` `test_a_model_host_outage_or_skipped_pass_is_not_reported_as_a_generic_retry` failed red on the host sentence. After the mapping, that test passed. Worker suite: 473 passed, 1 skipped. Portal suite: 146 passed. Typecheck clean.
+
+## A storage outage is not a missing recording (2026-12-28)
+
+**Decision.** A missing stored object still says the recording could not be found. Any other storage read failure now says the recording could not be read from storage. The download no longer wraps an outage as `FileNotFoundError`.
+
+**Verified:** A storage `InternalError` raised `FileNotFoundError: the uploaded recording could not be read from storage`, and `_public_failure(StorageUnavailable(...))` returned `The analysis could not be completed. Please try again.` `test_a_storage_outage_is_not_reported_as_a_missing_recording` failed red on both routes. After the split, those tests passed. Worker suite: 475 passed, 1 skipped. Portal suite: 146 passed. Typecheck clean.
+
+## An empty recording is not a missing recording (2026-12-28)
+
+**Decision.** An empty stored recording now says the recording is empty. A missing file still says the recording could not be found.
+
+**Verified:** `_public_failure(FileNotFoundError("the uploaded recording is empty"))` returned `The recording could not be found.` `test_an_empty_recording_is_not_reported_as_a_missing_recording` failed red on that sentence. After the mapping, that test passed. Worker suite: 476 passed, 1 skipped. Portal suite: 146 passed. Typecheck clean.
+
+## A cancelled analysis is not recorded as a failure (2026-12-28)
+
+**Decision.** `AnalysisCancelled` is not a meeting failure. `_analyze` now leaves the row as cancel already wrote it. A cancelled first run is no longer marked failed, and a cancelled reindex no longer stores a generic reindex error.
+
+**Verified:** A working meeting whose analysis raised `AnalysisCancelled` ended `failed` with `The analysis could not be completed. Please try again.` A working reindex that raised the same error stored that sentence as `reindex_error`. `test_a_cancelled_analysis_is_not_recorded_as_a_failure` and `test_a_cancelled_reindex_is_not_recorded_as_a_failed_reindex` failed red on those outcomes. After `_analyze` returned on `AnalysisCancelled`, both tests passed. Worker suite: 478 passed, 1 skipped. Portal suite: 146 passed. Typecheck clean.
+
+## A lens that opens another meeting's span fails closed (2026-12-28)
+
+**Decision.** A lens that opens a span whose `meeting_id` is not this meeting, or that calls a tool other than `open_span`, now fails the meeting. It is no longer skipped as `not_evaluated`. Model schema misses are still retried in `_once` and can still become `not_evaluated`. A foreign-span failure now names the foreign evidence. Any other rejected analysis output now names the required format.
+
+**Verified:** A lens opening a span from meeting `other` returned every dimension as `not_evaluated`. `test_a_lens_that_opens_another_meetings_span_fails_closed` failed red with `DID NOT RAISE SchemaRejected`. After `_BudgetModel.complete` re-raised `SchemaRejected`, that test passed. `_public_failure(SchemaRejected("evidence span meeting_id does not match this meeting"))` returned the generic retry sentence; `test_a_foreign_evidence_span_is_not_reported_as_a_generic_retry` failed red on that sentence, then passed after the mapping. Worker suite: 480 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## Missing Fish or ElevenLabs access is not stored as missing speech (2026-12-28)
+
+**Decision.** A Fish or ElevenLabs chunk that fails because the key is missing, or because every key was exhausted, now fails the meeting. It is no longer stored as an omitted speech span.
+
+**Verified:** `transcribe_chunks` with `NotInvocable("scribe", "fish-unavailable")` returned one omitted speech span. `test_missing_speech_access_is_not_stored_as_missing_speech` failed red with `DID NOT RAISE NotInvocable`. After the chunk loop re-raised `NotInvocable`, that test passed. Worker suite: 481 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A missing Groq or OpenRouter key fails the meeting (2026-12-28)
+
+**Decision.** A missing Groq or OpenRouter key now fails the meeting. It is no longer retried and skipped as a missing walkaway, chart, lens, frame, or screen reading.
+
+**Verified:** A quality run whose model raised `ChatUnavailable("No Groq key is configured.")` skipped the digest and the chart and returned a gate result. `test_a_missing_chat_key_is_not_skipped_as_a_missing_digest` failed red with `DID NOT RAISE ChatUnavailable`. After `ChatUnavailable` was re-raised with `NotInvocable`, that test passed. Worker suite: 482 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A missing NIM key fails the meeting (2026-12-28)
+
+**Decision.** A missing NVIDIA NIM key now fails the meeting. It is no longer retried and skipped as a missing walkaway, chart, lens, frame, or screen reading.
+
+**Verified:** A quality run whose model raised `NimUnavailable("No NVIDIA NIM key is configured.")` skipped the digest and the chart and returned a gate result. `test_a_missing_nim_key_is_not_skipped_as_a_missing_digest` failed red with `DID NOT RAISE NimUnavailable`. After `NimUnavailable` was re-raised with `NotInvocable` and `ChatUnavailable`, that test passed. Worker suite: 483 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A missing Bedrock key fails the meeting (2026-12-28)
+
+**Decision.** Missing Bedrock credentials now fail the meeting and name the missing Bedrock access. They are no longer a generic retry, and a quality call no longer skips the walkaway when that failure arrives as `BedrockUnavailable`.
+
+**Verified:** `_public_failure(RuntimeError("Bedrock API key is not configured"))` returned `The analysis could not be completed. Please try again.` `Transport()` with no key and no AWS credentials raised `RuntimeError`. A quality run whose model raised `BedrockUnavailable` skipped the digest and the chart. `test_a_missing_bedrock_key_is_not_reported_as_a_generic_retry`, `test_missing_bedrock_credentials_raise_bedrock_unavailable`, and `test_a_missing_bedrock_key_is_not_skipped_as_a_missing_digest` failed red on those outcomes. After the typed error, the mapping, and the re-raise, those tests passed. Worker suite: 486 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A storage upload failure names the storage condition (2026-12-28)
+
+**Decision.** An upload that fails because the AWS session expired, or because the credentials lack permission, now names the sign-in. An unreachable store or any other upload failure now says the recording could not be stored. A missing bucket or incomplete local storage keys now says storage is not set up. None of these ask for a blind retry, and none leak the CLI text.
+
+**Verified:** Those six upload failures all returned `The analysis could not be completed. Please try again.` `test_a_storage_upload_failure_is_not_reported_as_a_generic_retry` failed red on the expired-session sentence. After the mapping, that test passed. Worker suite: 487 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## Nothing transcribed names the missing speech (2026-12-28)
+
+**Decision.** When every transcription window is rejected and the last error is not a sign-in, timeout, or host failure, the meeting now says no speech could be transcribed. The portal keeps that sentence instead of replacing it with a generic failure. A wrapped Sonic 403 still names the sign-in.
+
+**Verified:** `_public_failure(RuntimeError("nothing could be transcribed: vendor closed the stream"))` returned `The analysis could not be completed. Please try again.` The portal replaced `No speech could be transcribed from this recording. Check that it has clear audio and try again.` with `Something went wrong. Please try again.` `test_nothing_transcribed_is_not_reported_as_a_generic_retry` and the portal sentence test failed red on those outcomes. After the mapping and the portal allow-list, those tests passed. Worker suite: 488 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A missing recording duration is recovered from streams or packets (2026-12-28)
+
+**Decision.** If `format.duration` is missing, the clock now comes from the longest stream duration, then from the last packet time. The meeting fails only when no positive duration remains. A remaining duration miss, and a file with neither audio nor video, now say the file is not a readable recording.
+
+**Verified:** A 3-second clip whose header duration was removed raised `ffprobe did not report a duration`. `readable_duration_ms(path, 0)` returned 0. Both duration failures returned the generic retry sentence. `test_a_missing_header_duration_uses_the_stream_clock`, `test_a_file_with_no_declared_duration_still_reads_packet_times`, and `test_a_missing_duration_is_not_reported_as_a_generic_retry` failed red on those outcomes. After stream and packet recovery, the same clip recovered 3000 ms from streams and 3195 ms from packets. Worker suite: 491 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## An unfinished picture scan names the unfinished analysis (2026-12-28)
+
+**Decision.** When Pegasus keeps returning a length finish past the continuation ceiling, the meeting still fails closed. The public sentence now says the picture analysis did not finish, and the portal keeps that sentence.
+
+**Verified:** A transport that always returned `finishReason: length` marked the scan incomplete. `_public_failure(RuntimeError("Pegasus length continuation did not finish"))` returned `The analysis could not be completed. Please try again.` The portal replaced the new sentence with `Something went wrong. Please try again.` `test_an_unfinished_picture_scan_is_not_reported_as_a_generic_retry` and the portal sentence test failed red on those outcomes. After the mapping and the portal allow-list, those tests passed. Worker suite: 493 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## Sonic HTTP/2 negotiation fails the meeting instead of reporting missing speech (2026-12-28)
+
+**Decision.** An HTTP/2 negotiation failure is permanent. Sonic now fails the meeting on the first open instead of retrying every window. The public sentence says the analysis service is temporarily unavailable, including when the failure was wrapped as missing speech.
+
+**Verified:** A transport that always raised `Bedrock did not negotiate HTTP/2 for Sonic` opened 6 times, then raised `nothing could be transcribed: Bedrock did not negotiate HTTP/2 for Sonic`. `_public_failure` of that wrapped error returned the no-speech sentence. `test_an_http2_negotiation_failure_fails_the_meeting_instead_of_retrying_windows` failed red on 6 opens. `test_an_http2_negotiation_failure_is_not_reported_as_missing_speech` failed red on the generic retry sentence. After the permanent check and the mapping, the same transport opened once and both public routes returned the unavailable sentence. Worker suite: 495 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A spending-cap deny names the cap instead of a sign-in (2026-12-28)
+
+**Decision.** An explicit `BedrockBudgetHardCapDeny` is no longer reported as a failed sign-in. Sonic keeps that marker on a 403, and the public sentence names the spending cap. A normal 403 still asks the person to sign in again. Lifting the cap remains the owner's decision.
+
+**Verified:** A Sonic 403 whose body named `BedrockBudgetHardCapDeny` still raised `sonic HTTP 403: check the configured AWS identity...`. `_public_failure` of that deny, and of a Converse `AccessDeniedException` naming the same policy, returned the sign-in sentence. `test_sonic_budget_cap_deny_is_not_reported_as_a_sign_in_problem` and `test_a_budget_cap_deny_is_not_reported_as_a_sign_in_failure` failed red on those outcomes. The portal replaced the new sentence with `Something went wrong. Please try again.` After the Sonic marker, the mapping, and the portal allow-list, those tests passed. Worker suite: 497 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A cancelled or failed analysis is no longer logged as completed (2026-12-28)
+
+**Decision.** The long-job runner and the on-demand worker now read the stored meeting status after analysis. `ready` and `needs_review` still log a completed analysis. `cancelled` and `failed` log a stop with that status.
+
+**Verified:** A cancelled meeting and a failed meeting both printed `long-job worker completed analysis` and the on-demand worker printed the same for a cancelled meeting. `test_a_cancelled_or_failed_analysis_is_not_logged_as_completed` and `test_the_handler_does_not_log_a_cancelled_analysis_as_completed` failed red on those lines. After the status check, a cancelled meeting logs `stopped analysis ... cancelled`, a failed meeting logs `failed`, and a ready meeting still logs `completed analysis`. Worker suite: 499 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A queued claim in the brief names the review claim instead of a generic retry (2026-12-28)
+
+**Decision.** When a queued claim enters the brief, the meeting now fails with a sentence that names that unpublished review claim. The earlier specific fail was overwritten by `_public_failure`, which treated the same `RuntimeError` as a generic retry.
+
+**Verified:** `_public_failure(RuntimeError("a queued claim entered the brief"))` returned `The analysis could not be completed. Please try again.` `_analyze` of a meeting whose run raised that error stored the same generic sentence. `test_a_queued_claim_in_the_brief_is_not_reported_as_a_generic_retry` and `test_a_queued_claim_failure_keeps_its_sentence` failed red on those outcomes. The portal replaced the new sentence with `Something went wrong. Please try again.` After the mapping and the portal allow-list, those tests passed, and the same reproduction stored `The analysis published a claim that still needs review. Start the analysis again.` Worker suite: 501 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A rejected portal chart no longer fails a finished analysis (2026-12-28)
+
+**Decision.** Portal charts are an extra, the same as the quality-loop chart. If the worker table is rejected, the meeting keeps the walkaway and stores no charts.
+
+**Verified:** `_project` of a finished analysis whose speech span ran from 2000 ms to 1000 ms raised `ChartRejected: span s1 interval is inverted`. The row stayed `working` and the digest stayed empty. `test_a_rejected_portal_chart_does_not_fail_a_finished_analysis` failed red on that raise. After the skip, the same projection stored `needs_review`, kept the digest, and stored no charts. Worker suite: 502 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## Portal chart projection no longer stalls cancel (2026-12-28)
+
+**Decision.** Projection now builds the portal charts before it takes the meeting lock. A person can stop the meeting while that table is still being built. A rejected chart still stores no charts and keeps the walkaway.
+
+**Verified:** A chart build that slept 1 s made `cancel` wait 1.022 s. `test_cancel_during_portal_charts_does_not_wait_for_the_table` failed red: cancel did not return within 0.5 s. After the charts were built before the lock, the same reproduction returned cancel in 0.001 s and the meeting stayed cancelled. Worker suite: 503 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A portal chart with a missing span time no longer fails a finished analysis (2026-12-28)
+
+**Decision.** Portal charts stay an extra. If the worker table cannot be built, including when a span has no start time, the meeting keeps the walkaway and stores no charts. Cancel still stops the meeting.
+
+**Verified:** `_project` of a finished analysis whose speech span had `start_ms` `None` raised `TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'`. The row stayed `working` and the digest stayed empty. `test_a_portal_chart_with_a_missing_span_time_does_not_fail_a_finished_analysis` failed red on that raise. After any chart failure stored no charts, the same projection stored `needs_review`, kept the digest, and stored no charts. Worker suite: 504 passed, 1 skipped. API: 106. Jev: 26. Contracts: 11. Portal: 146. Typecheck clean.
+
+## A merged voice id still names the kept person (2026-12-28)
+
+**Decision.** After identity fusion keeps one voice for a person, leftover ids in claims, findings, synthesis, gaps, omissions, charts, and the digest are rewritten to the kept id. The portal then names that person, including on gap reasons. A stored meeting does not need a reindex for that rename.
+
+**Verified:** Live Kollab Evidence showed `Speaker 10 wants Maddie to tell Speaker 10 what Maddie likes and dislikes` and `Speaker hypothesis Speaker 1 will try it independently`. The stored claims were `spk_9 wants Maddie...` and `Speaker hypothesis spk_0 will try it independently`, while fusion had already merged those voices into Bill Kollatos and Liam Le. `project_meeting` left `spk_0` in the claim text. `test_a_merged_voice_id_still_names_the_kept_person` failed red on that leftover id. After the remap, the same projection rewrote the ids and the portal named the kept person. Gap reasons still showed `spk_2` and `Spk_4` until those rows were remapped and `readable()` named them. Live Evidence then showed `what Liam Le can do` and no raw `spk_` ids. Worker suite: 505 passed, 1 skipped. API: 107. Jev: 26. Contracts: 11. Portal: 148. Typecheck clean.
+
+## A named person is not still called Speaker or a hypothesis (2026-12-28)
+
+**Decision.** Once a voice id has become a settled name, Evidence and the brief drop a leading `Speaker` or `Speaker hypothesis` before that name. `The speaker` stays ordinary English. An unnamed voice still reads as `Speaker N`.
+
+**Verified:** Live Kollab Evidence showed `Speaker hypothesis Liam Le will try it independently` and `Speaker Bill Kollatos proposes doing the activity every two or three days`. The stored claims were `Speaker hypothesis spk_0...` and `Speaker spk_1...`. `present.test.ts` failed red expecting `Liam Le will try it independently`. After `readable()` dropped the prefix, live Evidence showed `Liam Le will try it independently` and `Bill Kollatos proposes doing the activity every two or three days`, and `The speaker plans to deploy to a live system` stayed. The brief test failed red on `Speaker hypothesis Priya (lead)`. `project_meeting` then dropped the same prefix before a remaining voice id, so the projected claim is `spk_4 will try it independently`. Worker suite: 505 passed, 1 skipped. API: 107. Jev: 26. Contracts: 11. Portal: 148. Typecheck clean.
+
+## The supporting evidence panel names the settled person (2026-12-28)
+
+**Decision.** The evidence panel names a cited line the same way the transcript does: a typed label first, then the settled display name, then `Speaker N`. A voice the meeting already named is not shown as `Speaker N` just because nobody typed that name.
+
+**Verified:** Live Kollab Evidence opened `Bill Kollatos proposes keeping the scope` and the panel showed `Speaker 9 · 29:54`. The cited span was `spk_8` with `speaker_display` `Bill Kollatos` and no typed label. `present.test.ts` failed red (`Speaker 9` instead of `Bill Kollatos`). After `speakerText()` used the display name and the panel used the names map, the same click showed `Bill Kollatos · 29:54`, `Liam Le will try it independently` showed `Liam Le · 1:20:38`, and transcript `Play from 0:04` showed `Liam Le · 0:04`. Unnamed transcript lines stayed `Unnamed speaker`. Worker suite: 505 passed, 1 skipped. API: 107. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Downloaded action lists name the settled person (2026-12-28)
+
+**Decision.** The CSV and Excel action lists name a settled person the same way the brief does. A leftover `Spk_8` or `spk_8` in an action statement becomes that person's name. An unnamed voice still reads as `Speaker N`. The stored graph keeps the machine ids.
+
+**Verified:** Live Kollab `actions.csv` contained `Spk_8 wants to see screens and manuals.` and `spk_8 wants Maddie to tell spk_8 what Maddie likes and dislikes.` `test_downloaded_action_lists_name_the_settled_person` failed red on that leftover id. After the export named those statements, the live MCP download printed `Bill Kollatos wants to see screens and manuals.` and `Bill Kollatos wants Maddie to tell Bill Kollatos what Maddie likes and dislikes.`, with no leftover `spk_` ids in the CSV or Excel sheet. The portal Downloads page reported both files downloaded. Overview still named Bill Kollatos and Liam Le, and `No owner named` stayed on the several-speaker actions. Worker suite: 505 passed, 1 skipped. API: 108. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Public analysis findings name the settled person (2026-12-28)
+
+**Decision.** `GET /v1/jobs/{id}/analysis` names a settled person in finding text. An unnamed voice, or a voice whose meeting is already gone, reads as `Speaker N`. The stored MCP graph keeps the machine ids. A later change names assignee, asked-by, and decided-by on the same analysis.
+
+**Verified:** Live `GET /v1/jobs/ae68b43ca0166675334cc7c9/analysis` returned `Spk_0 says improving the lookup is next and that they are still working on the improvement.` and `spk_0 prefers working on a real scenario.` That meeting had already been deleted, so the cached result was the only remaining copy. `test_public_analysis_findings_name_the_settled_person` failed red on `Spk_8 says they will send the item out.` `test_cached_public_analysis_does_not_keep_a_voice_id_after_the_meeting_is_gone` failed red on the cached `Spk_0` sentence. After naming, the live GET printed `Speaker 1 says improving the lookup is next...` and `Speaker 1 prefers working on a real scenario.`, with 0 leftover `spk_` ids in finding text. Stored Kollab `project_result` findings named `Bill Kollatos says they will send the item out.` with 0 leftover ids. Worker suite: 505 passed, 1 skipped. API: 110. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Public analysis names who decided, owned, and asked (2026-12-28)
+
+**Decision.** `GET /v1/jobs/{id}/analysis` names a settled person on `decided_by`, `assignee`, and `asked_by`. An unnamed voice, or a voice whose meeting is already gone, reads as `Speaker N`. The graph still maps `speaker_hypothesis_id` to a name. The MCP digest still keeps assignee as a voice id.
+
+**Verified:** Live `GET /v1/jobs/ae68b43ca0166675334cc7c9/analysis` returned `decided_by: spk_4`, `assignee: spk_2`, and `asked_by: spk_4`. Graph GET for that deleted meeting was 404. `test_public_analysis_names_the_settled_person_on_owner_fields` failed red on `decided_by == spk_8`. After naming, the live GET printed `Speaker 5` and `Speaker 1` on those fields, with 0 leftover ids. Stored Kollab `project_result` named action owners `Liam Le` and `Bill Kollatos`, and questions `asked_by` `Bill Kollatos`. Worker suite: 505 passed, 1 skipped. API: 111. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A finished job whose meeting is gone says the graph is gone (2026-12-28)
+
+**Decision.** `GET /v1/jobs/{id}/graph` on a finished job whose meeting row is gone answers 404 with `The graph is no longer on this server.` An unknown job id still answers `Job not found.` The cached analysis and transcript stay readable.
+
+**Verified:** Live `GET /v1/jobs/ae68b43ca0166675334cc7c9` and `/analysis` returned 200, while `/graph` returned 404 `Job not found.`, the same sentence as an unknown job id. `test_graph_of_a_finished_job_says_the_graph_is_gone_when_the_meeting_is_gone` failed red on that sentence. After the change, the live graph GET printed `The graph is no longer on this server.`, the job and analysis stayed 200, and an unknown job id still printed `Job not found.` Worker suite: 505 passed, 1 skipped. API: 112. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A brief with no digest names the settled person (2026-12-28)
+
+**Decision.** When `brief.html` or `brief.pdf` has no digest, the download names a settled person in synthesis sentences, action statements, and omission reasons. An unnamed voice reads as `Speaker N`. The stored graph keeps the machine ids. A meeting that already has a digest still uses the digest brief.
+
+**Verified:** Stored Kollab projected with `digest` removed rendered `brief.html` and `brief.pdf` with 13 leftover ids, sample `Spk_4 wants a list of questions and wants to send them.` `test_a_brief_without_a_digest_names_the_settled_person` failed red on that unnamed sentence. After naming, the same no-digest projection printed `Liam Le wants a list of questions and wants to send them.`, with 0 leftover ids in HTML and PDF. Live Kollab, which has a digest, still downloaded a brief with 0 leftover ids and named Bill Kollatos and Liam Le. The portal Downloads page reported `Brief (web page) downloaded`. Overview still named Bill Kollatos, Liam Le, and Ly Ho, and `No owner named` stayed on the several-speaker actions. Worker suite: 505 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cached quality result still honours cancel (2026-12-28)
+
+**Decision.** A quality run attaches the cancel flag before it looks up a cached walkaway. If the meeting is already stopped, the run raises `AnalysisCancelled` instead of returning the cache. Identity fusion after that cache hit can still see the stop.
+
+**Verified:** A cache hit printed `should_stop_attached False`. `test_a_cached_quality_result_still_honours_cancel` failed red on that unset flag. After the change, the same cache hit attached the flag, and a cancelled cache hit raised `AnalysisCancelled`. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 506 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Cached ingest stages still honour cancel (2026-12-28)
+
+**Decision.** A cancelled meeting stops before Sonic replays a saved segment, and before a cached Pegasus scan, diarization, frame reading, or context conversion is returned. Prepare that finishes after cancel also stops before those stages start.
+
+**Verified:** A cancelled Sonic cache replay finished with 3 spans and opened 0 sessions. Assemble after PCM cancel still returned cached diarization, Pegasus, and frames. `test_a_cached_sonic_replay_still_honours_cancel` and `test_a_cached_ingest_stage_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same cancelled Sonic replay raised, and each cached ingest stage raised. `test_a_cached_context_conversion_still_honours_cancel` covers the sibling context cache. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. After restart, Overview still named Bill Kollatos, Liam Le, and Ly Ho, leftover `spk_` ids were 0, and the video readyState was 4. Worker suite: 511 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled reindex still honours cached and fresh turns (2026-12-28)
+
+**Decision.** A reindex that recovers speaker turns stops when the meeting is cancelled, including after a cached diarization hit and after a fresh diarization finishes.
+
+**Verified:** Cancel after PCM still returned cached turns `[(0, 1000, 'spk_0')]`. Cancel after a fresh diarization also returned those turns. `test_a_cached_reindex_turn_lookup_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, both the cache lookup and the fresh diarization raised. Live Kollab was not reindexed, because the Bedrock budget cap is still an owner decision. Worker suite: 513 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled transcript ingest does not write source or names (2026-12-28)
+
+**Decision.** If a transcript meeting is cancelled after the file is read, the worker does not write the finished source block or the names from the file. Analysis also stops before identity and quality.
+
+**Verified:** Cancel after transcript assemble still wrote `source.kind transcript` and `speaker_names` `Maya Chen` onto the cancelled row. `test_a_cancelled_transcript_ingest_does_not_write_source_or_names` failed red because `AnalysisCancelled` was not raised. After the change, the same cancel raised, source stayed pending, and no names were stored. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 514 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled context load does not mark documents ready (2026-12-28)
+
+**Decision.** If a meeting is cancelled after the reference files finish loading, the worker does not write those files as ready. A load that fails after cancel also leaves the pending items alone.
+
+**Verified:** Cancel after `load_library` still wrote context item status `ready` onto the cancelled row and returned the library. A failed load after cancel wrote `failed`. `test_a_cancelled_context_load_does_not_mark_documents_ready` failed red because `AnalysisCancelled` was not raised. `test_a_cancelled_context_load_does_not_mark_documents_unread` failed red because the item became `failed`. After the change, the ready path raised and left the item pending, and the unread path left the item pending. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 516 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Assemble still honours cancel after the parallel ingest stages (2026-12-28)
+
+**Decision.** After Sonic, diarization, and the picture stages finish, assemble stops if the meeting is already cancelled. It does not clamp times or attach speakers on a stopped meeting.
+
+**Verified:** Cancel at the end of Sonic still returned a ledger with turns `[(0, 1000, 'spk_0')]`. `test_assemble_still_honours_cancel_after_parallel_stages` failed red because `AnalysisCancelled` was not raised. After the change, the same cancel raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 517 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A quality cache lookup still honours cancel (2026-12-28)
+
+**Decision.** After a quality cache lookup, the run stops if the meeting is already cancelled. It does not return the cached walkaway.
+
+**Verified:** A cache lookup that set the stop flag still returned `{'cached': True}`. `test_a_quality_cache_lookup_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same lookup raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 518 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A Sonic cache lookup still honours cancel (2026-12-28)
+
+**Decision.** After a Sonic transcript cache lookup, transcription stops if the meeting is already cancelled. It does not rebuild the saved lines.
+
+**Verified:** A cache lookup that set the stop flag still printed `sonic sonic-0: replayed 1 saved lines`. `test_a_sonic_cache_lookup_still_honours_cancel` first passed because the next segment still raised; the test was tightened to assert that `_replay` was not called, then failed red on one replay. After the change, the lookup raised and `_replay` was not called. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 519 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A context cache read still honours cancel (2026-12-28)
+
+**Decision.** After a cached or fresh context conversion is read, the loader stops if the meeting is already cancelled. It does not accept that document.
+
+**Verified:** A cache read that set the stop flag still returned 1 ready document. `test_a_context_cache_read_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same read raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 520 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A plain file read still honours cancel (2026-12-28)
+
+**Decision.** After a plain transcript or context file is read, the worker stops if the meeting is already cancelled. It does not parse or return that text.
+
+**Verified:** A plain context read that set the stop flag still returned the converted notes. A plain transcript read that set the stop flag still returned a finished Transcript. `test_a_plain_context_read_still_honours_cancel` and `test_a_plain_transcript_read_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, both reads raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 522 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A transcript parse still honours cancel (2026-12-28)
+
+**Decision.** After a transcript file is parsed, the worker stops if the meeting is already cancelled. It does not return the finished lines.
+
+**Verified:** Cancel during `parse_text` still returned a Transcript with 2 utterances. `test_a_transcript_parse_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same parse raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 523 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Transcript assemble still honours cancel after the spans are built (2026-12-28)
+
+**Decision.** After a transcript ledger is built, assemble stops if the meeting is already cancelled. It does not return that ledger.
+
+**Verified:** Cancel during ledger construction still returned a ledger with 2 spans. `test_assemble_transcript_still_honours_cancel_after_spans` failed red because `AnalysisCancelled` was not raised. After the change, the same cancel raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 524 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled context conversion does not write the cache (2026-12-28)
+
+**Decision.** If a meeting is cancelled after a reference file is converted, the worker does not write that conversion into the cache.
+
+**Verified:** Cancel after `to_markdown` still wrote the conversion cache file. `test_a_cancelled_context_conversion_does_not_write_the_cache` failed red because the cache file existed after `AnalysisCancelled`. After the change, the same cancel raised and left no cache file. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 525 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled ingest stage does not write the artifact cache (2026-12-28)
+
+**Decision.** If a meeting is cancelled after diarization, the picture scan, or the frame scan finishes, the worker does not write that stage into the artifact cache.
+
+**Verified:** Cancel after live diarization still wrote the diarization cache. `test_a_cancelled_ingest_stage_does_not_write_the_cache` failed red on diarization, Pegasus, and frames because the cache file existed after `AnalysisCancelled`. After the change, each cancel raised and left no cache file. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 528 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled Sonic segment does not write the transcript cache (2026-12-28)
+
+**Decision.** If a meeting is cancelled after a Sonic segment finishes, the worker does not write that segment into the transcript cache.
+
+**Verified:** Cancel after the first Sonic segment still wrote cache key `sonic-0`. `test_a_cancelled_sonic_segment_does_not_write_the_cache` failed red because the cache file existed after `AnalysisCancelled`. After the change, the same cancel raised and left no cache file. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 529 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled meeting row does not wait out the rest of the runner pause (2026-12-28)
+
+**Decision.** While the worker waits for a stored meeting, it returns as soon as that row appears, including a cancelled row. It does not sleep out the rest of the pause.
+
+**Verified:** A cancelled row that appeared 0.15s into a 1.0s pause still made `wait_for_meeting` return after 1.005s. `test_wait_for_meeting_returns_when_a_cancelled_row_appears_during_the_pause` failed red because the wait took 1.001s. After the change, the same wait returned in 0.204s. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 530 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A remote cancelled meeting row is synced before the runner pause (2026-12-28)
+
+**Decision.** While the worker waits for a stored meeting, it syncs the remote row before and during the pause. It does not sleep out the pause before looking at a meeting that is already stored elsewhere.
+
+**Verified:** A cancelled row already stored remotely still made `wait_for_meeting` return after 1.063s with a 1.0s pause. `test_wait_for_meeting_syncs_a_remote_cancelled_row_without_waiting_out_the_pause` failed red because the wait took about 1.1s. After the change, the same wait returned immediately. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 531 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A cancelled diarizer does not wait out the one-second poll (2026-12-28)
+
+**Decision.** If a meeting is cancelled while the diarizer is running, the worker stops that process without waiting out the one-second poll.
+
+**Verified:** Cancel already set before the diarizer wait still took 1.007s to raise `AnalysisCancelled`. `test_a_cancelled_diarizer_does_not_wait_out_the_poll` failed red because the wait took about 1.0s. After the change, the same cancel raised in 0.009s. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 532 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A diarizer read still honours cancel (2026-12-28)
+
+**Decision.** After the diarizer turns file is read, the worker stops if the meeting is already cancelled. It does not return those turns.
+
+**Verified:** Cancel during the turns file read still returned one speaker turn. `test_a_diarizer_read_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same read raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 533 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Frame merge still honours cancel (2026-12-28)
+
+**Decision.** While cached or live frame readings are merged into screens, the worker stops if the meeting is already cancelled. It does not return those screens.
+
+**Verified:** `merge_readings` had no stop flag and still returned 1 screen. `test_merge_readings_still_honours_cancel` failed red because `should_stop` was not accepted. After the change, the same merge raised `AnalysisCancelled`. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 534 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A frame scan still honours cancel (2026-12-28)
+
+**Decision.** After the last sampled frame is read, the worker stops if the meeting is already cancelled. It does not return those readings.
+
+**Verified:** A one-frame scan with cancel set after the vision call still returned 1 reading. `test_a_frame_scan_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same scan raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 535 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A probe read still honours cancel (2026-12-28)
+
+**Decision.** After ffprobe output is parsed, the worker stops if the meeting is already cancelled. It does not return that probe result.
+
+**Verified:** Cancel after a patched ffprobe still returned a streams dict. `test_a_probe_read_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same probe raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 536 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A duration scan still honours cancel (2026-12-28)
+
+**Decision.** After packet times are scanned, the worker stops if the meeting is already cancelled. It does not return that duration.
+
+**Verified:** Cancel after a patched packet scan still returned 1000 ms. `test_a_duration_scan_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same scan raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 537 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A PCM read still honours cancel (2026-12-28)
+
+**Decision.** After the PCM file is read back, the worker stops if the meeting is already cancelled. It does not return that sample count.
+
+**Verified:** Cancel after a patched PCM extract still returned 8 samples. `test_a_pcm_read_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same read raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 538 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A frame extract still honours cancel (2026-12-28)
+
+**Decision.** After a sampled jpeg is written, the worker stops if the meeting is already cancelled. It does not return that frame path.
+
+**Verified:** Cancel after a patched frame extract still returned the jpeg path. `test_a_frame_extract_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same extract raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 539 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A silence scan still honours cancel (2026-12-28)
+
+**Decision.** After silence ranges are parsed, the worker stops if the meeting is already cancelled. It does not return those ranges.
+
+**Verified:** Cancel after a patched silencedetect still returned one silence range. `test_a_silence_scan_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same scan raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 540 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A download read still honours cancel (2026-12-28)
+
+**Decision.** After a stored object is copied, the worker stops if the meeting is already cancelled. It does not return that path, and it removes the copied file.
+
+**Verified:** Cancel after the last download chunk still returned the copied file. `test_a_download_read_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same download raised and left no copied file. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 541 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A window cut still honours cancel (2026-12-28)
+
+**Decision.** After a Pegasus window is cut, the worker stops if the meeting is already cancelled. It does not return that window, and it removes the cut file.
+
+**Verified:** Cancel after a patched ffmpeg still returned the cut path. `test_a_window_cut_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same cut raised and left no window file. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 542 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## An upload still honours cancel (2026-12-28)
+
+**Decision.** After a window is uploaded, the worker stops if the meeting is already cancelled. It does not return that object URI.
+
+**Verified:** Cancel after a patched upload still returned the s3 URI. `test_an_upload_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same upload raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 543 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A Pegasus window still honours cancel (2026-12-28)
+
+**Decision.** After a Pegasus window is classified, the worker stops if the meeting is already cancelled. It does not return those observations.
+
+**Verified:** A one-window analyze with cancel set after the invoke still returned 1 observation. `test_a_pegasus_window_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same analyze raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 544 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Assemble still honours cancel after PCM is read (2026-12-28)
+
+**Decision.** After assemble reads the PCM file back, the worker stops if the meeting is already cancelled. It does not report transcription progress.
+
+**Verified:** Cancel after `audio.pcm` was read still reported “Streaming audio transcription”. `test_assemble_still_honours_cancel_after_pcm_read` failed red because that progress line was still sent. After the change, the same assemble raised and sent no progress. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 545 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A frame jpeg read still honours cancel (2026-12-28)
+
+**Decision.** After a sampled jpeg is read, the worker stops if the meeting is already cancelled. It does not start the vision call.
+
+**Verified:** Cancel after the jpeg was read still called the vision model once. `test_a_frame_jpeg_read_still_honours_cancel` failed red because that call still ran. After the change, the same scan raised and made no vision call. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 546 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A reasoner turn still honours cancel (2026-12-28)
+
+**Decision.** After a reasoner turn is validated, the worker stops if the meeting is already cancelled. It does not return that turn.
+
+**Verified:** Cancel after the transport responded still returned `{'label': 'entails'}`. `test_a_reasoner_turn_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same turn raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 547 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A Sonic segment still honours cancel (2026-12-28)
+
+**Decision.** After the last Sonic segment is transcribed, the worker stops if the meeting is already cancelled. It does not return those spans.
+
+**Verified:** A one-segment transcribe with cancel set after `_attempt` still returned 1 span. `test_a_sonic_segment_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same transcribe raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 548 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A chunk transcript still honours cancel (2026-12-28)
+
+**Decision.** After the last Fish or ElevenLabs chunk is transcribed, the worker stops if the meeting is already cancelled. It does not return those spans.
+
+**Verified:** Cancel after the last chunk post still returned 1 span. `test_a_chunk_transcript_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same transcription raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 549 passed, 1 skipped. API: 113. Jev: 26. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A Jev response still honours cancel (2026-12-28)
+
+**Decision.** After a Jev response is parsed, the worker stops if the meeting is already cancelled. It does not return that object.
+
+**Verified:** Cancel after the transport returned 200 still returned `{'ok': True}`. `test_a_jev_response_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same evaluate raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 549 passed, 1 skipped. API: 113. Jev: 27. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A model reply still honours cancel (2026-12-28)
+
+**Decision.** After a Groq, OpenRouter, NIM, or Bedrock reply is parsed, the worker stops if the meeting is already cancelled. It does not return that reply.
+
+**Verified:** Cancel after each opener returned 200 still returned the parsed reply. `test_a_chat_reply_still_honours_cancel`, `test_a_nim_reply_still_honours_cancel`, and `test_a_bedrock_reply_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same calls raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 552 passed, 1 skipped. API: 113. Jev: 27. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A classified media file still honours cancel (2026-12-28)
+
+**Decision.** After a media file is classified, the worker stops if the meeting is already cancelled. It does not return that kind.
+
+**Verified:** Cancel after `probe` returned still returned `"video"` for `src/meeting.mp4`. `test_a_classified_file_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same classify raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 553 passed, 1 skipped. API: 113. Jev: 27. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A loaded context library still honours cancel (2026-12-28)
+
+**Decision.** After the last context item is loaded, the worker stops if the meeting is already cancelled. It does not return that library.
+
+**Verified:** Cancel after the last document gist still returned a ready item. `test_a_loaded_context_library_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same load raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 554 passed, 1 skipped. API: 113. Jev: 27. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A ranked walkaway still honours cancel (2026-12-28)
+
+**Decision.** After a walkaway is ranked, the worker stops if the meeting is already cancelled. It does not return that digest.
+
+**Verified:** Cancel after the Jev client returned scores still returned the ranked decisions. `test_a_ranked_walkaway_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same rank raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 554 passed, 1 skipped. API: 113. Jev: 28. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A sorted review queue still honours cancel (2026-12-28)
+
+**Decision.** After a review queue is sorted, the worker stops if the meeting is already cancelled. It does not return that order.
+
+**Verified:** Cancel after the Jev client returned scores still returned `['a', 'b']`. `test_a_sorted_review_queue_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same sort raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 554 passed, 1 skipped. API: 113. Jev: 29. Contracts: 11. Portal: 149. Typecheck clean.
+
+## An ordered walkaway section still honours cancel (2026-12-28)
+
+**Decision.** After a walkaway section is ordered, the worker stops if the meeting is already cancelled. It does not return those rows.
+
+**Verified:** Cancel after the Jev client returned scores still returned the ordered section. `test_an_ordered_walkaway_section_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same order raised. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 554 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A quality model call still honours cancel (2026-12-28)
+
+**Decision.** After a quality model call returns, the worker stops if the meeting is already cancelled. It does not apply that turn.
+
+**Verified:** Cancel after the compaction call returned still applied the omit list. `test_a_quality_call_still_honours_cancel` failed red because compaction still ran. After the change, the same run raised and applied nothing. Live Kollab was not re-analysed, because the Bedrock budget cap is still an owner decision. Worker suite: 555 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A lens model call still honours cancel (2026-12-29)
+
+**Decision.** After a lens model call returns, the worker stops if the meeting is already cancelled. It does not keep that lens answer.
+
+**Verified:** Cancel after the lens call returned still kept `none_in_transcript`. `test_a_lens_call_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same call raised. Live Kollab was not re-analysed. Local defaults are now NVIDIA NIM for text and Fish Audio for speech, so a later analysis does not spend AWS credit. A NIM video meeting reads frames on NIM Super VL and skips the Bedrock Pegasus scan. Worker suite: 558 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Live Pegasus scans are not started (2026-12-29)
+
+**Decision.** A video meeting does not start a TwelveLabs Pegasus scan. A saved scan can still be restored. Frames still read the picture.
+
+**Verified:** A Bedrock video assemble used to construct `PegasusClient`. `test_a_video_meeting_does_not_call_pegasus` failed red because that client was still built. After the change, the same assemble skipped the scan and kept the frame path. Worker suite: 558 passed, 1 skipped.
+
+## An artifact cache read still honours cancel (2026-12-29)
+
+**Decision.** After an artifact cache file is read, the worker stops if the meeting is already cancelled. It does not return the saved diarization, scan, or frames.
+
+**Verified:** Cancel after the cache file was read still returned the saved turns. `test_an_artifact_cache_read_still_honours_cancel` failed red because `get()` did not accept `should_stop`. After the change, the same read raised `AnalysisCancelled`. Live Kollab was not re-analysed. Local analysis stays on NVIDIA NIM and Fish Audio, and a live Pegasus scan is not started. Worker suite: 559 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## A parallel pool still honours cancel (2026-12-29)
+
+**Decision.** After the last item in a parallel pool finishes, the worker stops if the meeting is already cancelled. It does not return those results.
+
+**Verified:** Cancel after the last pool item finished still returned `[1, 2]`. `test_map_ordered_still_honours_cancel` failed red because `map_ordered` did not accept `should_stop`. After the change, the same pool raised `AnalysisCancelled`. Live Kollab was not re-analysed. Local analysis stays on NVIDIA NIM and Fish Audio. Worker suite: 560 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## AWS Bedrock and Sonic are not offered (2026-12-29)
+
+**Decision.** The default text family is NVIDIA NIM and the default transcription service is Fish Audio. Bedrock and Sonic are marked unavailable. Submit refuses them. Assemble refuses Sonic instead of constructing `SonicClient`.
+
+**Verified:** A submit with no provider recorded `bedrock`, and Settings listed Bedrock and Sonic as available. `test_default_provider_is_nim_and_is_recorded`, `test_bedrock_and_sonic_are_refused`, and `test_assemble_does_not_call_sonic` failed red for those reasons. After the change, a default submit records NIM and Fish, Bedrock and Sonic are refused, and assemble raises `sonic-unavailable` without constructing `SonicClient`. Live Kollab was not re-analysed. Worker suite: 562 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Coverage still honours cancel after the auditor returns (2026-12-29)
+
+**Decision.** After the coverage auditor returns, the worker stops if the meeting is already cancelled. It does not start the supplement call.
+
+**Verified:** Cancel after the coverage auditor returned still started `meeting.supplement.v1`. `test_coverage_still_honours_cancel` failed red because the supplement call ran. After the change, the same coverage stage raised `AnalysisCancelled` and called only `meeting.coverage.v1`. Live Kollab was not re-analysed. Local analysis stays on NVIDIA NIM and Fish Audio, and a live Pegasus scan is not started. Worker suite: 573 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Decision status still honours cancel (2026-12-29)
+
+**Decision.** After the lenses return, the worker stops if the meeting is already cancelled. It does not write decision status onto the claims.
+
+**Verified:** Cancel during decision-status apply still wrote `aligned` onto the claim. `test_decision_status_still_honours_cancel` failed red because `_apply_decisions` did not accept `should_stop`. After the change, the same apply raised `AnalysisCancelled` and left the claim unchanged. Live Kollab was not re-analysed. Local analysis stays on NVIDIA NIM and Fish Audio. Worker suite: 574 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Lens merge still honours cancel (2026-12-29)
+
+**Decision.** After the lens pool returns, the worker stops if the meeting is already cancelled. It does not merge those turns into findings.
+
+**Verified:** Cancel while lens turns were merged still returned 1 finding. `test_lens_merge_still_honours_cancel` failed red because `AnalysisCancelled` was not raised. After the change, the same merge raised. Live Kollab was not re-analysed. Local analysis stays on NVIDIA NIM and Fish Audio. Worker suite: 575 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Digest grounding still honours cancel (2026-12-29)
+
+**Decision.** After the digest turn is grounded, the worker stops if the meeting is already cancelled. It does not start the digest review call.
+
+**Verified:** Cancel after the digest turn was grounded still started `meeting.digest_review.v1`. `test_digest_still_honours_cancel_after_grounding` failed red because the review call ran. After the change, the same digest stage raised `AnalysisCancelled` and called only `meeting.digest.v1`. Live Kollab was not re-analysed. Local analysis stays on NVIDIA NIM and Fish Audio. Worker suite: 576 passed, 1 skipped. API: 113. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Visual lenses cannot claim nothing shown when screens exist (2026-12-29)
+
+**Decision.** When screens were read, or the visual scan was skipped, `cross_modal` and `documentary` cannot stay `none_in_transcript`. They are `not_evaluated` unless a finding already exists.
+
+**Verified:** A stored Kollab graph with screens still published those dimensions as `none_in_transcript`. `test_visual_lenses_cannot_claim_nothing_shown_when_screens_exist` and `test_visual_dimensions_are_not_absent_when_screens_exist` failed red on that value. After the change, both dimensions read `not_evaluated`. Live Kollab `read_graph` listed 77 screens and the same honest dimensions. Worker suite: 577 passed, 1 skipped. API: 114. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Leftover speech is listed as a coverage gap (2026-12-29)
+
+**Decision.** A speech span with no claim, omission, or stored gap is published as a coverage gap. The reason is `This part of the recording was not checked.`
+
+**Verified:** Stored Kollab omitted span `vMXMY-fqe2sxPGzO-sonic-7-833` at 47:16. `test_uncovered_speech_is_listed_as_a_gap` failed red because leftover gaps were `[]`. After the change, the published graph listed that span. Live Evidence showed `304 parts not checked`. API: 115 passed.
+
+## Confirmed figures appear when the digest omitted them (2026-12-29)
+
+**Decision.** After stored or grounded key figures are kept, a confirmed or likely figure claim whose span is not already listed is added to the walkaway. The citation quote is the value and the claim text is what it measures.
+
+**Verified:** Live Kollab Overview had no figures, while Evidence already listed confirmed counts such as nine of ten interviews and ninety percent of the work. Stored and projected `key_figures` were both `[]`. `test_confirmed_figure_claims_appear_when_the_digest_omitted_them` and `test_a_confirmed_figure_claim_is_kept_when_the_digest_omitted_it` failed red on those empty lists. After the change, the projected Kollab digest listed 6 figures. Live Overview walkthrough showed those 6 figure rows, named Liam Le and Bill Kollatos, leftover `spk_` ids 0, and video readyState 4. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 578 passed, 1 skipped. API: 116. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Topic headers count figures (2026-12-29)
+
+**Decision.** A walkthrough topic header counts the figures that land in that topic, the same way it already counts screens, answers, actions, and ideas.
+
+**Verified:** Live Kollab headers omitted figures. The 44:55 topic held five figure rows and read `9 screens · 1 idea`. The storyline test expected counts without a figures tally. After the change, that test requires `figures: 1`. Live headers read `9 screens · 1 idea · 5 figures` and `9 screens · 3 actions · 1 figure`. Video readyState 4. Portal: 149. Typecheck clean.
+
+## Walkaway figures stay confirmed and settled (2026-12-29)
+
+**Decision.** The walkaway fill lists only a confirmed figure claim, and it skips a claim whose text offers alternative quantities. Likely example counts and a variant range stay on Evidence.
+
+**Verified:** Live Kollab Overview listed six figure rows, including `One job might involve one question or fifty questions` and a likely example about three of ten inputs. `test_a_variant_figure_claim_is_not_listed_on_the_walkaway`, `test_a_likely_figure_claim_is_not_listed_on_the_walkaway`, and the matching worker tests failed red because those claims were filled. After the change, the projected digest listed two figures: nine of ten interviews, and ninety percent of the work. Live Overview showed those two rows, topic headers `1 figure` at 44:55 and 1:03:42, leftover `spk_` ids 0, and video readyState 4. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 580 passed, 1 skipped. API: 118. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Summary names confirmed walkaway figures (2026-12-29)
+
+**Decision.** After key figures are kept, the summary gains one sentence built from figure labels whose value and label are absent from the summary. The sentence cites those figure spans. A likely example count and a variant range stay off that sentence.
+
+**Verified:** Live Kollab Overview summary had four sentences and named neither nine of ten interviews nor ninety percent of the work. `test_confirmed_figures_are_named_in_the_summary_when_the_digest_omitted_them` and `test_a_confirmed_figure_is_named_in_the_summary_when_the_digest_omitted_it` failed red because the summary stayed unchanged. After the change, the projected summary listed five sentences, the last naming both confirmed figures. Live Overview showed `Bill Kollatos received nine responses from ten interviews. The system completes ninety percent of the work being discussed.` with play from 53:35. Variant and likely example figures stayed off the summary. Leftover `spk_` ids 0. Video readyState 4 duration 4863.6875. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 149. Typecheck clean.
+
+## Insights Length matches the meeting header (2026-12-29)
+
+**Decision.** Insights Length uses the last span end, the same clock as the meeting header. The footer still names transcribed speech from the last speech end.
+
+**Verified:** Live Kollab header read `1 h 21 min` while Insights Length read `1 h 20 min`, and the footer called the recording length transcribed speech. `length uses the recording end, including trailing silence` failed red with `1 h 20 min`. After the change, live Insights Length read `1 h 21 min` and `78% spoken`, and the footer read `1 h 20 min of transcribed speech`. Video readyState 4 duration 4863.6875. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 150. Typecheck clean.
+
+## Overview talk shares count overlapping lines once (2026-12-29)
+
+**Decision.** Overview talk share counts overlapping lines of one voice once, the same union Insights already uses.
+
+**Verified:** Live Kollab Overview read Bill Kollatos 51% and Liam Le 49%, while Insights read 52% and 48%. `talkTime counts overlapping lines of one voice once` failed red with share `0.68` against `0.6`. After the change, Overview and Insights both read Bill Kollatos 52%, Liam Le 48%, and Ly Ho 0.3%. Video readyState 4. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 151. Typecheck clean.
+
+## Insights topic length matches the Overview (2026-12-29)
+
+**Decision.** Insights topic bars show chapter length, matching Overview. Topic mix counts overlapping lines of one voice once, so a speaker cannot read longer than the topic.
+
+**Verified:** Live Kollab Overview first topic read `5 min 9 s`, while Insights read `7 min 49 s` and Liam Le `6 min 46 s`. `topic mix counts overlapping lines of one voice once` failed red with `13000` against `9000`. After the change, Insights topic lengths read `5 min 9 s`, `5 min 32 s`, `8 min 39 s`, `10 min`, `14 min`, `18 min`, `8 min 19 s`, and `8 min 52 s`, matching Overview. First topic split read Bill Kollatos `46 s` and Liam Le `3 min 42 s`. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 152. Typecheck clean.
+
+## Insights stretch talk time stays inside the stretch (2026-12-29)
+
+**Decision.** Insights stretch talk time unions overlapping speech, so a two-minute stretch cannot read longer than two minutes. Each voice is unioned separately.
+
+**Verified:** Live Kollab Insights table read `2 min 59 s` at `0:00` and `4 min 35 s` at `42:00`. `stretch talk time counts overlapping speech once` failed red with `120000` against `60000`. After the change, all 41 stretches read at most `1 min 54 s`. `0:00` reads `1 min 39 s` and `42:00` reads `1 min 51 s`. Video readyState 4. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 153. Typecheck clean.
+
+## Insights names unnamed speech on stretch and topic charts (2026-12-29)
+
+**Decision.** Insights stretch and topic charts keep unnamed speech under an empty voice id and label it Unnamed speaker. Speaker count stays 3. Those lines are not given a guessed name.
+
+**Verified:** Live Kollab Insights table read `58:00 | 1 min 28 s | —` and `1:00:00 | 1 min 38 s | —`. `stretch talk time keeps unnamed speech` failed red with `undefined` against `40000`. `topic mix keeps unnamed speech` failed red with `undefined` against `4000`. After the change, those rows read `Unnamed speaker`, and the topic at `44:55` reads Unnamed speaker `5 min 24 s`. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 155. Typecheck clean.
+
+## Insights busy-chart legend names unnamed speech (2026-12-29)
+
+**Decision.** The Insights busy-chart legend names Unnamed speaker when unnamed speech is drawn. Who carried the conversation still lists the three named people. Speaker count stays 3.
+
+**Verified:** Live Kollab Insights When it was busy legend listed Bill Kollatos, Liam Le, and Ly Ho only. `busy chart legend names unnamed speech` failed red with `['Priya']` against `['Priya', 'Unnamed speaker']`. After the change, the live legend reads Bill Kollatos, Liam Le, Ly Ho, and Unnamed speaker. Who carried the conversation still lists the three named people. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 156. Typecheck clean.
+
+## Insights Who answered whom keeps unnamed speech (2026-12-29)
+
+**Decision.** Who answered whom keeps unnamed speech as Unnamed speaker. A named-to-named handoff is not counted across an unnamed line. Speaker count stays 3.
+
+**Verified:** Live Kollab Who answered whom was a 3 by 3 matrix of Bill Kollatos, Liam Le, and Ly Ho, with Bill and Liam answering each other 82 times. Stored speech had 148 unnamed lines and two invented named-to-named handoffs across unnamed speech, including 53:37 Bill then unnamed then Liam. `hand-offs keep unnamed speech` failed red with `[['spk_0', 'spk_1', 1]]` against the unnamed turns. After the change, the live matrix includes Unnamed speaker. Bill and Liam answer each other 81 times. Bill follows unnamed speech 11 times and Liam 6 times. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 157. Typecheck clean.
+
+## Talk shares include unnamed speech (2026-12-29)
+
+**Decision.** Overview Who spoke and Insights Who carried the conversation include unnamed speech as Unnamed speaker. Named shares use all speech as the total. Speaker count stays 3. Unnamed speech is not offered a rename.
+
+**Verified:** Live Kollab Overview Who spoke read Bill Kollatos 52%, Liam Le 48%, and Ly Ho 0.3%, with no Unnamed speaker. Stored unnamed speech was 8.95% of spoken time. `talkTime keeps unnamed speech` failed red with share `1` against `0.6`. After the change, Overview and Insights both read Bill Kollatos 48%, Liam Le 43%, Unnamed speaker 8.7%, and Ly Ho 0.3%. Speakers stayed 3. Overview still offers rename only for the three named people. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 158. Typecheck clean.
+
+## Insights footer names unnamed speech (2026-12-29)
+
+**Decision.** The Insights footer names unnamed speech when the charts include it. Speaker count stays 3.
+
+**Verified:** Live Kollab Insights footer read `Computed from 3 voices and 1 h 20 min of transcribed speech` while the charts named Unnamed speaker at 8.7%. `insights footer names unnamed speech` failed red because the footer omitted unnamed speech. After the change, the live footer reads `Computed from 3 voices, unnamed speech, and 1 h 20 min of transcribed speech`. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 159. Typecheck clean.
+
+## Overview walkthrough names unevaluated visual lenses (2026-12-29)
+
+**Decision.** The Overview walkthrough names unevaluated lenses as not analysed. Screens stay counted as shown. The note uses the portal titles Audio and video and Documents mentioned. It does not say those topics were never shown.
+
+**Verified:** Live Kollab Overview walkthrough read `8 topics · 67 screens shown` and never said Not analysed. The projected graph marked `cross_modal` and `documentary` `not_evaluated` with 77 screens. `unevaluated visual lenses are named as not analysed` failed red with `undefined` against `Not analysed: Audio and video, Documents mentioned.` After the change, the live walkthrough reads `Not analysed: Audio and video, Documents mentioned.` and still reads `8 topics · 67 screens shown`. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 160. Typecheck clean.
+
+## Insights names unevaluated visual lenses (2026-12-29)
+
+**Decision.** Insights names unevaluated lenses with the same note as the Overview walkthrough. The voice footer stays about speech. The note does not say those topics were never shown.
+
+**Verified:** Live Kollab Insights had no Not analysed after Overview started naming those lenses. After the change, Insights reads `Not analysed: Audio and video, Documents mentioned.` The footer still reads `Computed from 3 voices, unnamed speech, and 1 h 20 min of transcribed speech`. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 119. Jev: 30. Contracts: 11. Portal: 160. Typecheck clean.
+
+## Digest brief of a meeting needing review carries the partial notice (2026-12-29)
+
+**Decision.** A downloaded digest brief of a `needs_review` meeting carries the same Partial brief notice as a brief with no digest. A ready digest brief stays without that notice. The MCP brief resource stays withheld.
+
+**Verified:** Live Kollab is `needs_review` and has a digest. The downloaded `brief.html` had no Partial brief notice. `test_a_digest_brief_of_a_meeting_needing_review_carries_the_partial_notice` failed red because `Partial brief` was absent from the digest HTML. After the change, the live brief reads `Partial brief. It only includes points that were confirmed against the recording. 299 other statements were left out because they could not be confirmed.` The PDF carries the same notice. No leftover `spk_` ids. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 120. Jev: 30. Contracts: 11. Portal: 160. Typecheck clean.
+
+## Partial brief left-out tally matches Overview (2026-12-29)
+
+**Decision.** The Partial brief notice counts statements Overview and Evidence leave out: claims whose confidence is neither confirmed nor likely. Likely statements stay used. The review-queue total stays on the MCP summary.
+
+**Verified:** Live Kollab Overview read `224 others could not be checked and are left out`, and Evidence read `224 left out` with `75 likely`. The downloaded brief said `299 other statements were left out`. `test_a_partial_brief_counts_only_statements_the_overview_leaves_out` failed red because the digest brief said `2 other statements` when one likely claim and one unverified claim were in the review queue. After the change, the live brief reads `224 other statements were left out because they could not be confirmed.` The PDF carries 224 and not 299. Overview still reads 224 left out. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 121. Jev: 30. Contracts: 11. Portal: 160. Typecheck clean.
+
+## Partial digest brief names likely points (2026-12-29)
+
+**Decision.** A partial digest brief that includes likely items says it includes confirmed points and points marked likely. A digest with only confirmed items, and a brief with no digest, keep the confirmed-only sentence.
+
+**Verified:** Live Kollab brief said `It only includes points that were confirmed against the recording` while the same page carried 13 `[likely]` marks. `test_a_partial_digest_brief_does_not_claim_only_confirmed_points_when_likely_items_are_included` failed red because that confirmed-only sentence was still on a digest brief with a likely summary row. After the change, the live brief reads `Partial brief. It includes confirmed points and points marked likely. 224 other statements were left out because they could not be confirmed.` The PDF carries the same lead. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 122. Jev: 30. Contracts: 11. Portal: 160. Typecheck clean.
+
+## Digest brief names unevaluated visual lenses (2026-12-29)
+
+**Decision.** A downloaded brief names unevaluated dimensions as not analysed, using the portal titles. A meeting with no unevaluated dimension stays silent. The note does not say those topics were never shown.
+
+**Verified:** Live Kollab digest brief had no Not analysed while Overview and Insights already named Audio and video and Documents mentioned. The projected graph marked `cross_modal` and `documentary` `not_evaluated` with 77 screens. `test_a_digest_brief_names_unevaluated_visual_lenses_as_not_analysed` failed red because the digest HTML omitted `Not analysed: Audio and video, Documents mentioned.` After the change, the live brief reads that sentence. The PDF carries the same note. The brief does not say Not mentioned. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 123. Jev: 30. Contracts: 11. Portal: 160. Typecheck clean.
+
+## Evidence names unevaluated visual lenses (2026-12-29)
+
+**Decision.** Evidence names unevaluated lenses with the same note as Overview and Insights. The tally of confirmed, likely, and left-out statements stays. The note does not say those topics were never shown.
+
+**Verified:** Live Kollab Evidence read `224 left out` and never said Not analysed. `evidence names unevaluated visual lenses as not analysed` failed red with `undefined` against `Not analysed: Audio and video, Documents mentioned.` After the change, live Evidence reads `Not analysed: Audio and video, Documents mentioned.` and still reads `224 left out`. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 123. Jev: 30. Contracts: 11. Portal: 161. Typecheck clean.
+
+## Downloads names unevaluated visual lenses (2026-12-29)
+
+**Decision.** Downloads names unevaluated lenses with the same note as Overview, Insights, and Evidence. The download buttons stay. The note does not say those topics were never shown.
+
+**Verified:** Live Kollab Downloads read `Take the brief, actions, captions or the full data with you.` and never said Not analysed. `downloads names unevaluated visual lenses as not analysed` failed red with `undefined` against `Not analysed: Audio and video, Documents mentioned.` After the change, live Downloads reads `Not analysed: Audio and video, Documents mentioned.` Evidence still reads that sentence. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 123. Jev: 30. Contracts: 11. Portal: 162. Typecheck clean.
+
+## Transcript lists stored screens (2026-12-29)
+
+**Decision.** Transcript lists published screens when observation notes are missing. Each row uses the screen title or the first copied line, with the screen start time. Observation rows stay off the MCP graph page.
+
+**Verified:** Live Kollab Transcript listed speech and never showed What was shown on screen. The stored meeting has 27 observations and 77 screens. The projected graph omits observations and joins 27 video lines into `raw_transcript.video`. `transcript lists stored screens when observation notes are missing` failed red with `[]` against a Friday screen note. After the change, live Transcript reads `What was shown on screen (77)` and lists screen titles. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 123. Jev: 30. Contracts: 11. Portal: 163. Typecheck clean.
+
+## Transcript names unevaluated visual lenses (2026-12-29)
+
+**Decision.** Transcript names unevaluated lenses with the same note as Overview, Insights, Evidence, and Downloads. The screen list stays. The note does not say those topics were never shown.
+
+**Verified:** Live Kollab Transcript listed `What was shown on screen (77)` and never said Not analysed. `transcript names unevaluated visual lenses as not analysed` failed red with `undefined` against `Not analysed: Audio and video, Documents mentioned.` After the change, live Transcript reads that sentence and still lists 77 screens. Speakers stayed 3. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 581 passed, 1 skipped. API: 123. Jev: 30. Contracts: 11. Portal: 164. Typecheck clean.
+
+## Docs name NIM and Fish as the unset defaults (2026-12-29)
+
+**Decision.** Routing, README, local development, MCP, and the architecture stack name NVIDIA NIM and Fish Audio as the unset defaults. Bedrock and Sonic stay named as listed and not offered. A live Pegasus scan is not started.
+
+**Verified:** `docs/model-routing.md` said unset = Bedrock and unset = Sonic. README said long recordings need AWS credentials and the pipeline transcribes with Sonic. Local development said the worker uses the AWS chain for Bedrock. MCP.md said the local worker uses AWS credentials for model calls. The architecture stack listed Amazon Bedrock as the model layer. `test_docs_name_nim_and_fish_as_the_unset_defaults` failed red because `unset = NIM` was absent. After the change, those docs name NIM and Fish. Settings remained NVIDIA NIM and Fish Audio; Bedrock and Sonic stayed disabled. Worker suite: 581 passed, 1 skipped. API: 124. Jev: 30. Contracts: 11. Portal: 164. Typecheck clean.
+
+## Denied free-provider calls name the analysis key (2026-12-29)
+
+**Decision.** A denied NIM, Fish, Groq, OpenRouter, or ElevenLabs call says the analysis key was refused and to check the key in Settings. Storage upload session expiry still says to sign in to AWS again. The old AWS sentence stays accepted by the portal so a stored failure still reads.
+
+**Verified:** `NotInvocable http401`, `NIM HTTP 401`, and `Fish Audio HTTP 403` mapped to `Sign in to AWS again`. `test_a_denied_nim_or_fish_call_does_not_ask_to_sign_in_to_aws` failed red because the NIM denial still used that AWS sentence. After the change, those denials read `Check the key in Settings`. An S3 upload session expiry still reads `Sign in to AWS again`. Settings remained NVIDIA NIM and Fish Audio. Worker suite: 582 passed, 1 skipped. API: 124. Jev: 30. Contracts: 11. Portal: 164. Typecheck clean.
+
+## Settings pins name the models in use (2026-12-29)
+
+**Decision.** Settings names the transcription, picture, and reasoning models the selected family actually runs. Unused AWS environment pins are not shown. Fish is `transcribe-2-pro`. ElevenLabs is `scribe_v2`. Picture reading uses NIM Super VL, or OpenRouter Super VL when that family is selected. Groq text models stay Groq; frames still read on NIM Super VL.
+
+**Verified:** Live Settings with NVIDIA NIM and Fish Audio checked listed Transcription model `amazon.nova-2-5-sonic`, Meeting analysis model `twelvelabs.pegasus-1-2-v1:0`, and Reasoning model `au.anthropic.claude-haiku-5-5`. `settings pins name Fish and NIM while those families are selected` failed red with `undefined` against `transcribe-2-pro`. After the change, live Settings reads `transcribe-2-pro` and `nvidia/nemotron-3.5-super-vl-120b-a12b`. Choosing ElevenLabs showed `scribe_v2`. Choosing Groq showed `openai/gpt-oss-20b` and `openai/gpt-oss-120b`, with the picture still on NIM Super VL. NVIDIA NIM and Fish Audio were restored. Worker suite: 582 passed, 1 skipped. API: 124. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Architecture diagrams name NIM and Fish as the live model services (2026-12-29)
+
+**Decision.** The master diagram names NVIDIA NIM, Groq, OpenRouter, Fish Audio, and ElevenLabs as the external model services. The worker pipeline transcribes with Fish or ElevenLabs and reads frames. Sonic and Pegasus are not drawn as live stages.
+
+**Verified:** `01-master-system.mmd` named Bedrock Nova Sonic and Sol/Luna/Pegasus. `03-worker-pipeline.mmd` named SonicClient.transcribe and PegasusClient.analyze. `test_architecture_diagrams_name_nim_and_fish_as_the_live_model_services` failed red because `NVIDIA NIM` was absent from the master diagram. After the change, the master diagram names NVIDIA NIM and Fish Audio, and the pipeline names FishClient or ElevenClient and FrameReader. Worker suite: 582 passed, 1 skipped. API: 125. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Execution traces name Fish and frames, not live Sonic or Pegasus (2026-12-29)
+
+**Decision.** Trace T5 transcribes with Fish Audio or ElevenLabs, reads frames, and does not start a live Pegasus scan. Sonic is refused. A saved Pegasus scan can still be restored.
+
+**Verified:** T5 said Video: parallel Sonic, Pegasus, diarize, frames, then `SonicClient.transcribe` and `PegasusClient.analyze`. `test_execution_traces_do_not_claim_live_sonic_or_pegasus_stages` failed red because `FishClient` and `Fish Audio` were absent. After the change, T5 names Fish Audio or ElevenLabs, FishClient or ElevenClient, and FrameReader, and says a live Pegasus scan is not started. Worker suite: 582 passed, 1 skipped. API: 126. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## README names NIM and Fish keys for a local run (2026-12-29)
+
+**Decision.** A local run needs NVIDIA NIM and Fish Audio keys. Playback still needs MinIO or an AWS bucket. AWS CLI is named for presigned playback URLs. Layout names Fish or ElevenLabs transcription. Data handling names Fish, ElevenLabs, NIM, Groq, OpenRouter, and sampled frames. Troubleshooting names the analysis key. Staging CDK can still mention AWS infrastructure.
+
+**Verified:** README Prerequisites said a local run needs AWS credentials with Amazon Bedrock access, layout said Sonic transcription, data handling listed Sonic, Bedrock, and Pegasus as live destinations, and troubleshooting mapped the old AWS sign-in sentence to expired Bedrock credentials. `test_readme_does_not_require_bedrock_credentials_for_a_local_run` failed red because that Bedrock credential sentence was still present. After the change, Prerequisites name `NVIDIA_NIM_API_KEY_1` and `FISH_AUDIO_API_KEY_1`. Live Settings remained NVIDIA NIM and Fish Audio. Worker suite: 582 passed, 1 skipped. API: 127. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Local development names Settings model choice and the analysis key (2026-12-29)
+
+**Decision.** Local development says Settings lets a person choose the text family, the transcription service, and the fast and long-reasoning models. Keys stay writable. The models in use are shown for reference. A refused key on a long recording says to check the key in Settings.
+
+**Verified:** `docs/local-development.md` said Settings model and region values are fixed by the release and shown read-only, and that a lapsed sign-in fails a long recording. `test_local_development_does_not_claim_settings_models_are_read_only` failed red because `Choose the text analysis family` was absent. After the change, that paragraph names family, transcription, and model choice, and the long-recording paragraph names a refused key. Live Settings remained NVIDIA NIM and Fish Audio, with Fast passes and Long reasoning as choosable models. Worker suite: 582 passed, 1 skipped. API: 128. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## .env.example names NIM and Fish as the local keys (2026-12-29)
+
+**Decision.** The example env file names NVIDIA NIM and Fish Audio as the local analysis keys. `AWS_BEDROCK_*` names stay as start-script presence checks and no longer pin Sonic, Pegasus, or Claude. Provider comments name NIM and Fish.
+
+**Verified:** `.env.example` called `AWS_BEDROCK_API_KEY` an Amazon Bedrock bearer token, pinned `amazon.nova-2-5-sonic`, `twelvelabs.pegasus-1-5-v1:0`, and `claude-haiku-5-5`, and treated NIM and Fish keys as optional. `test_env_example_names_nim_and_fish_as_the_local_keys` failed red because `Amazon Bedrock bearer token` was still present. After the change, `NVIDIA_NIM_API_KEY_1` and `FISH_AUDIO_API_KEY_1` are listed as the local keys, and those AWS model ids are gone. Worker suite: 582 passed, 1 skipped. API: 129. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Model routing names NIM and OpenRouter for frame reading (2026-12-29)
+
+**Decision.** Frame reading uses NIM Super VL when the text family is NIM or Groq, and OpenRouter Super VL when that family is chosen. The routing doc no longer says Bedrock otherwise.
+
+**Verified:** `docs/model-routing.md` said frame reading uses Bedrock otherwise. `test_model_routing_does_not_claim_frame_reading_uses_bedrock_otherwise` failed red because that clause was still present. After the change, the sentence names NIM Super VL and OpenRouter Super VL. Worker suite: 582 passed, 1 skipped. API: 130. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Local boot requires NIM and Fish keys (2026-12-29)
+
+**Decision.** `scripts/start-local.sh` requires `NVIDIA_NIM_API_KEY_1` and `FISH_AUDIO_API_KEY_1`. Bedrock env names are optional leftovers. Trace T1, README, and `.env.example` match that boot check.
+
+**Verified:** `REQUIRED_NAMES` still listed `AWS_BEDROCK_API_KEY` and the Sonic, Pegasus, and Claude pins. `test_start_local_requires_nim_and_fish_keys_not_bedrock_names` failed red because `NVIDIA_NIM_API_KEY_1` was absent from that list. After the change, local boot started with the NIM and Fish keys, health was 200/200/200, Settings remained NVIDIA NIM and Fish Audio, and Kollab still opened NIM, 3 speakers, Needs a check. Worker suite: 582 passed, 1 skipped. API: 131. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Settings stores the NVIDIA NIM key (2026-12-29)
+
+**Decision.** The writable analysis key on Settings is `NVIDIA_NIM_API_KEY_1`, labelled NVIDIA NIM key. `AWS_BEDROCK_API_KEY` is no longer a Settings field.
+
+**Verified:** Live Settings Keys listed Analysis service key and had no NVIDIA NIM key field. `only the settings the worker reads are writable` failed red because the editable keys still included `AWS_BEDROCK_API_KEY` and omitted `NVIDIA_NIM_API_KEY_1`. After the change, live Settings shows NVIDIA NIM key with a key already saved, and Analysis service key is gone. NVIDIA NIM and Fish Audio remained selected. Worker suite: 582 passed, 1 skipped. API: 131. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Video transcript joins stored screens (2026-12-29)
+
+**Decision.** `raw_transcript.video` joins screen titles when screens are stored. Observation statements remain the fallback when no screens exist. A live Pegasus scan is still not started.
+
+**Verified:** A meeting with two screens and no observations projected an empty video transcript. `test_video_transcript_joins_screen_text_when_observations_are_missing` failed red with `''` against `Friday\nSecond screen`. After the change, that projection joins the screen titles. Live Kollab now projects 77 video lines for 77 screens. Transcript still reads `What was shown on screen (77)`. Worker suite: 582 passed, 1 skipped. API: 133. Jev: 30. Contracts: 11. Portal: 165. Typecheck clean.
+
+## Settings GET no longer returns Sonic, Pegasus, or Claude pins (2026-12-29)
+
+**Decision.** The Settings catalog keeps only the keys the worker reads. Deployment GET returns no model pins. ModelChoice still shows the live transcription, picture, and reasoning models.
+
+**Verified:** Live GET `/api/settings` still returned `AWS_BEDROCK_TRANSCRIBE` `amazon.nova-2-5-sonic`, `AWS_BEDROCK_MEETING` `twelvelabs.pegasus-1-2-v1:0`, and Claude Haiku reasoning pins. `settings catalog does not keep Sonic, Pegasus, or Claude release pins` failed red because those AWS keys were still in SETTINGS. After the change, live GET returns only the six service keys. Settings remained NVIDIA NIM and Fish Audio, with pins `transcribe-2-pro` and `nvidia/nemotron-3.5-super-vl-120b-a12b`. Worker suite: 582 passed, 1 skipped. API: 133. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Skipped picture-event scan no longer stores an AWS Bedrock note (2026-12-29)
+
+**Decision.** A skipped live picture-event scan stores a note that keeps the `Visual analysis was skipped` prefix and names frames. The note does not name AWS, Bedrock, or Pegasus. The local S3 skip uses the same sentence.
+
+**Verified:** A NIM+Fish video assemble stored `Visual analysis was skipped because the video event scan uses AWS Bedrock`. The local S3 skip stored `Bedrock cannot access`. With no screens, that AWS sentence became `raw_transcript.video`. `test_a_skipped_picture_event_scan_does_not_store_an_aws_bedrock_note` failed red on both routes. After the change, both routes store `Visual analysis was skipped because a live picture-event scan is not started; on-screen text and names are still read from frames.` Live Kollab still opens NIM, Needs a check, 3 speakers, and Transcript still reads `What was shown on screen (77)`. Worker suite: 584 passed, 1 skipped. API: 133. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Next steps no longer claims every pipeline run fails on Sonic (2026-12-29)
+
+**Decision.** The handover names NVIDIA NIM and Fish Audio as the live local providers. A confirming run uses this repo and `scripts/start-local.sh`. Bedrock, Sonic, and Pegasus stay unused.
+
+**Verified:** `docs/next-steps.md` still said every pipeline run fails at the first model call with `sonic HTTP 403`, and the confirming run still pointed at `/Users/liamle/Downloads/Axion/meeting` and `start-local-minio.sh`. `test_next_steps_does_not_claim_every_pipeline_run_fails_on_sonic` failed red on that Sonic sentence. After the change, What is blocking names NIM and Fish, and those old paths are gone. Worker suite: 584 passed, 1 skipped. API: 134. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Component inventory names Fish and NIM, not live Sonic or Pegasus (2026-12-29)
+
+**Decision.** The inventory names Fish, ElevenLabs, NIM, Groq, and OpenRouter as the live clients. Sonic, Bedrock transport, and Pegasus stay listed as Partial because they are not on the normal local path.
+
+**Verified:** `COMPONENT_INVENTORY.md` listed `SonicClient.transcribe` and `PegasusClient.analyze` as Implemented and never named `FishClient` or `NimTransport`. `test_component_inventory_names_fish_and_nim_not_live_sonic_or_pegasus` failed red because `FishClient` was absent. After the change, those live clients are named and the Sonic and Pegasus rows read Partial. Live Kollab Evidence still reads `Not analysed: Audio and video, Documents mentioned.` Worker suite: 584 passed, 1 skipped. API: 135. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Next steps scoring no longer requires a Haiku evaluator (2026-12-29)
+
+**Decision.** The confirming-run score uses a blind NVIDIA NIM evaluator. Haiku and other AWS models stay unused.
+
+**Verified:** `docs/next-steps.md` still said `One blind Haiku evaluator per recording`. `test_next_steps_scoring_does_not_require_a_haiku_evaluator` failed red because the scoring section did not name NVIDIA NIM. After the change, that section names a blind NVIDIA NIM evaluator and tells the reader not to use Haiku or another AWS model. Worker suite: 584 passed, 1 skipped. API: 136. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Model routing title no longer leads with AWS Bedrock (2026-12-29)
+
+**Decision.** The routing doc title names NVIDIA NIM, Groq, OpenRouter, Fish Audio, and ElevenLabs. The body still says AWS Bedrock is listed and not offered.
+
+**Verified:** `docs/model-routing.md` title was still `Model routing: AWS Bedrock, NVIDIA NIM, Groq and OpenRouter`. `test_model_routing_title_does_not_lead_with_aws_bedrock` failed red because `Fish Audio` was absent from the title. After the change, the title names the live families. Worker suite: 584 passed, 1 skipped. API: 137. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Architecture preservation ledger names the current git baseline (2026-12-29)
+
+**Decision.** The architecture pack records branch `main`, HEAD `d09cd2a`, and a dirty working tree. The October branch and `648c9ed` stay out of that ledger.
+
+**Verified:** `ARCHITECTURE.md` still named `quotient/walkaway-digest-and-hardening`, HEAD `648c9ed`, and dirty files none. `test_architecture_preservation_ledger_names_the_current_git_baseline` failed red on that October branch. After the change, the ledger matches live git, and G9 names `d09cd2a`. Worker suite: 584 passed, 1 skipped. API: 138. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Next steps no longer claims the October branch is unpushed (2026-12-29)
+
+**Decision.** State of the repository names branch `main`, HEAD `d09cd2a`, a dirty working tree, and the current suite counts.
+
+**Verified:** `docs/next-steps.md` still said branch `quotient/walkaway-digest-and-hardening` was not pushed, 29 commits ahead of `main`, and `main` is unchanged. `test_next_steps_does_not_claim_the_october_branch_is_unpushed` failed red on that October branch. After the change, that section names `main` and `d09cd2a`. Worker suite: 584 passed, 1 skipped. API: 139. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Architecture gaps G1 no longer claims README says meeting state is in process memory (2026-12-29)
+
+**Decision.** G1 quotes the current README meeting-state row: local `.local/run/meetings.json`, and `state/meetings.json` outside local mode. DynamoDB stays unused for those rows.
+
+**Verified:** `ARCHITECTURE_GAPS.md` G1 still attributed `Meeting state in API process memory` to README Known limitations. `test_architecture_gaps_g1_does_not_claim_readme_says_process_memory` failed red on that sentence. After the change, G1 names the current README paths. Worker suite: 584 passed, 1 skipped. API: 140. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## A stored meeting with no recorded provider is no longer projected as NIM (2026-12-29)
+
+**Decision.** Projection keeps a known stored family. A missing or unknown provider stays empty, so the portal does not name NIM for an analysis that never recorded it.
+
+**Verified:** Stored Kollab has no `model_provider` key, and `project_meeting` invented `nim`. `test_a_stored_meeting_with_no_recorded_provider_is_not_projected_as_nim` failed red because the projected provider was `nim`. After the change, that projection is empty. Live Kollab header reads Needs a check, 1 h 21 min, 3 speakers, with no NIM badge. Worker suite: 584 passed, 1 skipped. API: 141. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Visual lenses now receive stored screens (2026-12-29)
+
+**Decision.** Cross-modal and documentary see the screens read from the picture, plus supported claims. The other eight lenses stay claims-only. A visual `none_in_transcript` is still remapped to `not_evaluated` when screens exist.
+
+**Verified:** `run_lenses` sent only claims, and the two visual prompts included only `supported_claims`. `test_visual_lenses_receive_stored_screens` failed red because `screens` was not a parameter. `test_visual_lens_prompts_include_screens` failed red because the prompts did not include screens. After the change, those two lenses receive the stored screen title and text. Live Kollab still projects both visual dimensions as `not_evaluated` until a fresh analysis. Worker suite: 585 passed, 1 skipped. API: 142. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## A local NIM+Fish video analysis no longer uploads the recording to AWS (2026-12-29)
+
+**Decision.** While a live picture-event scan is not started, assemble skips the AWS S3 upload. A local MinIO endpoint still receives a playback copy. Frames still read the local file.
+
+**Verified:** Confirming Kollab meeting `GHdoLRCdEQTSr05N` used NIM and Fish, reached `analysis stage: upload`, and failed with the AWS sign-in sentence. The API log named `S3 upload failed: AWS session expired`. `test_a_video_assemble_does_not_upload_when_the_picture_event_scan_is_not_started` failed red on that same upload error. After the skip, a new confirming meeting `xkTTn9utQq8sY8jG` logged `pcm`, `fish`, `diarization`, `frames`, and `pegasus_skipped`, with no upload stage. Worker suite: 586 passed, 1 skipped. API: 142. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Frame reading no longer falls back to a text-only NIM model (2026-12-29)
+
+**Decision.** NIM and Groq frame reading keep Super VL as the primary vision model and fall back to Nano Omni. Laguna and GLM stay text fallbacks only.
+
+**Verified:** Confirming meeting `xkTTn9utQq8sY8jG` reached frames, Super VL returned HTTP 429 and 503, then Laguna returned HTTP 400 `format rejected`, and the meeting failed with the NIM exhausted sentence. `test_nim_frame_reading_does_not_fall_back_to_a_text_only_model` failed red because the fallback was `poolside/laguna-xs-2.1`. After the change, that fallback is Nano Omni. Worker suite: 587 passed, 1 skipped. API: 142. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Local playback streams the recording from disk (2026-12-29)
+
+**Decision.** With no local S3 endpoint, a local meeting plays from the derivatives file on this computer. The player reads `/local/media/<meeting_id>` on loopback. MinIO and AWS still sign a bucket URL when an endpoint or a non-local environment is set.
+
+**Verified:** Live Kollab Overview stayed on `Loading the recording…`. The disk file existed. `aws s3 presign` returned 255 because the AWS session had expired, and `media_url` returned None. `test_local_playback_uses_the_disk_file_when_there_is_no_s3_endpoint` failed red because `media_url` still called AWS presign. After the change, that URL is the local disk route. Live HEAD returned 200 `video/mp4`, Range returned 206, and the Overview player reached `readyState` 4 at 1920×1080. A topic click played the recording. Worker suite: 588 passed, 1 skipped. API: 144. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Local portal upload writes the recording to disk (2026-12-29)
+
+**Decision.** With no local S3 endpoint, Start analysis PUTs the recording to this computer. The worker reads that file. MinIO and AWS still sign a bucket PUT when an endpoint or a non-local environment is set.
+
+**Verified:** Live `submit_meeting` for a portal filename failed with a botocore login-provider error, and the task said `Meeting submission failed.` `test_local_upload_target_does_not_sign_aws_when_there_is_no_s3_endpoint` failed red because `upload_target` still called AWS presign. `test_local_upload_route_stores_the_file_on_disk` failed red with HTTP 404. After the change, a live task waited for the recording, a loopback PUT returned 200, and the file landed on disk. The probe task was cancelled, and the meetings list still holds only Kollab. Worker suite: 590 passed, 1 skipped. API: 146. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Local context upload writes the reference file to disk (2026-12-29)
+
+**Decision.** With no local S3 endpoint, adding a reference file PUTs it to this computer. The worker reads that file. MinIO and AWS still sign a bucket PUT when an endpoint or a non-local environment is set.
+
+**Verified:** Live `prepare_context` returned JSON-RPC `-32603` Internal error. Direct `prepare_context` raised `MissingDependencyException` from the AWS login credential provider. `test_local_prepare_context_does_not_sign_aws_when_there_is_no_s3_endpoint` failed red because it still called AWS presign. `test_local_context_route_stores_the_reference_file` failed red with HTTP 404. After the change, the target is a local context URL and the route stores the file. Worker suite: 591 passed, 1 skipped. API: 147. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## MCP names local uploads as disk PUTs (2026-12-29)
+
+**Decision.** MCP.md and the live tool catalog call a local upload an upload target. On this computer with no S3 endpoint, that PUT writes the file to disk. MinIO and AWS still use a short-lived signed PUT.
+
+**Verified:** MCP.md `prepare_context` still said it reserved a signed upload target and that the tool returned an error without object storage. The live catalog still said `Reserve signed upload targets`. `test_mcp_does_not_claim_local_uploads_are_signed_object_storage_puts` failed red on that wording. After the change, the portal MCP page and live `tools/list` say upload target, and the contract says the local PUT writes the file to disk. Worker suite: 591 passed, 1 skipped. API: 148. Jev: 30. Contracts: 11. Portal: 166. Typecheck clean.
+
+## Local MCP and API pages keep the local HTTP URL on first paint (2026-12-29)
+
+**Decision.** A missing page location is treated as loopback. The local MCP page names `http://127.0.0.1:8080/mcp` as the local default, and the local API page names `http://127.0.0.1:8080`. Staging still uses the load balancer when the page host is the staging host.
+
+**Verified:** Live `/mcp` first paint showed the staging load balancer URL labeled `Local default.` `httpMcpUrl(null)` returned that same staging URL. `a missing location keeps the local HTTP MCP URL` failed red on that value. After the change, live `/mcp` first paint shows `http://127.0.0.1:8080/mcp`, and `/api` shows `http://127.0.0.1:8080`. Worker suite: 591 passed, 1 skipped. API: 148. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## API contract names local public uploads as disk PUTs (2026-12-29)
+
+**Decision.** API.md calls a public upload an upload target. On this computer with no S3 endpoint, that PUT writes the file to disk. MinIO and AWS still use a short-lived signed PUT.
+
+**Verified:** Live `POST /v1/jobs` returned 202 `awaiting_upload` with a loopback `/local/upload` URL and no query string. A 12-byte PUT returned 200. The probe job was cancelled, the probe file was removed, and the meetings list still holds only Kollab. API.md still said signed `PUT`, signed URLs, and a Bucket participant. `test_api_contract_does_not_claim_local_uploads_are_signed_bucket_puts` failed red on that wording. After the change, the portal API page says upload target and that the local PUT writes the file to disk. Worker suite: 591 passed, 1 skipped. API: 149. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Execution traces name local portal upload as a disk PUT (2026-12-29)
+
+**Decision.** Trace T2 says the portal PUTs to the upload URL. On this computer with no S3 endpoint, that PUT writes the file to disk. MinIO and AWS still use a short-lived signed PUT.
+
+**Verified:** EXECUTION_TRACES T2 step 6 still said `portal PUT to signed URL`. `test_execution_traces_do_not_claim_local_portal_upload_uses_a_signed_url` failed red on that wording. After the change, the trace names the disk PUT. Worker suite: 591 passed, 1 skipped. API: 150. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## README and MCP name local uploads as Quotient storage (2026-12-29)
+
+**Decision.** Context files are stored under `context/`. On this computer with no S3 endpoint, that PUT writes the file to disk. The live `object_key` description names Quotient storage.
+
+**Verified:** Live `tools/list` still said `Object key of the uploaded media in the Quotient media bucket.` README still said context files are stored in the media bucket under `context/`. `test_docs_and_mcp_do_not_claim_local_uploads_live_in_the_media_bucket` failed red on the README sentence. After the change, live `tools/list` says Quotient storage, and README names the local disk PUT. Worker suite: 591 passed, 1 skipped. API: 151. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Master diagram names local disk for media and uploads (2026-12-29)
+
+**Decision.** The master diagram stores local uploads, context, and playback on disk. S3 and MinIO stay on the diagram for when an endpoint is set.
+
+**Verified:** `01-master-system.mmd` still sent ingest and the port only to `S3 / MinIO`. `test_master_diagram_names_local_disk_for_media_and_uploads` failed red because the diagram did not name local disk. After the change, ingest and the port go to local disk, and S3/MinIO is an endpoint-only edge. Worker suite: 591 passed, 1 skipped. API: 152. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## MCP names upload_complete as an open upload (2026-12-29)
+
+**Decision.** `upload_complete` is false while the upload is still open. The catalog and MCP.md no longer call that a multipart upload.
+
+**Verified:** Live `tools/list` and the portal MCP page still said `false while the multipart upload is still open.` `test_mcp_does_not_claim_submit_meeting_uses_a_multipart_upload` failed red on that wording. After the change, live `tools/list` says `False while the upload is still open.`, and the MCP page no longer says multipart. Worker suite: 591 passed, 1 skipped. API: 153. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Incomplete-upload elicitation names the upload URL (2026-12-29)
+
+**Decision.** When a task waits for a recording, the elicitation tells the client to upload to the upload URL. A local disk PUT is unsigned, so the message does not call that URL signed.
+
+**Verified:** A TestClient disk target still produced `Upload the recording to the signed URL, then confirm.` `test_incomplete_upload_elicitation_does_not_call_a_local_disk_put_a_signed_url` failed red on that sentence. After the change, the live elicitation says `Upload the recording to the upload URL, then confirm.`, and the upload URL is a loopback `/local/upload` PUT with no query. The probe task was cancelled. Meetings still hold only Kollab. Worker suite: 591 passed, 1 skipped. API: 154. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## MCP elicitation names upload targets without requiring object storage (2026-12-29)
+
+**Decision.** MCP.md says the elicitation carries `params.upload` when an upload target can be issued, including local disk. When no target is issued, the client names a completed `derivatives/` key.
+
+**Verified:** The live portal MCP page still said `When upload storage is configured` and `Without object storage (command-line use) the previous contract holds.` `test_mcp_does_not_claim_elicitation_upload_targets_need_object_storage` failed red on that wording. After the change, the MCP page says an upload target can be issued, and that a missing target means naming a `derivatives/` key. Worker suite: 591 passed, 1 skipped. API: 155. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Component inventory names local disk storage helpers (2026-12-29)
+
+**Decision.** The inventory storage row names local disk helpers and presign helpers. Local disk is the default path when no S3 endpoint is set.
+
+**Verified:** `COMPONENT_INVENTORY.md` still listed `Storage / S3` with `download` and presign helpers. `test_component_inventory_names_local_disk_storage_helpers` failed red on that row. After the change, the row names `local_disk_mode` and `local_object_path`. Worker suite: 591 passed, 1 skipped. API: 156. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Execution traces name local disk playback during ingest (2026-12-29)
+
+**Decision.** T5 says PCM and silence always run. With no S3 endpoint, playback streams the recording from local disk. With MinIO, a playback copy is stored.
+
+**Verified:** T5 step 2 still said `optional S3 derivative clip`. `test_execution_traces_do_not_claim_ingest_always_makes_an_s3_derivative_clip` failed red on that wording. After the change, T5 names local disk playback and the MinIO copy. Worker suite: 591 passed, 1 skipped. API: 157. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Execution traces quote the current README meeting-state rows (2026-12-29)
+
+**Decision.** T10 quotes the current README: local meetings live in `.local/run/meetings.json`, and staging rows live in `state/meetings.json`. DynamoDB stays unused for those rows.
+
+**Verified:** T10 step 2 still said README Known limitations claim `Meeting state in API process, not DynamoDB`. `test_execution_traces_do_not_claim_readme_says_process_memory` failed red on that quote. After the change, T10 names both meetings.json stores. Worker suite: 591 passed, 1 skipped. API: 158. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## README status names the deployed staging stack (2026-12-29)
+
+**Decision.** The README status line says the AWS staging stack is deployed in Sydney. The product stays pre-release and not ready for production.
+
+**Verified:** The status line still said `It is not deployed`, while Known limitations and the Deployment section said the staging stack is deployed in Sydney. `test_readme_status_does_not_claim_quotient_is_not_deployed` failed red on that sentence. After the change, the status line names the deployed staging stack. Worker suite: 591 passed, 1 skipped. API: 159. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## OpenRouter frames fall back to Particle (2026-12-29)
+
+**Decision.** OpenRouter Super VL stays the primary frame model. When that host returns 503, frame reading falls back to Particle. NIM and Groq still fall back to Nano Omni.
+
+**Verified:** OpenRouter Super VL read text and returned HTTP 503 on a real Kollab jpeg. Particle read that jpeg and returned a valid `meeting.frame.v1` object. `vision_fallback("openrouter")` was `None`, so `test_openrouter_frame_reading_falls_back_to_particle` failed red on `None == 'particle-ai/particle-1:free'`. After the change, a live Super VL request with the Particle fallback recovered from HTTP 503 and returned a valid frame reading. A confirming OpenRouter+Fish Kollab analysis is running. Worker suite: 592 passed, 1 skipped. API: 160. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Storage header names local disk uploads (2026-12-29)
+
+**Decision.** The storage module header says a local PUT with no S3 endpoint writes the file to disk. MinIO and AWS still use a short-lived signed PUT.
+
+**Verified:** The header still said the browser uploads straight to object storage with a short-lived signed PUT. `test_storage_header_does_not_claim_local_uploads_always_use_a_signed_object_storage_put` failed red on that sentence. After the change, the header names the disk PUT and the signed PUT. Worker suite: 592 passed, 1 skipped. API: 161. Jev: 30. Contracts: 11. Portal: 167. Typecheck clean.
+
+## Portal progress test names the current frame-reading sentence (2026-12-29)
+
+**Decision.** The portal phase test maps the worker sentence `Streaming audio transcription and reading the picture from video frames`. The leftover MinIO visual-unavailable sentence is gone.
+
+**Verified:** `present.test.ts` still mapped `Streaming audio transcription; visual analysis is unavailable on local MinIO`, while the live confirming run emitted the current frame-reading sentence. After the change, the phase test uses the current sentence. Portal: 167. Typecheck clean.
+
+## Portal comments name upload targets (2026-12-29)
+
+**Decision.** Portal upload comments say upload target and upload URL. Local disk PUTs are unsigned. MinIO and AWS still use a signed PUT on the same URL field.
+
+**Verified:** `client.ts` still said signed target, and `upload.ts` still said signed URL and signed target. `portal upload comments do not call local upload targets signed` failed red on that wording. After the change, the comments name the upload target and upload URL. Worker suite: 592 passed, 1 skipped. API: 161. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Free-host 429 retries instead of exhausting the meeting (2026-12-29)
+
+**Decision.** A temporary HTTP 429 cools the key, waits, and retries until the deadline. It does not fail the meeting as exhausted keys. NIM uses the same retry.
+
+**Verified:** Confirming meeting `4fD_GsbOk7KMD8T2` failed at frames with `openrouter-exhausted: particle-ai/particle-1:free: HTTP 429`. `test_a_429_then_success_is_retried_instead_of_exhausting` failed red on that same exhaustion. After the change, the retry Kollab run `xPKcP99g6cepwQHB` stayed working through Particle 429s, finished frames, and reached claim extraction. That retry later failed during counter-evidence with `openrouter-exhausted: rate limited` after the 60-second wait budget ran out. A fresh Particle probe still returned HTTP 429. Original Kollab `vMXMY-fqe2sxPGzO` stayed `needs_review`. Worker suite: 594 passed, 1 skipped. API: 161. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## A long free-host 429 burst waits instead of failing as rate limited (2026-12-29)
+
+**Decision.** Groq and OpenRouter wait up to ten minutes on HTTP 429. Each model gets its own wait window, so a rate-limited primary does not expire the fallback.
+
+**Verified:** Confirming meeting `xPKcP99g6cepwQHB` failed with `openrouter-exhausted: rate limited` after Particle and Super VL stayed on HTTP 429. `test_a_429_burst_longer_than_four_minutes_still_retries` failed red on that same exhaustion. After the change, that test and `test_a_429_primary_does_not_expire_the_fallback_wait` passed. Original Kollab `vMXMY-fqe2sxPGzO` stayed `needs_review`. Worker suite: 596 passed, 1 skipped. API: 162. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## MCP jobs comments name an upload target, not a signed upload (2026-12-29)
+
+**Decision.** The issued-upload comment says the portal asks for an upload target first. On this computer with no S3 endpoint, that PUT writes the file to disk. MinIO and AWS still use a short-lived signed PUT.
+
+**Verified:** `jobs.py` still said `asks for a signed upload first`. `test_mcp_jobs_comments_do_not_claim_the_portal_asks_for_a_signed_upload_first` failed red on that wording. After the change, the comment names the upload target and the disk PUT. Worker suite: 596 passed, 1 skipped. API: 163. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Storage comments name the upload cap and upload URL (2026-12-29)
+
+**Decision.** The 5 GB cap and the download reuse note name the upload cap and the upload URL. A local disk PUT uses those same limits. MinIO and AWS still use a signed PUT.
+
+**Verified:** `storage.py` still said `single signed PUT limit` and `signed upload URL stays valid`. `test_storage_comments_do_not_call_the_local_upload_cap_or_reuse_a_signed_put` failed red on the cap comment. After the change, the comments name the upload cap and the upload URL. Worker suite: 596 passed, 1 skipped. API: 164. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Upload-cap comments name an upload PUT, not only a signed PUT (2026-12-29)
+
+**Decision.** Ingest and submit comments say an upload PUT does not bind Content-Length. A local disk PUT has the same unbound size. MinIO and AWS still use a signed PUT.
+
+**Verified:** `ingest.py` still said `The signed PUT does not bind Content-Length`. `test_upload_cap_comments_do_not_claim_only_a_signed_put_can_exceed_content_length` failed red on that sentence. After the change, the ingest, API port, and worker port comments name an upload PUT. Worker suite: 596 passed, 1 skipped. API: 165. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Ingest comments name local disk, then MinIO or AWS (2026-12-29)
+
+**Decision.** A missing recording is read from local disk first. With MinIO or AWS, it is copied from object storage. Local mode has no media bucket.
+
+**Verified:** `ingest.py` still said a missing derivatives file is copied `from the media bucket`. `test_ingest_comments_do_not_claim_a_missing_local_file_is_copied_from_the_media_bucket` failed red on that sentence. After the change, the ingest and port comments name local disk, then MinIO or AWS. Next steps no longer claims Particle can read frames while vision is down. Worker suite: 596 passed, 1 skipped. API: 167. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Execution traces T3 names open_source and local disk (2026-12-29)
+
+**Decision.** A derivatives submit reads the recording with `open_source`. The file is read from local disk when it is there. Otherwise it is copied from MinIO or AWS object storage.
+
+**Verified:** T3 step 2 still named only `loop/ingest.resolve_object`. `test_execution_traces_t3_names_open_source_and_local_disk_then_object_storage` failed red on that step. After the change, T3 names `open_source`, local disk, then MinIO or AWS. Worker suite: 596 passed, 1 skipped. API: 168. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Live Kollab meeting still opens Needs a check, 1 h 21 min, 3 speakers. Settings still has NVIDIA NIM and Fish Audio selected.
+
+## Next steps names NIM Super VL vision as 503 (2026-12-29)
+
+**Decision.** The blocking paragraph names the latest Super VL vision result. NIM Super VL vision is 503. Nano Omni vision timed out. OpenRouter Super VL and Particle are returning HTTP 429.
+
+**Verified:** The blocking paragraph still said `NIM Super VL vision is still 429/503`. The live probe returned HTTP 503. `test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503` failed red on `429/503`. After the change, the blocking paragraph matches the confirming-run paragraph. Worker suite: 596 passed, 1 skipped. API: 169. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and README name staging as Lambda behind CloudFront (2026-12-29)
+
+**Decision.** Staging runs Lambda api, web, and worker behind CloudFront. An ECS cluster is retained for on-demand Fargate jobs. Deploy is documented in staging.md.
+
+**Verified:** ARCHITECTURE.md still said `ECS (api/web/worker)` and `no deploy in repo`. README Deployment still named an application load balancer and Fargate services. The master and infra diagrams still drew ECS Fargate and an ALB. `test_docs_name_staging_as_lambda_behind_cloudfront` failed red on `ECS (api/web/worker)`. After the change, those docs name Lambda behind CloudFront. Worker suite: 596 passed, 1 skipped. API: 170. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture gaps G7 names CloudFront HTTPS (2026-12-29)
+
+**Decision.** Staging TLS is CloudFront HTTPS in front of Lambda Function URLs. Cognito callbacks stay `http://localhost:3000`.
+
+**Verified:** G7 still said `ALB HTTP port 80, no ACM in template`. `cluster.py` has no ApplicationLoadBalancer and redirects viewers to HTTPS. `test_architecture_gaps_g7_does_not_claim_staging_is_alb_http` failed red on that ALB sentence. After the change, G7 names CloudFront HTTPS. Worker suite: 596 passed, 1 skipped. API: 171. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Portal and partner contracts name CloudFront, not the retired load balancer (2026-12-29)
+
+**Decision.** Staging MCP and API origins are CloudFront HTTPS. An HTTPS staging page keeps that page URL. Local pages keep `http://127.0.0.1:8080`.
+
+**Verified:** An HTTPS CloudFront page still resolved `httpMcpUrl` to the retired ALB HTTP URL. MCP.md and API.md still listed that ALB as the staging origin. The origin test failed red on the ALB URL. After the change, the HTTPS page keeps the CloudFront MCP URL, and the contracts name CloudFront. Worker suite: 596 passed, 1 skipped. API: 172. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Live local MCP, API, and Settings pages no longer name the load balancer.
+
+## Cognito and the stack description name CloudFront (2026-12-29)
+
+**Decision.** The Cognito resource indicator is the CloudFront MCP URL. The staging stack description names Lambda behind CloudFront.
+
+**Verified:** `pool.py` still said `MCP URL on the ALB`. `app.py` still described the stack as Fargate. `test_cognito_and_stack_description_name_cloudfront_not_the_retired_load_balancer` failed red on the ALB sentence. After the change, the Cognito header names CloudFront and the stack description names Lambda behind CloudFront. Worker suite: 596 passed, 1 skipped. API: 173. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Staging doc names Lambda and CloudFront, not retired ECS updates (2026-12-29)
+
+**Decision.** Staging runs Lambda behind CloudFront. Operators ship with Lambda image updates. The later staging sections name four tables, three repositories, and no NAT gateway.
+
+**Verified:** `staging.md` still ran `aws ecs update-service` and said the ALB HTTP endpoint was fully operational. `test_staging_doc_does_not_instruct_retired_ecs_or_alb_updates` failed red on that command. After the change, those later sections name Lambda and CloudFront. Worker suite: 596 passed, 1 skipped. API: 174. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Staging soak and VPC comments name Lambda and no NAT (2026-12-29)
+
+**Decision.** A full 84-minute meeting is a manual long-job run on the Lambda worker or a one-off Fargate task. The VPC has no NAT gateway.
+
+**Verified:** `staging.md` still said a full meeting is a manual start of the state machine. `vpc.py` still commented `One NAT` while `nat_gateways=0`. `compute/__init__.py` still said `Staging Fargate constructs`. `test_staging_and_vpc_do_not_claim_a_state_machine_start_or_one_nat` failed red on the state-machine sentence. After the change, those comments name the Lambda path and no NAT. Worker suite: 596 passed, 1 skipped. API: 175. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## CDK comments name Lambda roles and retained Fargate tasks (2026-12-29)
+
+**Decision.** Staging roles are assumed by Lambda and the retained Fargate tasks. The stack composes Lambda behind CloudFront, retained Fargate tasks, and the retained state machine.
+
+**Verified:** `roles.py` still said `Three ECS task roles`. `stack.py` still said `IAM, Fargate, the coarse DAG`. `ARCHITECTURE_GAPS.md` still said `No live staging ECS or Bedrock calls`. `test_cdk_comments_name_lambda_roles_not_an_ecs_only_compose_path` failed red on the ECS roles sentence. After the change, those comments name Lambda. Worker suite: 596 passed, 1 skipped. API: 176. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Live Kollab still opens Needs a check, 1 h 21 min, 3 speakers, and the recording plays.
+
+## Ingest comments name Fish, frames, and a skipped Pegasus scan (2026-12-29)
+
+**Decision.** Assemble prepares the file on three threads, then runs Fish Audio or ElevenLabs, diarization, and frames together. A live Pegasus scan is not started. Sonic is refused.
+
+**Verified:** `ingest.py` still said `run Sonic and Pegasus together`. `test_ingest_comments_do_not_claim_sonic_and_pegasus_run_together` failed red on that sentence. After the change, the comment names Fish or ElevenLabs, diarization, and frames. Worker suite: 596 passed, 1 skipped. API: 177. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Live Kollab Overview and Insights still show Needs a check, 1 h 21 min, 3 speakers.
+
+## Auth metadata comments name CloudFront (2026-12-29)
+
+**Decision.** The portal origin allow list always includes the resource URL origin. `ALB_ORIGIN` still carries the CloudFront URL.
+
+**Verified:** `metadata.py` still said `The browser on the load balancer sends Origin http://<alb>`. `test_auth_metadata_comments_name_cloudfront_not_the_retired_load_balancer` failed red on that sentence. After the change, the comment names CloudFront and keeps `ALB_ORIGIN`. Worker suite: 596 passed, 1 skipped. API: 178. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Roles and idle comments name the Lambda worker path (2026-12-29)
+
+**Decision.** Local analysis still runs inside the API process. Staging analysis runs on the worker Lambda or a one-off Fargate task.
+
+**Verified:** `roles.py` and `idle.py` still said the meeting loop still runs inside the API process. `test_roles_and_idle_do_not_claim_the_meeting_loop_runs_inside_the_api_process` failed red on that sentence. After the change, those comments name the staging Lambda or Fargate worker. Worker suite: 596 passed, 1 skipped. API: 179. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Live Insights still shows Needs a check, 1 h 21 min, 3 speakers.
+
+## Architecture gaps G2 names the Lambda worker path (2026-12-29)
+
+**Decision.** Local analysis is `Port._analyze` in the API process. Staging SQS invokes `lambda_runner.handler`, which starts a one-off Fargate task or runs `port._analyze` in the worker Lambda. Application source does not start the state machine.
+
+**Verified:** G2 still said the implemented analysis path is a daemon thread in the API process, and that staging queue use is not evidenced. `test_architecture_gaps_g2_names_the_lambda_worker_not_only_a_local_daemon_thread` failed red on that daemon-thread sentence. After the change, G2 names `lambda_runner` and the Lambda or Fargate worker. Worker suite: 596 passed, 1 skipped. API: 180. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture gaps G3 names the worker Lambda fallback (2026-12-29)
+
+**Decision.** Staging SQS invokes `lambda_runner.handler`. It starts a one-off Fargate task when the long-job task is configured. Otherwise it runs `port._analyze` in the worker Lambda.
+
+**Verified:** G3 still said the handler waits for the stored meeting row and then starts a one-off Fargate task. `test_architecture_gaps_g3_names_the_worker_lambda_fallback_not_only_fargate` failed red on that Fargate-only sentence. After the change, G3 names the Fargate path and the worker Lambda fallback. Worker suite: 596 passed, 1 skipped. API: 181. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Staging doc names the Fargate handoff, not a manual long-meeting run (2026-12-29)
+
+**Decision.** The deployed worker Lambda hands each configured meeting to a one-off Fargate task. If that task cannot start, the worker Lambda runs the analysis itself.
+
+**Verified:** `staging.md` still said to treat very long meetings as a manual run, and that the worker Lambda hands a long analysis to Fargate. `test_staging_doc_names_the_fargate_handoff_not_a_manual_long_meeting_run` failed red on the manual-run sentence. After the change, those sections name the Fargate handoff and the worker Lambda fallback. Worker suite: 596 passed, 1 skipped. API: 182. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture gaps G4 names current staging counts and Lambda compute (2026-12-29)
+
+**Decision.** `docs/staging.md` matches CDK on four tables, three repositories, and five log groups. Compute is Lambda behind CloudFront. There is no API autoscaling max.
+
+**Verified:** G4 still listed API autoscaling max pinned to 1 and said the human staging doc may be stale. `test_architecture_gaps_g4_does_not_claim_ecs_autoscaling_or_a_stale_staging_doc` failed red on the autoscaling row. After the change, G4 names Lambda compute and the current staging.md counts. Worker suite: 596 passed, 1 skipped. API: 183. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture map names the Fargate handoff and worker Lambda fallback (2026-12-29)
+
+**Decision.** Staging SQS invokes the worker Lambda. A configured meeting is handed to a one-off Fargate task. If that task cannot start, the worker Lambda runs `port._analyze`.
+
+**Verified:** `ARCHITECTURE.md` still said the Lambda worker uses a one-off Fargate task for long jobs, and that SQS starts a one-off Fargate task running `task_runner.py`. Diagram 10 still labelled Fargate for long jobs. `test_architecture_names_the_fargate_handoff_and_worker_lambda_fallback` failed red on the long-jobs label. After the change, those files name the Fargate handoff and the worker Lambda fallback. Worker suite: 596 passed, 1 skipped. API: 184. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Queue comments name Lambda visibility, not ECS scale-from-zero (2026-12-29)
+
+**Decision.** The work queue uses 16 minute visibility. The worker Lambda consumes it through the SQS event source.
+
+**Verified:** `queue.py` still commented 5 minute visibility, scale workers from zero, desired count, and SendTaskSuccess. `test_queue_comments_name_sixteen_minute_visibility_and_the_lambda_worker` failed red on the 5 minute sentence. After the change, the comments name the Lambda worker and 16 minute visibility. Worker suite: 596 passed, 1 skipped. API: 185. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture gaps G10 names the idle keep-alive and visual-idle helpers (2026-12-29)
+
+**Decision.** `apps/worker/idle.py` is the worker image keep-alive. `apps/worker/media/idle.py` is visual-idle detection. The two modules are unrelated.
+
+**Verified:** G10 still said the relationship between those files was not fully traced. `test_architecture_gaps_g10_names_idle_keepalive_not_untraced_media_idle` failed red on that sentence. After the change, G10 names the Dockerfile command and the visual-idle helpers. Worker suite: 596 passed, 1 skipped. API: 186. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Staging docs and cluster comments name the configured Fargate handoff (2026-12-29)
+
+**Decision.** The retained Fargate worker task runs a configured meeting analysis. The chart sandbox is the other one-off Fargate task.
+
+**Verified:** G3 still attributed `cluster.py` as one-off Fargate for long jobs. `staging.md` still said the cluster is retained for a long analysis and the chart sandbox. `cluster.py` still commented long-running batch jobs. `test_staging_docs_and_cluster_name_configured_fargate_not_long_jobs_only` failed red on the G3 long-jobs row. After the change, those files name the configured Fargate handoff. Worker suite: 596 passed, 1 skipped. API: 187. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Worker Dockerfile names the Lambda image and idle keep-alive (2026-12-29)
+
+**Decision.** The worker image serves the worker Lambda, the retained Fargate analysis task, and the chart sandbox. The default command is `idle.py`, which stays up without reading SQS.
+
+**Verified:** `apps/worker/Dockerfile` still said the service stays at zero tasks until the queue has depth. `test_worker_dockerfile_does_not_claim_an_ecs_service_stays_at_zero_tasks` failed red on that sentence. After the change, the header names Lambda, `idle.py`, and the retained Fargate tasks. Worker suite: 596 passed, 1 skipped. API: 188. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Next steps names current free vision status (2026-12-29)
+
+**Decision.** A confirming Kollab run stays blocked until a free vision model reads an image. OpenRouter Super VL vision is 503. A Particle Kollab frame schema read returned HTTP 429.
+
+**Verified:** `docs/next-steps.md` still said OpenRouter Super VL and Particle are returning HTTP 429. Latest probes: NIM Super VL vision 503, Nano Omni timed out, OpenRouter Super VL 503, Particle 200 on a red square, Particle Kollab schema 429. `test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503` failed red on the old 429 sentence. After the change, the blocking and confirming-run paragraphs name the current statuses. Worker suite: 596 passed, 1 skipped. API: 188. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## API and web Dockerfiles name Lambda and CloudFront (2026-12-29)
+
+**Decision.** The API Lambda serves MCP. Local analysis still runs in the API process. Staging analysis runs on the worker Lambda or a one-off Fargate task. CloudFront routes `/` to the portal Lambda.
+
+**Verified:** `apps/api/Dockerfile` still said the API task serves MCP and runs the meeting loop, and that the process listens on 0.0.0.0 because the load balancer is not on loopback. `apps/web/Dockerfile` still said the staging load balancer was serving only the API. `test_api_and_web_dockerfiles_name_lambda_and_cloudfront_not_a_load_balancer` failed red on the API-task sentence. After the change, both headers name Lambda and CloudFront. Worker suite: 596 passed, 1 skipped. API: 189. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Execution traces T10 names the queue worker path (2026-12-29)
+
+**Decision.** Staging SQS invokes `lambda_runner.handler`. A configured meeting is handed to a one-off Fargate task. If that task cannot start, the worker Lambda runs `port._analyze`. Local analysis still runs in the API process.
+
+**Verified:** T10 still said staging has local-equivalent analysis threading and that the queue-orchestrated worker path is not verified in `apps/`. `test_execution_traces_t10_names_the_queue_worker_not_local_equivalent_threading` failed red on that sentence. After the change, T10 names `lambda_runner.handler`, Fargate, and the worker Lambda. Latest free vision probes: NIM Super VL 503, Nano Omni timed out, OpenRouter Super VL 503, Particle Kollab frame 429. Worker suite: 596 passed, 1 skipped. API: 190. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Cluster comments name the configured Fargate handoff, not long jobs only (2026-12-29)
+
+**Decision.** The retained ECS cluster runs a configured meeting analysis and the chart sandbox.
+
+**Verified:** `cluster.py` still said the cluster is retained for the chart sandbox and long jobs. `test_long_job.py` still said long analyses leave the 15-minute Lambda. `test_cluster_and_long_job_tests_name_configured_fargate_not_long_jobs_only` failed red on the cluster comment. After the change, both files name the configured Fargate handoff. Worker suite: 596 passed, 1 skipped. API: 191. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Ingest and public jobs comments name the analysis process and API Lambda (2026-12-29)
+
+**Decision.** A seeded derivatives key is read by the analysis process. A finished public job has to survive the API Lambda or the local API process being replaced.
+
+**Verified:** `ingest.py` still said the API task has no derivatives tree. `public/jobs.py` still said a finished result has to survive an API task being replaced. `test_ingest_and_public_jobs_do_not_call_the_api_an_api_task` failed red on the ingest sentence. After the change, those comments name the analysis process, the API Lambda, and the local API process. Worker suite: 596 passed, 1 skipped. API: 192. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Staging doc names the configured Fargate handoff for a full meeting (2026-12-29)
+
+**Decision.** A full 84-minute meeting uses the configured Fargate handoff, or the worker Lambda if that task cannot start. It is not part of deploy or CI.
+
+**Verified:** `staging.md` still said a full 84-minute meeting is a manual long-job run, and that the implemented analysis path is a one-off Fargate task for a long recording. `test_staging_doc_does_not_claim_a_full_meeting_is_a_manual_long_job_run` failed red on the manual long-job sentence. After the change, those sentences name the configured Fargate handoff and the worker Lambda fallback. Worker suite: 596 passed, 1 skipped. API: 193. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Next steps waits for schema reads to stay up (2026-12-29)
+
+**Decision.** A confirming Kollab run waits until free vision schema reads stay up. One Particle Kollab schema read validated. The next Particle schema read returned HTTP 429.
+
+**Verified:** `docs/next-steps.md` still said the confirming run is blocked until a free vision model reads an image. Latest probes: NIM Super VL vision 503, NIM Super VL text 429, Nano Omni timed out, OpenRouter Super VL vision 503, Particle text 200, one Particle Kollab schema read validated, the next Particle schema read 429. `test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503` failed red on the old confirming-run sentence. After the change, the blocking and confirming-run paragraphs name the current statuses. Worker suite: 596 passed, 1 skipped. API: 193. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Model routing evidence names current OpenRouter schema status (2026-12-29)
+
+**Decision.** OpenRouter Super VL schema reads are HTTP 503. Particle validated one Kollab schema read; the next Particle schema read returned HTTP 429.
+
+**Verified:** `docs/model-routing.md` still said OpenRouter Super VL and Particle-1 schema ok. Latest probes: OpenRouter Super VL schema 503, one Particle Kollab schema read validated, the next Particle schema read 429. `test_model_routing_evidence_does_not_claim_openrouter_schema_ok` failed red on the schema-ok row. After the change, the evidence table names the current OpenRouter statuses. Worker suite: 596 passed, 1 skipped. API: 194. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Next steps names NIM Super VL text as 200 (2026-12-29)
+
+**Decision.** NIM Super VL text currently answers HTTP 200. A confirming Kollab run still waits until free vision schema reads stay up.
+
+**Verified:** `docs/next-steps.md` still said NIM Super VL text is 429. Latest NIM text recheck with thinking off and max_tokens 256 returned HTTP 200 and `ready`. `test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503` failed red on the old 429 sentence. After the change, the blocking and confirming-run paragraphs name NIM Super VL text as 200. Worker suite: 596 passed, 1 skipped. API: 194. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture map names STATE_MACHINE_ARN on the Lambdas and worker task (2026-12-29)
+
+**Decision.** `STATE_MACHINE_ARN` is injected into the API Lambda, the worker Lambda, and the worker task. Application source still does not start the state machine.
+
+**Verified:** `docs/architecture/ARCHITECTURE.md` still said `STATE_MACHINE_ARN` is injected into API/worker containers. `infra/cdk/quotient/stack.py` injects it on `api_fn`, `worker_fn`, and `worker_container`. `test_architecture_does_not_claim_state_machine_arn_is_injected_into_api_worker_containers` failed red on the containers sentence. After the change, the staging paragraph names the API Lambda, the worker Lambda, and the worker task. Latest free vision probes: NIM Super VL vision 503, Nano Omni timed out, NIM Super VL text 200, OpenRouter Super VL vision and schema 503, Particle schema 429 twice. Worker suite: 596 passed, 1 skipped. API: 195. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Next steps and model routing name current Particle schema reads as HTTP 429 (2026-12-29)
+
+**Decision.** Current Particle Kollab frame schema reads returned HTTP 429. A confirming Kollab run still waits until schema reads stay up.
+
+**Verified:** `docs/next-steps.md` still said Particle one schema read validated. `docs/model-routing.md` still said one Kollab schema read validated. Latest probes: NIM Super VL vision 503, Nano Omni timed out, NIM Super VL text 200, OpenRouter Super VL vision and schema 503, Particle schema 429 twice. The next-steps and model-routing tests failed red on the old validated-schema sentences. After the change, those docs name Particle schema HTTP 429. Worker suite: 596 passed, 1 skipped. API: 195. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Next steps and model routing name one validated Particle schema read and the next HTTP 429 (2026-12-29)
+
+**Decision.** One Particle Kollab frame schema read validated. The next Particle schema read returned HTTP 429. A confirming Kollab run still waits until schema reads stay up.
+
+**Verified:** `docs/next-steps.md` and `docs/model-routing.md` still said Particle schema HTTP 429 only. Latest probes: NIM Super VL vision 503, Nano Omni timed out, NIM Super VL text 200, OpenRouter Super VL vision and schema 503, one Particle Kollab schema read validated with `shown=True`, `kind=screen_share`, `people=3`, and the next Particle schema read 429. The next-steps and model-routing tests failed red on the 429-only sentences. After the change, those docs name the mixed Particle status. Worker suite: 596 passed, 1 skipped. API: 195. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Staging doc names the API Lambda in the idle paragraph (2026-12-29)
+
+**Decision.** Idle staging sleeps at zero Lambda concurrency. There is no always-on API Lambda.
+
+**Verified:** `docs/staging.md` still said there is no always-on API task. `test_staging_doc_does_not_claim_there_is_no_always_on_api_task` failed red on that sentence. After the change, the idle paragraph names the API Lambda. Worker suite: 596 passed, 1 skipped. API: 196. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Owner-blocked items stay listed until an owner decides (2026-12-29)
+
+**Decision.** Claim-gated walkaway, staging Cognito and portal auth, the per-user upload quota, and CSP stay owner-blocked. They are recorded, not treated as silent product defects.
+
+**Verified:** `docs/next-steps.md` had no dedicated Owner-blocked items section. `test_next_steps_and_ledger_name_owner_blocked_items` failed red on that missing heading. After the change, next-steps and this ledger name Claim-gated walkaway, staging Cognito, upload quota, and CSP. Latest free probes: NIM Super VL text and vision HTTP 429, Nano Omni timed out, OpenRouter Super VL vision and schema 503, Particle Kollab schema reads validated twice. A confirming NIM+Fish run stays blocked because NIM vision did not stay up. Worker suite: 596 passed, 1 skipped. API: 197. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture map names deployed staging and S3 JSON meeting rows (2026-12-29)
+
+**Decision.** Staging is deployed as Lambda behind CloudFront. Meeting rows still stay in S3 `state/meetings.json`, not DynamoDB.
+
+**Verified:** `docs/architecture/ARCHITECTURE.md` still had heading `Staging (partial)`. `test_architecture_staging_heading_names_deployed_staging_not_partial` failed red on that heading. After the change, the heading names deployed staging and keeps the S3 JSON versus DynamoDB gap explicit. Worker suite: 596 passed, 1 skipped. API: 198. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Cancel tests wait until the fake process has started (2026-12-29)
+
+**Decision.** A cancelled probe, frame extract, or converter is timed only after the fake hung process has started. The product cancel path was not changed, because a kill defect was not reproduced.
+
+**Verified:** `test_a_cancelled_converter_is_not_waited_out` failed once in a full worker suite with an empty outcome after `join(5)`. Isolated retries passed. Under CPU load, the fake converter process sometimes took about 4 seconds to appear. After the tests waited for a started marker, two full worker suites passed: 596 passed, 1 skipped. API: 198. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Next steps and model routing name two consecutive Particle schema reads (2026-12-29)
+
+**Decision.** Two consecutive Particle Kollab frame schema reads validated. A confirming NIM+Fish run still waits until NIM-path schema reads stay up.
+
+**Verified:** `docs/next-steps.md` and `docs/model-routing.md` still said one Particle schema read validated and the next HTTP 429. Latest probes: NIM Super VL text 200, NIM Super VL vision 503, Nano Omni timed out, OpenRouter Super VL vision 503, Particle schema validated twice with `shown=True` and `kind=ui`. The next-steps and model-routing tests failed red on the old mixed Particle sentences. After the change, those docs name the two validated Particle reads. Worker suite: 596 passed, 1 skipped. API: 198. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.

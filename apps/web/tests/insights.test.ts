@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { absenceNote, buildInsights, confirmationCounts, speechPerMinute, topicCounts } from "@/lib/insights";
+import { absenceNote, buildInsights, confirmationCounts, speechPerMinute, topicCounts, unevaluatedNote } from "@/lib/insights";
 import { emptyGraph } from "@/lib/graph";
 import type { Claim, Finding, Span } from "@/lib/types";
 
@@ -89,4 +89,24 @@ test("'Not mentioned' is only claimed when nothing is unconfirmed or missing", (
   assert.match(absenceNote(["risk"], lost) ?? "", /^No confirmed points on/);
   const unevaluated = { ...graph, not_evaluated: ["risk" as const] };
   assert.equal(absenceNote(["risk"], unevaluated), "Not analysed: Risks.");
+});
+
+test("unevaluated visual lenses are named as not analysed", () => {
+  assert.equal(unevaluatedNote(["cross_modal", "documentary"]), "Not analysed: Audio and video, Documents mentioned.");
+  assert.equal(unevaluatedNote([]), undefined);
+});
+
+test("evidence names unevaluated visual lenses as not analysed", () => {
+  assert.equal(unevaluatedNote(["cross_modal", "documentary"]), "Not analysed: Audio and video, Documents mentioned.");
+  assert.equal(unevaluatedNote([]), undefined);
+});
+
+test("downloads names unevaluated visual lenses as not analysed", () => {
+  assert.equal(unevaluatedNote(["cross_modal", "documentary"]), "Not analysed: Audio and video, Documents mentioned.");
+  assert.equal(unevaluatedNote([]), undefined);
+});
+
+test("transcript names unevaluated visual lenses as not analysed", () => {
+  assert.equal(unevaluatedNote(["cross_modal", "documentary"]), "Not analysed: Audio and video, Documents mentioned.");
+  assert.equal(unevaluatedNote([]), undefined);
 });

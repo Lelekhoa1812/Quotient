@@ -318,6 +318,26 @@ def test_rejection_message_decides_retry_so_only_a_content_filter_skips_it():
     assert transport.opened == 3
 
 
+def test_an_http2_negotiation_failure_fails_the_meeting_instead_of_retrying_windows():
+    import pytest
+
+    class H2Fail:
+        def __init__(self):
+            self.opened = 0
+
+        def open(self, *, model_id, region):
+            del model_id, region
+            self.opened += 1
+            raise RuntimeError("Bedrock did not negotiate HTTP/2 for Sonic")
+
+    transport = H2Fail()
+    client = _client(transport, 16000 * 2)
+    with pytest.raises(RuntimeError, match="did not negotiate HTTP/2"):
+        client.transcribe(b"\x01\x00" * 16000 * 4, meeting_id="m", speech_spans=[], table=build_table(4000, []))
+    assert transport.opened == 1
+    assert client.unavailable == []
+
+
 def test_a_meeting_where_every_window_is_rejected_fails_instead_of_looking_silent():
     import pytest
 
@@ -418,6 +438,125 @@ def test_a_retry_replays_finished_segments_and_streams_only_the_missing_ones(tmp
     assert third.opened == 0  # everything replays
 
 
+def test_a_cached_sonic_replay_still_honours_cancel(tmp_path):
+    import pytest
+
+    from errors import AnalysisCancelled
+    from sonic.cache import TranscriptCache, cache_key
+
+    handoff = 16000 * 2
+    pcm = b"\x01\x00" * (handoff * 3)
+    table = build_table(6000, [])
+    key = cache_key("alice", pcm, handoff=handoff, model="m", version=1, context=None)
+
+    first = CountingTransport()
+    client = _client(first, handoff)
+    client.cache = TranscriptCache(tmp_path, key)
+    client.transcribe(pcm, meeting_id="m1", speech_spans=[], table=table)
+    assert first.opened == 3
+
+    replay = CountingTransport()
+    done = _client(replay, handoff)
+    done.cache = TranscriptCache(tmp_path, key)
+    done.should_stop = lambda: True
+    with pytest.raises(AnalysisCancelled):
+        done.transcribe(pcm, meeting_id="m3", speech_spans=[], table=table)
+    assert replay.opened == 0
+
+
+def test_a_sonic_cache_lookup_still_honours_cancel(tmp_path):
+    import pytest
+
+    from errors import AnalysisCancelled
+    from sonic.cache import TranscriptCache, cache_key
+
+    handoff = 16000 * 2
+    pcm = b"\x01\x00" * (handoff * 3)
+    table = build_table(6000, [])
+    key = cache_key("alice", pcm, handoff=handoff, model="m", version=1, context=None)
+
+    first = CountingTransport()
+    client = _client(first, handoff)
+    client.cache = TranscriptCache(tmp_path, key)
+    client.transcribe(pcm, meeting_id="m1", speech_spans=[], table=table)
+    assert first.opened == 3
+
+    stop = {"on": False}
+
+    class StoppingCache(TranscriptCache):
+        def get(self, *args, **kwargs):
+            value = super().get(*args, **kwargs)
+            stop["on"] = True
+            return value
+
+    replay = CountingTransport()
+    done = _client(replay, handoff)
+    done.cache = StoppingCache(tmp_path, key)
+    done.should_stop = lambda: stop["on"]
+    replayed = []
+    original = done._replay
+
+    def track(*args, **kwargs):
+        replayed.append(True)
+        return original(*args, **kwargs)
+
+    done._replay = track
+    with pytest.raises(AnalysisCancelled):
+        done.transcribe(pcm, meeting_id="m3", speech_spans=[], table=table)
+    assert replay.opened == 0
+    assert replayed == []
+
+
+def test_a_cancelled_sonic_segment_does_not_write_the_cache(tmp_path):
+    import pytest
+
+    from errors import AnalysisCancelled
+    from sonic.cache import TranscriptCache, cache_key
+
+    handoff = 16000 * 2
+    pcm = b"\x01\x00" * (handoff * 3)
+    table = build_table(6000, [])
+    key = cache_key("alice", pcm, handoff=handoff, model="m", version=1, context=None)
+
+    stop = {"on": False}
+    client = _client(CountingTransport(), handoff)
+    client.cache = TranscriptCache(tmp_path, key)
+    client.should_stop = lambda: stop["on"]
+    original = client._attempt
+
+    def attempt_and_stop(*args, **kwargs):
+        result = original(*args, **kwargs)
+        stop["on"] = True
+        return result
+
+    client._attempt = attempt_and_stop
+    with pytest.raises(AnalysisCancelled):
+        client.transcribe(pcm, meeting_id="m1", speech_spans=[], table=table)
+    assert not client.cache.path.is_file()
+
+
+def test_a_sonic_segment_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+
+    handoff = 16000 * 2
+    pcm = b"\x01\x00" * handoff
+    table = build_table(2000, [])
+    stop = {"on": False}
+    client = _client(CountingTransport(), handoff)
+    client.should_stop = lambda: stop["on"]
+    original = client._attempt
+
+    def attempt_and_stop(*args, **kwargs):
+        result = original(*args, **kwargs)
+        stop["on"] = True
+        return result
+
+    client._attempt = attempt_and_stop
+    with pytest.raises(AnalysisCancelled):
+        client.transcribe(pcm, meeting_id="m1", speech_spans=[], table=table)
+
+
 def test_the_cache_is_private_per_owner_audio_context_and_prompt_version(tmp_path):
     from sonic.cache import cache_key
 
@@ -446,3 +585,56 @@ def test_segments_that_lost_a_window_are_not_cached_so_a_retry_can_try_again(tmp
     except RuntimeError:
         pass
     assert cache.get("sonic-0", 0, handoff) is None
+
+
+def test_cancelling_does_not_wait_for_sonic_close():
+    import time
+
+    import pytest
+    from errors import AnalysisCancelled
+
+    closing = {"on": False}
+
+    class SlowClose(Session):
+        def close(self):
+            closing["on"] = True
+            time.sleep(3)
+            return super().close()
+
+    class SlowTransport(Transport):
+        def open(self, *, model_id, region):
+            assert model_id == SONIC_MODEL
+            sink = []
+            self.sessions.append(sink)
+            return SlowClose(sink, "alpha")
+
+    clock = FakeClock()
+    client = _client(SlowTransport(["alpha"]), 512)
+    client.sleep = clock.sleep
+    client.clock = clock.monotonic
+    client.should_stop = lambda: closing["on"]
+    started = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        client.transcribe(b"\x00\x01" * 512, meeting_id="m", speech_spans=[], table=build_table(32, []))
+    assert closing["on"] is True
+    assert time.monotonic() - started < 1
+
+
+def test_a_cancelled_sonic_stream_does_not_wait_out_the_frame_pace():
+    import time
+
+    import pytest
+    from errors import AnalysisCancelled
+
+    transport = Transport(["never used"])
+    frozen = time.monotonic()
+
+    def sleep(seconds):
+        time.sleep(2 if seconds > 0.05 else seconds)
+
+    client = SonicClient(registry(), transport, sleep=sleep, handoff_samples=16000 * 6, clock=lambda: frozen)
+    began = time.monotonic()
+    client.should_stop = lambda: time.monotonic() - began > 0.3
+    with pytest.raises(AnalysisCancelled):
+        client.transcribe(b"\x01\x00" * 16000 * 6, meeting_id="m", speech_spans=[], table=build_table(6000, []))
+    assert time.monotonic() - began < 1.0

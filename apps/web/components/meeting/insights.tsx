@@ -16,20 +16,24 @@ import {
   EVIDENCE_LABEL,
   bucketWidth,
   buckets,
+  chartLegend,
   claimKinds,
   cumulative,
   evidenceByTopic,
   handoffs,
+  insightsFoot,
+  isSpeech,
   kpis,
-  minutes,
   momentLanes,
   topicMix,
   voiceStats,
   type EvidenceKey,
 } from "@/lib/analytics";
 import type { Digest } from "@/lib/digest";
+import { unevaluatedNote } from "@/lib/insights";
 import { durationText, percentText } from "@/lib/present";
-import type { Claim, Span } from "@/lib/types";
+import type { Claim, Dimension, Span } from "@/lib/types";
+import { talkTime } from "@/lib/voices";
 
 const KIND_LABEL: Record<string, string> = {
   decision: "Decisions",
@@ -43,13 +47,18 @@ const KIND_LABEL: Record<string, string> = {
 
 const SERIES_COLORS: Record<string, string> = { questions: "#EF6A63", answers: "#35C486", decisions: "#4F8BFF", actions: "#F2B134" };
 
-export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span[]; claims: Claim[]; digest: Digest | null; names: Map<string, string>; onPlay: (ms: number) => void }) {
+export function Insights({ spans, claims, digest, names, notEvaluated = [], onPlay }: { spans: Span[]; claims: Claim[]; digest: Digest | null; names: Map<string, string>; notEvaluated?: Dimension[]; onPlay: (ms: number) => void }) {
   const [focus, setFocus] = useState<string | null>(null);
   const [mode, setMode] = useState<"talk" | "pace">("talk");
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
   const voices = useMemo(() => voiceStats(spans, names), [spans, names]);
+  const shares = useMemo(() => talkTime(spans, names), [spans, names]);
   const durationMs = useMemo(() => Math.max(0, ...spans.map((span) => span.end_ms ?? 0).filter((end) => Number.isFinite(end))), [spans]);
+  // Bugs vs Fixes
+  // Bug: The footer called the recording length transcribed speech, so a trailing silence made that sentence longer than the last spoken line.
+  // Fix: The footer uses the last speech end, and Length keeps the recording end.
+  const speechMs = useMemo(() => Math.max(0, ...spans.filter(isSpeech).map((span) => span.end_ms ?? 0)), [spans]);
   const colorOf = useMemo(() => new Map(voices.map((voice, index) => [voice.id, voiceColor(index)])), [voices]);
   const chapters = digest?.chapters ?? [];
   const width = bucketWidth(durationMs);
@@ -61,6 +70,7 @@ export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span
   const topicEvidence = useMemo(() => evidenceByTopic(claims, chapters), [claims, chapters]);
   const turnTaking = useMemo(() => handoffs(spans), [spans]);
   const indicators = useMemo(() => kpis(spans, digest, claims, voices), [spans, digest, claims, voices]);
+  const lead = unevaluatedNote(notEvaluated);
 
   if (durationMs <= 0 || voices.length === 0) {
     return (
@@ -73,12 +83,19 @@ export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span
     );
   }
 
-  const nameOf = (id: string) => voices.find((voice) => voice.id === id)?.name ?? id;
-  const voiceParts = (byVoice: Record<string, number>) =>
-    voices.filter((voice) => (byVoice[voice.id] ?? 0) > 0).map((voice) => ({ key: voice.id, label: voice.name, value: byVoice[voice.id], color: colorOf.get(voice.id) ?? VOICE_COLORS[0] }));
+  const nameOf = (id: string) => (id ? voices.find((voice) => voice.id === id)?.name ?? id : "Unnamed speaker");
+  const voiceParts = (byVoice: Record<string, number>) => {
+    const parts = voices.filter((voice) => (byVoice[voice.id] ?? 0) > 0).map((voice) => ({ key: voice.id, label: voice.name, value: byVoice[voice.id], color: colorOf.get(voice.id) ?? VOICE_COLORS[0] }));
+    // Bugs vs Fixes
+    // Bug: Unnamed speech was left off the busy chart and topic split, so those stretches looked silent or unnamed.
+    // Fix: Draw unnamed speech as Unnamed speaker, without adding a fourth named person.
+    if ((byVoice[""] ?? 0) > 0) parts.push({ key: "unnamed", label: "Unnamed speaker", value: byVoice[""], color: VOICE_COLORS[7] });
+    return parts;
+  };
   const evidenceKeys: EvidenceKey[] = ["confirmed", "likely", "unchecked", "contradicted"];
   const stepSeries: StepSeries[] = running.map((item) => ({ ...item, color: SERIES_COLORS[item.key] ?? VOICE_COLORS[0] }));
-  const matrixVoices = voices.slice(0, 8);
+  const unnamedTurns = turnTaking.some((row) => row.from === "" || row.to === "");
+  const matrixVoices = unnamedTurns ? [...voices.slice(0, 7), { id: "", name: "Unnamed speaker", ms: 0, share: 0, words: 0, turns: 0, longestMs: 0, wpm: 0 }] : voices.slice(0, 8);
   const cells = matrixVoices.map((from) => matrixVoices.map((to) => turnTaking.find((row) => row.from === from.id && row.to === to.id)?.count ?? 0));
   const exchanges = cells.flat().reduce((sum, value) => sum + value, 0);
   const toggle = (key: string) =>
@@ -94,6 +111,7 @@ export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span
       <header className="q-insights-head">
         <h2>How it went</h2>
         <p className="q-lede">Click anything in a chart to hear that moment. Choose a speaker in a legend to follow just that person across every chart.</p>
+        {lead ? <p className="q-faint">{lead}</p> : null}
       </header>
 
       <Kpis items={indicators} />
@@ -103,15 +121,19 @@ export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span
           <ChartCard title="Who carried the conversation" question="Share of speaking time by voice.">
             <div className="q-donut-row">
               <Donut
-                slices={voices.map((voice) => ({ key: voice.id, label: voice.name, value: voice.ms, color: colorOf.get(voice.id) ?? VOICE_COLORS[0] }))}
+                slices={shares.map((row) => ({ key: row.id || "unnamed", label: row.name, value: row.share, color: row.id ? colorOf.get(row.id) ?? VOICE_COLORS[0] : VOICE_COLORS[7] }))}
                 active={focus}
                 onActive={setFocus}
-                centerTop={percentText(voices[0].share)}
-                centerBottom={voices[0].name.length > 18 ? `${voices[0].name.slice(0, 17)}…` : voices[0].name}
-                label={`Speaking share: ${voices.map((voice) => `${voice.name} ${percentText(voice.share)}`).join(", ")}`}
+                centerTop={percentText(shares[0]?.share ?? 0)}
+                centerBottom={(shares[0]?.name ?? "").length > 18 ? `${shares[0].name.slice(0, 17)}…` : shares[0]?.name ?? ""}
+                label={`Speaking share: ${shares.map((row) => `${row.name} ${percentText(row.share)}`).join(", ")}`}
               />
               <Legend
-                items={voices.map((voice) => ({ key: voice.id, label: voice.name, color: colorOf.get(voice.id) ?? VOICE_COLORS[0], note: `${percentText(voice.share)} · ${voice.turns} ${voice.turns === 1 ? "turn" : "turns"}` }))}
+                items={shares.map((row) => {
+                  const voice = voices.find((item) => item.id === row.id);
+                  const turns = voice ? ` · ${voice.turns} ${voice.turns === 1 ? "turn" : "turns"}` : "";
+                  return { key: row.id || "unnamed", label: row.name, color: row.id ? colorOf.get(row.id) ?? VOICE_COLORS[0] : VOICE_COLORS[7], note: `${percentText(row.share)}${turns}` };
+                })}
                 active={focus}
                 onActive={setFocus}
               />
@@ -143,7 +165,7 @@ export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span
             bands={chapters.map((chapter) => ({ startMs: chapter.startMs, endMs: chapter.endMs, title: chapter.title }))}
             label={mode === "talk" ? "Talk time over the recording, stacked by voice" : "Words per minute over the recording"}
           />
-          {mode === "talk" && voices.length >= 2 ? <Legend items={voices.map((voice) => ({ key: voice.id, label: voice.name, color: colorOf.get(voice.id) ?? VOICE_COLORS[0] }))} active={focus} onActive={setFocus} /> : null}
+          {mode === "talk" && voices.length >= 2 ? <Legend items={chartLegend(voices, cols).map((item) => ({ key: item.key, label: item.name, color: item.key === "unnamed" ? VOICE_COLORS[7] : colorOf.get(item.key) ?? VOICE_COLORS[0] }))} active={focus} onActive={setFocus} /> : null}
           <DataTable
             caption={mode === "talk" ? "Talk time per stretch of the recording" : "Words per minute per stretch of the recording"}
             columns={mode === "talk" ? ["Talk time", "Most heard"] : ["Words per minute"]}
@@ -163,7 +185,7 @@ export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span
         {topics.length >= 2 ? (
           <ChartCard title="How the time was spent" question="Length of each topic, split by who spoke in it." wide>
             <StackedBars
-              rows={topics.map((topic, index) => ({ key: String(index), label: topic.title, startMs: topic.startMs, parts: voiceParts(topic.byVoice) }))}
+              rows={topics.map((topic, index) => ({ key: String(index), label: topic.title, startMs: topic.startMs, parts: voiceParts(topic.byVoice), total: topic.ms }))}
               active={focus}
               format={(value) => durationText(value)}
               onSeek={onPlay}
@@ -242,13 +264,13 @@ export function Insights({ spans, claims, digest, names, onPlay }: { spans: Span
 
         {matrixVoices.length >= 2 && exchanges >= 3 ? (
           <ChartCard title="Who answered whom" question="How often one speaker spoke right after another. Shows who drove the exchange." wide>
-            <Matrix names={matrixVoices.map((voice) => nameOf(voice.id))} colors={matrixVoices.map((voice) => colorOf.get(voice.id) ?? VOICE_COLORS[0])} cells={cells} label="Turn-taking between voices" />
+            <Matrix names={matrixVoices.map((voice) => nameOf(voice.id))} colors={matrixVoices.map((voice) => voice.id ? colorOf.get(voice.id) ?? VOICE_COLORS[0] : VOICE_COLORS[7])} cells={cells} label="Turn-taking between voices" />
           </ChartCard>
         ) : null}
       </div>
 
       <p className="q-faint q-insights-foot">
-        Computed from {voices.length} {voices.length === 1 ? "voice" : "voices"} and {minutes(durationMs)} of transcribed speech. Speakers are identified automatically; rename them on the Overview and the charts follow.
+        {insightsFoot(voices.length, shares.some((row) => !row.id), speechMs)}
       </p>
     </section>
   );

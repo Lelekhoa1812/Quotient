@@ -19,6 +19,19 @@ from quotient.export.captions import srt, webvtt
 from quotient.export.diagram import pdf_figure
 from quotient.export.markup import mermaid_script, pdf_pieces, render_markdown
 
+_DIMENSION_TITLE = {
+    "decision": "Decisions",
+    "commitment": "Commitments",
+    "temporal": "Dates and timing",
+    "stakeholder": "People and teams",
+    "cross_modal": "Audio and video",
+    "documentary": "Documents mentioned",
+    "risk": "Risks",
+    "gap": "Gaps",
+    "dependency": "Dependencies",
+    "question": "Questions raised",
+}
+
 EXPORTS: tuple[tuple[str, str], ...] = (
     ("graph.json", "application/json"),
     ("brief.html", "text/html; charset=utf-8"),
@@ -58,14 +71,14 @@ def render_local(name: str, projected: dict) -> tuple[str, bytes] | None:
         body = json.dumps(projected["graph"], ensure_ascii=False, indent=2).encode("utf-8")
     elif name == "brief.html":
         digest = projected["graph"].get("digest")
-        body = (_digest_html(digest, _voice_names(projected)) if isinstance(digest, dict) else _html(_export_brief(projected))).encode("utf-8")
+        body = (_digest_html(digest, _voice_names(projected), projected) if isinstance(digest, dict) else _html(_named_brief(projected), projected)).encode("utf-8")
     elif name == "brief.pdf":
         digest = projected["graph"].get("digest")
-        body = _pdf(_digest_blocks(digest, _voice_names(projected)) if isinstance(digest, dict) else _pdf_blocks(_export_brief(projected)))
+        body = _pdf(_digest_blocks(digest, _voice_names(projected), projected) if isinstance(digest, dict) else _pdf_blocks(_named_brief(projected), projected))
     elif name == "actions.csv":
-        body = _csv(projected["graph"]["actions"]).encode("utf-8")
+        body = _csv(_named_actions(projected)).encode("utf-8")
     elif name == "actions.xlsx":
-        body = _xlsx(projected["graph"]["actions"])
+        body = _xlsx(_named_actions(projected))
     elif name == "captions.vtt":
         body = webvtt(projected["graph"]["spans"]).encode("utf-8")
     elif name == "captions.srt":
@@ -91,22 +104,101 @@ def _export_brief(projected: dict) -> dict:
     sentences = [row for row in projected["graph"].get("synthesis") or [] if isinstance(row, dict) and row.get("text")]
     if not sentences:
         return brief
-    counts = projected.get("review_counts") or {}
-    left_out = sum(int(value or 0) for value in counts.values()) if isinstance(counts, dict) else 0
-    return {**brief, "withheld": False, "partial": True, "left_out": left_out, "synthesis": sentences}
+    return {**brief, "withheld": False, "partial": True, "left_out": _left_out(projected), "synthesis": sentences}
+
+
+def _named_brief(projected: dict) -> dict:
+    # Bugs vs Fixes
+    # Bug: A brief with no digest dumps synthesis and action text as stored, so a downloaded page still says Spk_4 after the meeting has named that person.
+    # Fix: Name those sentences with the same voice map the digest brief uses. The stored graph keeps the machine ids.
+    brief = _export_brief(projected)
+    names = _voice_names(projected)
+    named = dict(brief)
+    sentences = []
+    for sentence in brief.get("synthesis") or []:
+        if not isinstance(sentence, dict):
+            continue
+        row = dict(sentence)
+        text = row.get("text")
+        if isinstance(text, str):
+            row["text"] = _named(text, names)
+        sentences.append(row)
+    named["synthesis"] = sentences
+    actions = []
+    for action in brief.get("actions") or []:
+        if not isinstance(action, dict):
+            continue
+        row = dict(action)
+        statement = row.get("statement")
+        if isinstance(statement, str):
+            row["statement"] = _named(statement, names)
+        actions.append(row)
+    named["actions"] = actions
+    omissions = []
+    for omission in brief.get("omissions") or []:
+        if not isinstance(omission, dict):
+            continue
+        row = dict(omission)
+        reason = row.get("reason")
+        if isinstance(reason, str):
+            row["reason"] = _named(reason, names)
+        omissions.append(row)
+    named["omissions"] = omissions
+    return named
+
+
+def _left_out(projected: dict) -> int:
+    # Bugs vs Fixes
+    # Bug: The partial notice summed the review queue, so likely statements the Overview still uses were counted as left out.
+    # Fix: Count graph claims whose confidence is neither confirmed nor likely, matching Overview and Evidence.
+    claims = ((projected.get("graph") or {}).get("claims") or []) if isinstance(projected, dict) else []
+    if claims:
+        return sum(
+            1
+            for claim in claims
+            if isinstance(claim, dict) and claim.get("confidence") not in {"confirmed", "likely"}
+        )
+    counts = projected.get("review_counts") or {} if isinstance(projected, dict) else {}
+    return sum(int(value or 0) for value in counts.values()) if isinstance(counts, dict) else 0
 
 
 def _partial_notice(brief: dict) -> str:
     left = int(brief.get("left_out") or 0)
     tail = f" {left} other statements were left out because they could not be confirmed." if left else ""
-    return "Partial brief. It only includes points that were confirmed against the recording." + tail
+    # Bugs vs Fixes
+    # Bug: A digest brief that includes [likely] items still said it only includes confirmed points.
+    # Fix: When the brief carries likely items, say it includes confirmed points and points marked likely.
+    lead = (
+        "Partial brief. It includes confirmed points and points marked likely."
+        if brief.get("likely")
+        else "Partial brief. It only includes points that were confirmed against the recording."
+    )
+    return lead + tail
+
+
+def _unevaluated_note(projected: dict | None) -> str | None:
+    # Bugs vs Fixes
+    # Bug: A downloaded brief can list screens and digest points while visual lenses stay unevaluated, and a silent brief reads as if those lenses found nothing.
+    # Fix: Name each unevaluated dimension as not analysed, using the portal titles.
+    graph = projected.get("graph") if isinstance(projected, dict) else None
+    rows = graph.get("dimensions") if isinstance(graph, dict) else None
+    if not isinstance(rows, list):
+        return None
+    names = [
+        _DIMENSION_TITLE[row["dimension"]]
+        for row in rows
+        if isinstance(row, dict) and row.get("state") == "not_evaluated" and row.get("dimension") in _DIMENSION_TITLE
+    ]
+    if not names:
+        return None
+    return f"Not analysed: {', '.join(names)}."
 
 
 def is_text(name: str) -> bool:
     return name in _TEXT_EXPORTS
 
 
-def _html(brief: dict) -> str:
+def _html(brief: dict, projected: dict | None = None) -> str:
     parts = [
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -123,6 +215,9 @@ def _html(brief: dict) -> str:
     ]
     if brief.get("partial"):
         parts.append(f"<p><strong>{html.escape(_partial_notice(brief))}</strong></p>")
+    note = _unevaluated_note(projected)
+    if note and not brief.get("withheld"):
+        parts.append(f"<p>{html.escape(note)}</p>")
     if brief.get("withheld"):
         parts.append("<p>The brief is withheld. Unpublished claims stay in the review queue.</p>")
         parts.append("</body></html>")
@@ -161,7 +256,7 @@ def _clock(playback: object) -> str | None:
     return f"At {seconds // 60}:{seconds % 60:02d}"
 
 
-def _pdf_blocks(brief: dict) -> list[tuple[str, str]]:
+def _pdf_blocks(brief: dict, projected: dict | None = None) -> list[tuple[str, str]]:
     """Bugs vs Fixes
 
     Bug: The page led with every empty dimension and a raw playback path, then
@@ -173,6 +268,10 @@ def _pdf_blocks(brief: dict) -> list[tuple[str, str]]:
     blocks: list[tuple[str, str]] = [("title", "Brief")]
     if brief.get("partial"):
         blocks.append(("p", _partial_notice(brief)))
+        blocks.append(("gap", ""))
+    note = _unevaluated_note(projected)
+    if note and not brief.get("withheld"):
+        blocks.append(("p", note))
         blocks.append(("gap", ""))
     if brief.get("withheld"):
         blocks.append(("p", "The brief is withheld. Unpublished claims stay in the review queue."))
@@ -462,6 +561,16 @@ def _mark(row: dict) -> str:
     return " [likely]" if row.get("basis") == "likely" else ""
 
 
+def _digest_has_likely(digest: object) -> bool:
+    if not isinstance(digest, dict):
+        return False
+    for key in ("summary", "decisions", "actions", "concepts", "risks"):
+        for row in digest.get(key) or []:
+            if isinstance(row, dict) and row.get("basis") == "likely":
+                return True
+    return False
+
+
 def _voice_names(projected: dict) -> dict[str, str]:
     """Names a reader should see for voice ids: what the transcript named, overridden by what a person typed."""
     graph = projected.get("graph") if isinstance(projected, dict) else None
@@ -474,20 +583,74 @@ def _voice_names(projected: dict) -> dict[str, str]:
     for span in graph.get("spans") or []:
         if isinstance(span, dict) and span.get("speaker_hypothesis_id") and span.get("speaker_display"):
             names[span["speaker_hypothesis_id"]] = str(span["speaker_display"])
+    identities = graph.get("identities") if isinstance(graph.get("identities"), dict) else {}
+    for voice, item in identities.items():
+        if not isinstance(voice, str) or not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"].strip():
+            continue
+        names.setdefault(voice, item["name"].strip())
+        for other in item.get("merged") or []:
+            if isinstance(other, str) and other:
+                names.setdefault(other, item["name"].strip())
     return names
 
 
 def _speaker(value: object, names: dict[str, str] | None = None) -> str:
     if not isinstance(value, str) or not value:
         return ""
+    key = value.lower() if value.lower().startswith("spk_") else value
+    if names and key in names:
+        return names[key]
     if names and value in names:
         return names[value]
-    digits = "".join(ch for ch in value if ch.isdigit())
-    return f"Speaker {int(digits) + 1}" if digits and value.startswith("spk_") else value
+    digits = "".join(ch for ch in key if ch.isdigit())
+    return f"Speaker {int(digits) + 1}" if digits and key.startswith("spk_") else value
 
 
-def _digest_blocks(digest: dict, names: dict[str, str] | None = None) -> list[tuple[str, str]]:
+def _named(value: str, names: dict[str, str] | None = None) -> str:
+    # Bugs vs Fixes
+    # Bug: Downloaded action lists and brief text keep a voice id, including Spk_8, after the meeting has already named that person.
+    # Fix: Replace every voice id with the settled name, or Speaker N when the voice is still unnamed, then drop a leftover Speaker prefix.
+    text = re.sub(r"\bspk_(\d+)\b", lambda m: _speaker(f"spk_{m.group(1)}", names), value, flags=re.I)
+    labels = {label for label in (names or {}).values() if isinstance(label, str) and label.strip()}
+    for label in labels:
+        text = re.sub(rf"\bSpeaker(?:\s+hypothesis)?\s+{re.escape(label)}(?![\w])", label, text, flags=re.I)
+    return re.sub(r"\bSpeaker hypothesis (Speaker \d+)\b", r"\1", text, flags=re.I)
+
+
+def _named_actions(projected: dict) -> list[dict]:
+    names = _voice_names(projected)
+    graph = projected.get("graph") if isinstance(projected, dict) else None
+    actions = (graph.get("actions") if isinstance(graph, dict) else None) or []
+    named = []
+    for action in actions:
+        if not isinstance(action, dict):
+            continue
+        row = dict(action)
+        statement = row.get("statement")
+        if isinstance(statement, str):
+            row["statement"] = _named(statement, names)
+        named.append(row)
+    return named
+
+
+def _digest_partial(projected: dict | None) -> dict | None:
+    # Bugs vs Fixes
+    # Bug: A needs_review meeting with a digest downloads a brief that looks complete, because only the no-digest path carried the partial notice.
+    # Fix: When the projected status is needs_review, put the same partial notice on the digest brief.
+    if not isinstance(projected, dict) or projected.get("status") != "needs_review":
+        return None
+    digest = ((projected.get("graph") or {}).get("digest") or {}) if isinstance(projected.get("graph"), dict) else {}
+    return {"partial": True, "left_out": _left_out(projected), "likely": _digest_has_likely(digest)}
+
+
+def _digest_blocks(digest: dict, names: dict[str, str] | None = None, projected: dict | None = None) -> list[tuple[str, str]]:
     blocks: list[tuple[str, str]] = [("title", str(digest.get("title") or "Brief"))]
+    partial = _digest_partial(projected)
+    if partial:
+        blocks.append(("p", _partial_notice(partial)))
+    note = _unevaluated_note(projected)
+    if note:
+        blocks.append(("p", note))
     kind = _KIND.get(str(digest.get("content_type") or ""))
     if kind:
         blocks.append(("cite", kind))
@@ -535,14 +698,10 @@ def _digest_blocks(digest: dict, names: dict[str, str] | None = None) -> list[tu
         blocks.append(("gap", ""))
     section("Topics", [f"{_at(row).strip(' ()') or ''} {row.get('title', '')}: {row.get('gist', '')}".strip() for row in digest.get("chapters") or []])
     blocks.append(("cite", "Every point above is tied to the moment in the recording where it was said. [likely] marks points where one of two checks was not certain."))
-    # Free text can still mention a voice by id ("spk_2 will ..."); show the name a person would use.
-    def named(value: str) -> str:
-        return re.sub(r"\bspk_(\d+)\b", lambda m: _speaker(m.group(0), names), value)
-
-    return [(kind, named(text)) for kind, text in blocks]
+    return [(kind, _named(text, names)) for kind, text in blocks]
 
 
-def _digest_html(digest: dict, names: dict[str, str] | None = None) -> str:
+def _digest_html(digest: dict, names: dict[str, str] | None = None, projected: dict | None = None) -> str:
     parts = [
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -553,7 +712,7 @@ def _digest_html(digest: dict, names: dict[str, str] | None = None) -> str:
         "<body>",
     ]
     script = False
-    for kind, text in _digest_blocks(digest, names):
+    for kind, text in _digest_blocks(digest, names, projected):
         if kind == "title":
             parts.append(f"<h1>{html.escape(text)}</h1>")
         elif kind == "heading":

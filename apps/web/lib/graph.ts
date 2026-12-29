@@ -60,6 +60,36 @@ export function unwrapTool(result: unknown): unknown {
   return record;
 }
 
+/**
+ * Bugs vs Fixes
+ * Bug: A refused read arrived as a tool result with isError, and unwrap treated the
+ * error text as an empty meeting, so the page rendered a blank success.
+ * Fix: Throw with the server's message before any parser sees the payload.
+ */
+export function toolErrorText(result: unknown): string | null {
+  const record = asRecord(result);
+  const text = asArray(record?.content)
+    .map((block) => asString(asRecord(block)?.text)?.trim())
+    .find((line) => Boolean(line));
+  if (!text) return null;
+  try {
+    const parsed = asRecord(JSON.parse(text) as unknown);
+    const message = asString(parsed?.error)?.trim();
+    if (message) return message;
+  } catch {
+    // Plain server sentences stay as they are.
+  }
+  return text;
+}
+
+export function toolBody(result: unknown): unknown {
+  const record = asRecord(result);
+  if (record?.isError === true) {
+    throw new Error(toolErrorText(result) || "The request was refused.");
+  }
+  return unwrapTool(result);
+}
+
 export function emptyGraph(): GraphPage {
   return {
     spans: [],
@@ -280,7 +310,7 @@ export function parseSource(value: unknown): MeetingSource | null {
 
 /** The model family that analysed a meeting; anything else is unknown (null). */
 export function parseModelProvider(value: unknown): ModelProvider | null {
-  return value === "bedrock" || value === "nim" ? value : null;
+  return value === "bedrock" || value === "nim" || value === "groq" || value === "openrouter" ? value : null;
 }
 
 /**
@@ -335,6 +365,15 @@ export function parseMeetingId(result: unknown): string | null {
   if (typeof source.meeting_id === "string") return source.meeting_id;
   const meeting = asRecord(source.meeting);
   return asString(meeting?.meeting_id) ?? asString(meeting?.id);
+}
+
+/**
+ * Motivation vs Logic
+ * Motivation: Overview moments only seek the player, so the cited line never opens.
+ * Logic: Return the speech span whose window covers that millisecond, else null.
+ */
+export function spanAt(spans: Span[], ms: number): Span | null {
+  return spans.find((span) => span.kind === "speech" && span.start_ms !== null && ms >= span.start_ms && ms <= (span.end_ms ?? span.start_ms)) ?? null;
 }
 
 export function firstCitation(findings: Finding[], claims: Claim[]): Citation | null {

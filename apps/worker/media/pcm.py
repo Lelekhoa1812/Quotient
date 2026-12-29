@@ -30,18 +30,21 @@ def ffmpeg_pcm_args(src: str | Path, dest: str | Path) -> list[str]:
     ]
 
 
-def write_pcm(src: str | Path, dest: str | Path) -> int:
+def write_pcm(src: str | Path, dest: str | Path, should_stop=None) -> int:
     # Bugs vs Fixes
     # Bug: ffmpeg inherited the terminal. A background API process group
     # received SIGTTIN and stayed stopped, so the PCM stage never finished.
     # Fix: Detach stdin. The source path is an argument, not a pipe.
+    from media.proc import run
+
     try:
-        subprocess.run(
+        run(
             ffmpeg_pcm_args(src, dest),
             check=True,
             capture_output=True,
             stdin=subprocess.DEVNULL,
             timeout=int(os.environ.get("QUOTIENT_MEDIA_TIMEOUT_SECONDS", "3600")),
+            should_stop=should_stop,
         )
     except subprocess.CalledProcessError as error:
         # A video with only a picture makes ffmpeg write nothing; say so instead of "unreadable".
@@ -55,4 +58,11 @@ def write_pcm(src: str | Path, dest: str | Path) -> int:
     data = Path(dest).read_bytes()
     if len(data) % SAMPLE_WIDTH:
         raise ValueError("PCM byte length is not a whole number of 16-bit samples")
+    # Bugs vs Fixes
+    # Bug: Cancel can land while the PCM file is read back, and that sample count is still returned.
+    # Fix: Honour the stop flag before the PCM length leaves this function.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     return len(data) // SAMPLE_WIDTH

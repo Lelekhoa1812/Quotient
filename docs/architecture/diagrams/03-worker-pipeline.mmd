@@ -9,18 +9,17 @@ flowchart TB
   subgraph ingest["loop/ingest.py assemble"]
     PROBE["media/probe classify_file"]
     PCM["media/pcm write_pcm"]
-    PAR["parallel: Sonic Pegasus diarize frames"]
+    PAR["parallel: Fish or ElevenLabs diarize frames"]
     LEDGER["Ledger spans index"]
   end
 
-  subgraph sonic_pkg["sonic/client.py"]
-    SONIC["SonicClient.transcribe"]
+  subgraph speech_pkg["sonic/speech.py"]
+    SPEECH["FishClient or ElevenClient transcribe"]
     TCACHE["TranscriptCache"]
   end
 
-  subgraph pegasus_pkg["pegasus/"]
-    PEG["PegasusClient.analyze"]
-    PARTS["window_parts"]
+  subgraph frames_pkg["visual/frames.py"]
+    FRAMES["FrameReader.read_frames"]
   end
 
   subgraph quality["loop/quality.py run"]
@@ -37,7 +36,7 @@ flowchart TB
     JEV["jev/sort apply_order"]
   end
 
-  subgraph bedrock["bedrock/"]
+  subgraph text_pkg["bedrock/ provider NIM Groq OpenRouter"]
     REASON["Reasoner.complete"]
     WIRE["Transport respond invoke"]
     REG["registry/load Registry"]
@@ -46,11 +45,10 @@ flowchart TB
   SUBMIT --> ANALYZE --> RUN
   RUN --> ingest
   PROBE --> PAR
-  PAR --> SONIC
-  PAR --> PEG
+  PAR --> SPEECH
+  PAR --> FRAMES
   PAR --> LEDGER
-  SONIC --> TCACHE
-  PEG --> PARTS
+  SPEECH --> TCACHE
   RUN --> quality
   quality --> REASON
   REASON --> WIRE

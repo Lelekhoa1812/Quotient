@@ -118,11 +118,11 @@ def load_auth_settings(env: Mapping[str, str], *, auth_bypass: bool | None) -> A
             }
         )
     # Bugs vs Fixes
-    # Bug: The browser on the load balancer sends Origin http://<alb>. That
-    # origin was absent from the allow list, so a portal session died with
-    # origin_not_allowed after authorization.
-    # Fix: The resource URL's own origin is always allowed. Loopback defaults
-    # stay in the set for the local portal.
+    # Bug: The browser on CloudFront sends Origin https://<cloudfront>. That
+    # origin is absent from the allow list unless the resource URL or ALB_ORIGIN
+    # is read, so a portal session dies with origin_not_allowed after authorization.
+    # Fix: The resource URL's own origin is always allowed. ALB_ORIGIN still
+    # carries the CloudFront URL. Loopback defaults stay in the set for the local portal.
     resource_origin = _resource_origin(resource)
     if resource_origin:
         origins = origins | frozenset({resource_origin})

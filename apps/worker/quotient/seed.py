@@ -23,6 +23,29 @@ from pathlib import Path
 _DEFAULT_KEY = "seed/meetings.json"
 _DEFAULT_STATE_KEY = "state/meetings.json"
 _MAX_BYTES = 32_000_000
+_etag: str | None = None
+
+
+def _remember_etag(value: object) -> None:
+    global _etag
+    _etag = value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _etag_from_cli(stdout: object) -> None:
+    if not isinstance(stdout, str) or not stdout.strip():
+        return
+    try:
+        meta = json.loads(stdout)
+    except json.JSONDecodeError:
+        return
+    if isinstance(meta, dict):
+        _remember_etag(meta.get("ETag"))
+
+
+def _condition_args() -> list[str]:
+    if _etag:
+        return ["--if-match", _etag]
+    return ["--if-none-match", "*"]
 
 Runner = Callable[..., object]
 
@@ -97,6 +120,7 @@ def read_remote(
                 return None
             _note("meeting storage skipped: the artifacts object could not be read")
             return None
+        _etag_from_cli(getattr(result, "stdout", ""))
         try:
             raw = path.read_bytes()
         except OSError as exc:
@@ -139,9 +163,12 @@ def _read_with_botocore(source: Mapping[str, str], bucket: str, key: str):
             kwargs["endpoint_url"] = endpoint
         client = botocore.session.get_session().create_client("s3", **kwargs)
         try:
-            body = client.get_object(Bucket=bucket, Key=key)["Body"].read(_MAX_BYTES + 1)
+            got = client.get_object(Bucket=bucket, Key=key)
+            _remember_etag(got.get("ETag"))
+            body = got["Body"].read(_MAX_BYTES + 1)
         except ClientError as exc:
             if str(exc.response.get("Error", {}).get("Code")) in {"NoSuchKey", "404", "NotFound"}:
+                _remember_etag(None)
                 return None
             _note(f"meeting storage skipped: {exc.response.get('Error', {}).get('Code')}")
             return None
@@ -270,12 +297,23 @@ def save_remote_state(
             if endpoint:
                 kwargs.update(endpoint_url=endpoint)
             client = session.create_client("s3", **kwargs)
-            client.put_object(
-                Bucket=bucket,
-                Key=target_key,
-                Body=encoded.encode("utf-8"),
-                ContentType="application/json",
-            )
+            put = {
+                "Bucket": bucket,
+                "Key": target_key,
+                "Body": encoded.encode("utf-8"),
+                "ContentType": "application/json",
+            }
+            # Bugs vs Fixes
+            # Bug: Two processes can read the same ledger and each put a whole
+            # document, so the later write drops the earlier process's meetings.
+            # Fix: Put with If-Match of the ETag from the last read, or
+            # If-None-Match * when the object is new.
+            if _etag:
+                put["IfMatch"] = _etag
+            else:
+                put["IfNoneMatch"] = "*"
+            stored = client.put_object(**put)
+            _remember_etag(stored.get("ETag") if isinstance(stored, dict) else None)
             return True
         except Exception as exc:
             _note(f"meeting state save via botocore failed: {type(exc).__name__}: {str(exc)[:100]}")
@@ -287,7 +325,7 @@ def save_remote_state(
     try:
         path.write_text(encoded, encoding="utf-8")
         result = runner(
-            ["aws", "s3api", "put-object", "--bucket", bucket, "--key", target_key, "--body", str(path)],
+            ["aws", "s3api", "put-object", "--bucket", bucket, "--key", target_key, "--body", str(path), *_condition_args()],
             capture_output=True,
             text=True,
             stdin=subprocess.DEVNULL,
@@ -297,6 +335,7 @@ def save_remote_state(
         if code:
             _note(f"meeting state remote save failed: {getattr(result, 'stderr', '')[:100]}")
             return False
+        _etag_from_cli(getattr(result, "stdout", ""))
         return True
     except Exception as exc:
         _note(f"meeting state remote save skipped: {type(exc).__name__}")

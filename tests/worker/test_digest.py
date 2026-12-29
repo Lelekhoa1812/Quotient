@@ -80,6 +80,84 @@ def test_a_key_figure_must_appear_in_its_span():
     assert [f["value"] for f in figures] == ["1,000 orders per day"]
 
 
+def test_a_confirmed_figure_claim_is_kept_when_the_digest_omitted_it():
+    claim = Claim(
+        id="c-fig",
+        meeting_id="m",
+        kind="figure",
+        proposition="They pick one thousand orders every day.",
+        paraphrase="They pick one thousand orders every day.",
+        quote="one thousand orders every day",
+        span_id="s1",
+    )
+    claim.confidence = "confirmed"
+    figures = ground_digest(_raw(key_figures=[]), SPANS, CLAIMS + [claim], [], SPEAKERS)["key_figures"]
+    assert [row["span_id"] for row in figures] == ["s1"]
+    assert figures[0]["value"] == "one thousand orders every day"
+    assert figures[0]["what"] == "They pick one thousand orders every day."
+
+
+def test_a_variant_figure_claim_is_not_kept_on_the_walkaway():
+    spans = SPANS + [_span("v1", "it might be one question it might be fifty questions", 22000, 26000, "spk_0")]
+    claim = Claim(
+        id="c-var",
+        meeting_id="m",
+        kind="figure",
+        proposition="One job might involve one question or fifty questions.",
+        paraphrase="One job might involve one question or fifty questions.",
+        quote="it might be one question it might be fifty questions",
+        span_id="v1",
+    )
+    claim.confidence = "confirmed"
+    figures = ground_digest(_raw(key_figures=[]), spans, CLAIMS + [claim], [], SPEAKERS)["key_figures"]
+    assert figures == []
+
+
+def test_a_likely_figure_claim_is_not_kept_on_the_walkaway():
+    spans = SPANS + [_span("v1", "i've only gotten three inputs out of ten", 22000, 26000, "spk_0")]
+    claim = Claim(
+        id="c-likely",
+        meeting_id="m",
+        kind="figure",
+        proposition="Three of ten inputs have been received.",
+        paraphrase="Three of ten inputs have been received.",
+        quote="i've only gotten three inputs out of ten",
+        span_id="v1",
+    )
+    claim.confidence = "likely"
+    figures = ground_digest(_raw(key_figures=[]), spans, CLAIMS + [claim], [], SPEAKERS)["key_figures"]
+    assert figures == []
+
+
+def test_a_confirmed_figure_is_named_in_the_summary_when_the_digest_omitted_it():
+    claim = Claim(
+        id="c-fig",
+        meeting_id="m",
+        kind="figure",
+        proposition="They pick one thousand orders every day.",
+        paraphrase="They pick one thousand orders every day.",
+        quote="one thousand orders every day",
+        span_id="s1",
+    )
+    claim.confidence = "confirmed"
+    summary = ground_digest(_raw(key_figures=[]), SPANS, CLAIMS + [claim], [], SPEAKERS)["summary"]
+    assert any("They pick one thousand orders every day." in (row.get("text") or "") for row in summary)
+    named = next(row for row in summary if "They pick one thousand orders every day." in (row.get("text") or ""))
+    assert named["span_ids"] == ["s1"]
+    assert named["claim_ids"] == ["c-fig"]
+    assert named["start_ms"] == 0
+
+
+def test_a_figure_label_cannot_reverse_the_cited_line():
+    spans = SPANS + [_span("f1", "Revenue fell 15 percent this quarter.", 22000, 25000, "spk_0")]
+    raw = _raw(key_figures=[
+        {"value": "15%", "what": "Revenue grew", "span_id": "f1"},
+        {"value": "15%", "what": "Revenue fell", "span_id": "f1"},
+    ])
+    figures = ground_digest(raw, spans, CLAIMS, [], SPEAKERS)["key_figures"]
+    assert [f["what"] for f in figures] == ["Revenue fell"]
+
+
 def test_a_question_is_answered_only_by_a_later_span():
     raw = _raw(open_questions=[
         {"question": "Who owns the scanner order?", "asked_by": "spk_0", "asked_span_id": "s3", "answered": True,
@@ -177,7 +255,95 @@ def test_a_speaker_name_must_appear_in_a_cited_span():
         {"id": "spk_9", "name": "Ghost", "role": None, "span_ids": ["n1"]},  # unknown voice
     ])
     digest = ground_digest(raw, spans, [], [], {"spk_0", "spk_1"})
-    assert digest["speakers"] == [{"id": "spk_1", "name": "Dr. Casserly", "role": "witness", "span_ids": ["n1"]}]
+    assert digest["speakers"] == []
+
+
+def test_a_speaker_is_named_only_when_that_voice_spoke_a_cited_line():
+    spans = [
+        _span("n1", "Thank you, Dr. Casserly, for being here.", 0, 3000, "spk_0"),
+        _span("n2", "Happy to be here.", 3000, 5000, "spk_1"),
+        _span("n3", "Jamie said the deadline moved.", 5000, 8000, "spk_0"),
+    ]
+    raw = _raw(speakers=[
+        {"id": "spk_1", "name": "Dr. Casserly", "role": "witness", "span_ids": ["n1", "n2"]},
+        {"id": "spk_0", "name": "Jamie", "role": None, "span_ids": ["n3"]},
+        {"id": "spk_1", "name": "Jamie", "role": None, "span_ids": ["n3"]},  # name is on n3, but spk_1 did not speak it
+        {"id": "spk_0", "name": "Mr. Hoekstra", "role": "chair", "span_ids": ["n1"]},
+        {"id": "spk_9", "name": "Ghost", "role": None, "span_ids": ["n1"]},
+    ])
+    digest = ground_digest(raw, spans, [], [], {"spk_0", "spk_1"})
+    assert digest["speakers"] == [
+        {"id": "spk_1", "name": "Dr. Casserly", "role": "witness", "span_ids": ["n1", "n2"]},
+    ]
+
+
+def test_reported_speech_does_not_name_the_voice_who_said_it():
+    spans = [
+        _span("n1", "Thank you, Dr. Casserly, for being here.", 0, 3000, "spk_0"),
+        _span("n2", "Happy to be here.", 3000, 5000, "spk_1"),
+        _span("n3", "Jamie said the deadline moved.", 5000, 8000, "spk_0"),
+        _span("n4", "I'm Priya.", 8000, 10000, "spk_1"),
+    ]
+    raw = _raw(speakers=[
+        {"id": "spk_0", "name": "Jamie", "role": None, "span_ids": ["n3"]},
+        {"id": "spk_1", "name": "Jamie", "role": None, "span_ids": ["n2", "n3"]},
+        {"id": "spk_1", "name": "Priya", "role": None, "span_ids": ["n4"]},
+    ])
+    digest = ground_digest(raw, spans, [], [], {"spk_0", "spk_1"})
+    assert digest["speakers"] == [
+        {"id": "spk_1", "name": "Priya", "role": None, "span_ids": ["n4"]},
+    ]
+
+
+def test_reported_speech_is_not_an_address_that_names_the_next_voice():
+    spans = [
+        _span("n1", "Thank you, Dr. Casserly, for being here.", 0, 3000, "spk_0"),
+        _span("n2", "Happy to be here.", 3000, 5000, "spk_1"),
+        _span("n3", "Jamie said the deadline moved.", 5000, 8000, "spk_0"),
+        _span("n4", "I'm Priya.", 8000, 10000, "spk_1"),
+    ]
+    raw = _raw(speakers=[
+        {"id": "spk_1", "name": "Jamie", "role": None, "span_ids": ["n3", "n4"]},
+        {"id": "spk_1", "name": "Priya", "role": None, "span_ids": ["n4"]},
+        {"id": "spk_1", "name": "Dr. Casserly", "role": "witness", "span_ids": ["n1", "n2"]},
+    ])
+    digest = ground_digest(raw, spans, [], [], {"spk_0", "spk_1"})
+    assert digest["speakers"] == [
+        {"id": "spk_1", "name": "Priya", "role": None, "span_ids": ["n4"]},
+    ]
+    addressed = ground_digest(
+        _raw(speakers=[{"id": "spk_1", "name": "Dr. Casserly", "role": "witness", "span_ids": ["n1", "n2"]}]),
+        spans, [], [], {"spk_0", "spk_1"},
+    )
+    assert addressed["speakers"] == [
+        {"id": "spk_1", "name": "Dr. Casserly", "role": "witness", "span_ids": ["n1", "n2"]},
+    ]
+
+
+def test_reported_speech_with_words_before_the_verb_does_not_name_the_speaker():
+    spans = [
+        _span("n1", "Jamie, according to the notes from last week, said the deadline moved.", 0, 4000, "spk_0"),
+        _span("n2", "Happy to be here.", 4000, 6000, "spk_1"),
+    ]
+    raw = _raw(speakers=[{"id": "spk_0", "name": "Jamie", "role": None, "span_ids": ["n1"]}])
+    assert ground_digest(raw, spans, [], [], {"spk_0", "spk_1"})["speakers"] == []
+
+
+def test_a_decision_keeps_decided_by_only_when_one_voice_spoke_the_cited_lines():
+    spans = [
+        _span("d1", "Should we ship Friday?", 0, 2000, "spk_0"),
+        _span("d2", "The weather is fine.", 2000, 4000, "spk_1"),
+        _span("d3", "We will ship Friday.", 4000, 6000, "spk_1"),
+    ]
+    raw = _raw(decisions=[
+        {"statement": "Ship Friday.", "status": "agreed", "decided_by": "spk_1", "span_ids": ["d1", "d2"], "claim_ids": ["c-ok"]},
+        {"statement": "Ship Friday as one voice.", "status": "agreed", "decided_by": "spk_1", "span_ids": ["d3"], "claim_ids": ["c-ok"]},
+    ])
+    decisions = ground_digest(raw, spans, CLAIMS, [], {"spk_0", "spk_1"})["decisions"]
+    assert [(d["statement"], d["decided_by"]) for d in decisions] == [
+        ("Ship Friday.", None),
+        ("Ship Friday as one voice.", "spk_1"),
+    ]
 
 
 def test_a_disagreement_needs_two_distinct_identified_voices():
@@ -226,8 +392,8 @@ def test_a_line_cannot_answer_itself_and_names_match_whole_words():
     raw = _raw(
         open_questions=[{"question": "Who owns it?", "asked_by": "spk_0", "asked_span_id": "s3", "answered": True, "answer": "me", "answer_span_id": "s3"}],
         speakers=[
-            {"id": "spk_1", "name": "Pri", "role": None, "span_ids": ["s4"]},       # "Pri" is inside "Priya", not a word
-            {"id": "spk_0", "name": "Priya", "role": None, "span_ids": ["s4"]},     # a whole word in the cited line
+            {"id": "spk_0", "name": "Pri", "role": None, "span_ids": ["s4"]},       # "Pri" is inside "Priya", not a word
+            {"id": "spk_1", "name": "Priya", "role": None, "span_ids": ["s4"]},     # a whole word in a line this voice spoke
         ],
     )
     out = ground_digest(raw, SPANS, CLAIMS, [], SPEAKERS)
@@ -281,7 +447,7 @@ def test_a_voice_label_is_not_a_number():
 
 def test_lower_case_asr_names_are_shown_capitalised():
     spans = [_span("n1", "thank you dr casserly for being here", 0, 3000, "spk_0"), _span("n2", "happy to be here", 3000, 5000, "spk_1")]
-    raw = _raw(speakers=[{"id": "spk_1", "name": "dr casserly", "role": "witness", "span_ids": ["n1"]}])
+    raw = _raw(speakers=[{"id": "spk_1", "name": "dr casserly", "role": "witness", "span_ids": ["n1", "n2"]}])
     assert ground_digest(raw, spans, [], [], {"spk_0", "spk_1"})["speakers"][0]["name"] == "Dr Casserly"
 
 
@@ -430,19 +596,30 @@ def test_an_action_owner_must_have_spoken_a_cited_line_or_be_the_one_promising()
     spans = SPANS + [
         _span("p1", "um we will be explicit about every requirement", 30000, 33000, "spk_1"),
         _span("p2", "Maddy can you send the notes", 34000, 36000, "spk_0"),
-        _span("p3", "sure thing", 36500, 37500, "spk_2"),
+        _span("p3", "I'll send them", 36500, 37500, "spk_2"),
+        _span("p4", "The deadline is Friday.", 38000, 40000, "spk_1"),
+        _span("p5", "can you book Tuesday", 41000, 43000, "spk_0"),
+        _span("p6", "all right let's book it", 43500, 45500, "spk_1"),
+        _span("p7", "give me the link and login so i can use", 46000, 48000, "spk_1"),
+        _span("p8", "yeah sure", 48500, 49500, "spk_0"),
     ]
     base = {"due": None, "agreed": True, "claim_ids": ["c-ok"], "action_id": None}
     raw = _raw(actions=[
         {"task": "Classify every requirement", "owner": "spk_2", "span_ids": ["p1"], **base},      # spk_2 never spoke it; spk_1 promised
-        {"task": "Send the notes", "owner": "spk_2", "span_ids": ["p2", "p3"], **base},            # spk_2 spoke a cited line
+        {"task": "Send the notes", "owner": "spk_2", "span_ids": ["p2", "p3"], **base},            # spk_2 promised in a cited line
         {"task": "Send the notes again", "owner": "spk_2", "span_ids": ["p2"], **base},            # only the requester spoke, no promise
+        {"task": "Send the notes Friday", "owner": "spk_1", "span_ids": ["p2", "p4"], **base},     # spk_1 spoke, but did not promise
+        {"task": "Book Tuesday", "owner": "spk_0", "span_ids": ["p5", "p6"], **base},              # requester spoke; nobody promised
+        {"task": "Provide the link", "owner": "spk_2", "span_ids": ["p7", "p8"], **base},         # owner never spoke; 'i can' is not a bind
     ])
     actions = ground_digest(raw, spans, CLAIMS, [], {"spk_0", "spk_1", "spk_2"})["actions"]
     assert [(a["task"], a["assignee"]) for a in actions] == [
         ("Classify every requirement", "spk_1"),
         ("Send the notes", "spk_2"),
         ("Send the notes again", None),
+        ("Send the notes Friday", None),
+        ("Book Tuesday", None),
+        ("Provide the link", None),
     ]
 
 

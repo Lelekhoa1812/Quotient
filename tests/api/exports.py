@@ -159,7 +159,9 @@ classDiagram
     assert "Store" in page
     assert 'class="mermaid"' in page
     assert "classDiagram" in page
-    assert "mermaid.esm.min.mjs" in page
+    assert "mermaid.min.js" in page
+    assert 'integrity="sha384-1ggI9FC3CkghppRD/XCR4aD+jp4DxwXlJIW0wxhyTLNKuiZEW3c4BwcjKXl0iVAJ"' in page
+    assert 'crossorigin="anonymous"' in page
     assert "<script>alert" not in page
     assert "&lt;script&gt;" in page
     _pdf_mime, pdf = render_local("brief.pdf", projected)
@@ -232,6 +234,28 @@ def test_meeting_summary_keeps_the_last_analysis_phase_after_restart():
     assert summary(projected)["progress_message"] == "Analysis complete; this meeting needs review."
 
 
+def test_uncovered_speech_is_listed_as_a_gap():
+    graph = published_graph("m-left")
+    graph["spans"].append(
+        {
+            "span_id": "s2",
+            "meeting_id": "m-left",
+            "kind": "speech",
+            "start_ms": 4000,
+            "end_ms": 5000,
+            "raw_text": "right i don't know whether it's one project or multiple",
+            "text": "right i don't know whether it's one project or multiple",
+            "coarse": False,
+            "overlap": False,
+            "speaker_hypothesis_id": "h1",
+        }
+    )
+    projected = project_meeting({"meeting_id": "m-left", "status": "ready", "prompt_release": "r", **graph})
+    leftover = [gap for gap in projected["graph"]["gaps"] if "s2" in gap["span_ids"]]
+    assert leftover, projected["graph"]["gaps"]
+    assert projected["status"] == "needs_review"
+
+
 def test_transcript_gaps_are_exposed_and_downgrade_ready_status():
     source = published_graph("m-gap")
     source["gaps"] = [{"span_ids": ["s1", "foreign"], "reason": "Extraction needs a human check."}]
@@ -268,6 +292,27 @@ def test_dimension_states_separate_absent_held_and_not_evaluated():
     assert projected["status"] == "needs_review"
 
 
+def test_visual_dimensions_are_not_absent_when_screens_exist():
+    graph = published_graph("m1")
+    graph["screens"] = [
+        {
+            "id": "scr-1",
+            "kind": "slide",
+            "title": "Roadmap",
+            "text": "Ship the report by Friday.",
+            "details": "",
+            "start_ms": 1000,
+            "end_ms": 4000,
+        }
+    ]
+    projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
+    states = {row["dimension"]: row["state"] for row in projected["graph"]["dimensions"]}
+    assert states["decision"] == "findings"
+    assert states["cross_modal"] == "not_evaluated"
+    assert states["documentary"] == "not_evaluated"
+    assert projected["status"] == "needs_review"
+
+
 def test_a_not_evaluated_lens_alone_prevents_ready():
     graph = published_graph("m1")
     clean = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
@@ -286,6 +331,87 @@ def test_actions_csv_neutralises_spreadsheet_formulas():
     body = text.splitlines()[1]
     assert "'=HYPERLINK" in body and "'@alex" in body
     assert not any(line.startswith(("=", "+", "-", "@")) for line in text.splitlines()[1:])
+
+
+def test_downloaded_action_lists_name_the_settled_person():
+    import io
+    import zipfile
+
+    graph = published_graph("m1")
+    graph["spans"][0]["speaker_hypothesis_id"] = "spk_8"
+    graph["spans"][0]["speaker_display"] = "Bill Kollatos"
+    graph["actions"] = [
+        {
+            "action_id": "a1",
+            "statement": "Spk_8 wants to see screens and manuals.",
+            "owner_span_id": None,
+            "agreement_span_id": "s1",
+            "due_kind": "none",
+            "due_surface": None,
+            "due_date": None,
+            "anchor_date": None,
+            "claim_ids": [],
+            "origin": "model",
+            "acceptance": "proposed",
+        },
+        {
+            "action_id": "a2",
+            "statement": "spk_8 wants Maddie to tell spk_8 what Maddie likes and dislikes.",
+            "owner_span_id": None,
+            "agreement_span_id": "s1",
+            "due_kind": "none",
+            "due_surface": None,
+            "due_date": None,
+            "anchor_date": None,
+            "claim_ids": [],
+            "origin": "model",
+            "acceptance": "proposed",
+        },
+        {
+            "action_id": "a3",
+            "statement": "spk_1 will send the quote.",
+            "owner_span_id": None,
+            "agreement_span_id": "s1",
+            "due_kind": "none",
+            "due_surface": None,
+            "due_date": None,
+            "anchor_date": None,
+            "claim_ids": [],
+            "origin": "model",
+            "acceptance": "proposed",
+        },
+    ]
+    projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
+    _, csv_body = render_local("actions.csv", projected)
+    csv_text = csv_body.decode()
+    assert "Bill Kollatos wants to see screens and manuals." in csv_text
+    assert "Bill Kollatos wants Maddie to tell Bill Kollatos what Maddie likes and dislikes." in csv_text
+    assert "Speaker 2 will send the quote." in csv_text
+    assert "spk_" not in csv_text.lower()
+    _, xlsx_body = render_local("actions.xlsx", projected)
+    with zipfile.ZipFile(io.BytesIO(xlsx_body)) as archive:
+        sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+    assert "Bill Kollatos wants to see screens and manuals." in sheet
+    assert "spk_" not in sheet.lower()
+
+
+def test_a_brief_without_a_digest_names_the_settled_person():
+    graph = published_graph("m1")
+    graph["spans"][0]["speaker_hypothesis_id"] = "spk_8"
+    graph["spans"][0]["speaker_display"] = "Bill Kollatos"
+    graph["synthesis"][0]["text"] = "Spk_8 wants a list of questions and wants to send them."
+    graph["actions"][0]["statement"] = "spk_1 will send the quote."
+    graph["actions"][0]["acceptance"] = "accepted"
+    projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
+    assert projected["graph"].get("digest") in (None, {})
+    _, html_body = render_local("brief.html", projected)
+    page = html_body.decode()
+    assert "Bill Kollatos wants a list of questions and wants to send them." in page
+    assert "Speaker 2 will send the quote." in page
+    assert "spk_" not in page.lower()
+    _, pdf_body = render_local("brief.pdf", projected)
+    assert b"Bill Kollatos wants a list of questions and wants to send them." in pdf_body
+    assert b"spk_" not in pdf_body.lower()
 
 
 def test_failed_meetings_report_a_sanitised_reason_and_old_leaky_rows_are_masked():
@@ -322,6 +448,170 @@ def test_downloads_of_a_meeting_needing_review_carry_the_confirmed_brief_under_a
 
     nothing = project_meeting({"meeting_id": "m3", "status": "needs_review", "prompt_release": "r"})
     assert "The brief is withheld" in render_local("brief.html", nothing)[1].decode()
+
+
+def test_a_digest_brief_of_a_meeting_needing_review_carries_the_partial_notice():
+    graph = published_graph("m-digest-partial")
+    graph["claims"].append(
+        {"claim_id": "c-held", "kind": "decision", "status": "unresolved", "text": "Maybe move to Monday.", "origin": "model", "citations": []}
+    )
+    graph["digest"] = {
+        "title": "Friday ship",
+        "content_type": "meeting",
+        "summary": [{"text": "The group will ship on Friday.", "span_ids": ["s1"]}],
+        "decisions": [{"statement": "Ship on Friday.", "span_ids": ["s1"]}],
+        "actions": [],
+        "open_questions": [],
+    }
+    projected = project_meeting({"meeting_id": "m-digest-partial", "status": "ready", "prompt_release": "r", **graph})
+    assert projected["status"] == "needs_review"
+    assert isinstance(projected["graph"].get("digest"), dict)
+
+    _, html_body = render_local("brief.html", projected)
+    page = html_body.decode()
+    assert "Partial brief" in page
+    assert "The group will ship on Friday." in page
+    assert "Maybe move to Monday." not in page
+
+    _, pdf_body = render_local("brief.pdf", projected)
+    assert b"Partial brief" in pdf_body
+
+    ready_graph = published_graph("m-digest-ready")
+    ready_graph["digest"] = graph["digest"]
+    ready = project_meeting({"meeting_id": "m-digest-ready", "status": "ready", "prompt_release": "r", **ready_graph})
+    assert ready["status"] == "ready"
+    assert "Partial brief" not in render_local("brief.html", ready)[1].decode()
+
+
+def test_a_partial_brief_counts_only_statements_the_overview_leaves_out():
+    graph = published_graph("m-left-out")
+    spoken = "Ship the report by Friday."
+    graph["claims"].append(
+        {
+            "claim_id": "c-likely",
+            "kind": "figure",
+            "status": "unresolved",
+            "confidence": "likely",
+            "text": "Three of ten inputs have been received.",
+            "origin": "model",
+            "citations": [
+                {
+                    "quote": spoken,
+                    "span_id": "s1",
+                    "relation": "entails",
+                    "char_start": 0,
+                    "char_end": len(spoken),
+                    "start_ms": 1000,
+                    "end_ms": 4000,
+                }
+            ],
+        }
+    )
+    graph["claims"].append(
+        {"claim_id": "c-held", "kind": "decision", "status": "unresolved", "text": "Maybe move to Monday.", "origin": "model", "citations": []}
+    )
+    graph["digest"] = {
+        "title": "Friday ship",
+        "content_type": "meeting",
+        "summary": [{"text": "The group will ship on Friday.", "span_ids": ["s1"]}],
+        "decisions": [{"statement": "Ship on Friday.", "span_ids": ["s1"]}],
+        "actions": [],
+        "open_questions": [],
+    }
+    projected = project_meeting({"meeting_id": "m-left-out", "status": "ready", "prompt_release": "r", **graph})
+    assert projected["status"] == "needs_review"
+    likely = [claim for claim in projected["graph"]["claims"] if claim.get("claim_id") == "c-likely"]
+    assert likely and likely[0]["confidence"] == "likely"
+    assert sum(projected["review_counts"].values()) == 2
+
+    page = render_local("brief.html", projected)[1].decode()
+    assert "Partial brief" in page
+    assert "1 other statements were left out because they could not be confirmed." in page
+    assert "2 other statements" not in page
+    assert "Maybe move to Monday." not in page
+
+    no_digest = dict(graph)
+    no_digest.pop("digest")
+    plain = project_meeting({"meeting_id": "m-left-out", "status": "ready", "prompt_release": "r", **no_digest})
+    plain_page = render_local("brief.html", plain)[1].decode()
+    assert "1 other statements were left out because they could not be confirmed." in plain_page
+    assert "2 other statements" not in plain_page
+
+
+def test_a_partial_digest_brief_does_not_claim_only_confirmed_points_when_likely_items_are_included():
+    graph = published_graph("m-likely-brief")
+    graph["claims"].append(
+        {"claim_id": "c-held", "kind": "decision", "status": "unresolved", "text": "Maybe move to Monday.", "origin": "model", "citations": []}
+    )
+    graph["digest"] = {
+        "title": "Friday ship",
+        "content_type": "meeting",
+        "summary": [
+            {"text": "The group will ship on Friday.", "span_ids": ["s1"], "basis": "confirmed"},
+            {"text": "The local worker stalled the demonstration.", "span_ids": ["s1"], "basis": "likely"},
+        ],
+        "decisions": [{"statement": "Ship on Friday.", "span_ids": ["s1"], "basis": "confirmed"}],
+        "actions": [],
+        "open_questions": [],
+    }
+    projected = project_meeting({"meeting_id": "m-likely-brief", "status": "ready", "prompt_release": "r", **graph})
+    assert projected["status"] == "needs_review"
+    page = render_local("brief.html", projected)[1].decode()
+    assert "Partial brief" in page
+    assert "[likely]" in page
+    assert "The local worker stalled the demonstration." in page
+    assert "only includes points that were confirmed" not in page
+    assert "confirmed points and points marked likely" in page
+
+    confirmed_only = dict(graph)
+    confirmed_only["digest"] = {
+        **graph["digest"],
+        "summary": [{"text": "The group will ship on Friday.", "span_ids": ["s1"], "basis": "confirmed"}],
+    }
+    confirmed = project_meeting({"meeting_id": "m-likely-brief", "status": "ready", "prompt_release": "r", **confirmed_only})
+    confirmed_page = render_local("brief.html", confirmed)[1].decode()
+    assert "only includes points that were confirmed" in confirmed_page
+    assert "The local worker stalled the demonstration." not in confirmed_page
+    assert "confirmed points and points marked likely" not in confirmed_page
+
+
+def test_a_digest_brief_names_unevaluated_visual_lenses_as_not_analysed():
+    graph = published_graph("m-uneval-brief")
+    graph["screens"] = [
+        {
+            "id": "scr-1",
+            "kind": "slide",
+            "title": "Roadmap",
+            "text": "Ship the report by Friday.",
+            "details": "",
+            "start_ms": 1000,
+            "end_ms": 4000,
+        }
+    ]
+    graph["digest"] = {
+        "title": "Friday ship",
+        "content_type": "meeting",
+        "summary": [{"text": "The group will ship on Friday.", "span_ids": ["s1"], "basis": "confirmed"}],
+        "decisions": [{"statement": "Ship on Friday.", "span_ids": ["s1"], "basis": "confirmed"}],
+        "actions": [],
+        "open_questions": [],
+    }
+    projected = project_meeting({"meeting_id": "m-uneval-brief", "status": "ready", "prompt_release": "r", **graph})
+    states = {row["dimension"]: row["state"] for row in projected["graph"]["dimensions"]}
+    assert states["cross_modal"] == "not_evaluated"
+    assert states["documentary"] == "not_evaluated"
+
+    page = render_local("brief.html", projected)[1].decode()
+    assert "Not analysed: Audio and video, Documents mentioned." in page
+    assert "Not mentioned" not in page
+    pdf = render_local("brief.pdf", projected)[1]
+    assert b"Not analysed: Audio and video, Documents mentioned." in pdf
+
+    plain = published_graph("m-uneval-brief")
+    plain["digest"] = graph["digest"]
+    readyish = project_meeting({"meeting_id": "m-uneval-brief", "status": "ready", "prompt_release": "r", **plain})
+    silent = render_local("brief.html", readyish)[1].decode()
+    assert "Not analysed:" not in silent
 
 
 def test_overlapping_caption_cues_never_share_screen_time():
@@ -369,6 +659,202 @@ def test_digest_items_are_rechecked_against_this_meetings_spans_and_captions_are
 def test_meeting_without_digest_projects_none():
     projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **published_graph("m1")})
     assert projected["graph"]["digest"] is None
+
+
+def test_confirmed_figure_claims_appear_when_the_digest_omitted_them():
+    graph = published_graph("m1")
+    spoken = "or ten interviews and i've only got a nine back"
+    graph["spans"].append(
+        {
+            "span_id": "s2",
+            "meeting_id": "m1",
+            "kind": "speech",
+            "start_ms": 5000,
+            "end_ms": 8000,
+            "raw_text": spoken,
+            "text": spoken,
+            "coarse": False,
+            "overlap": False,
+            "speaker_hypothesis_id": "h1",
+        }
+    )
+    graph["claims"].append(
+        {
+            "claim_id": "c-fig",
+            "kind": "figure",
+            "status": "supported",
+            "text": "Nine responses came back from ten interviews.",
+            "origin": "model",
+            "citations": [
+                {
+                    "quote": spoken,
+                    "span_id": "s2",
+                    "relation": "entails",
+                    "char_start": 0,
+                    "char_end": len(spoken),
+                    "start_ms": 5000,
+                    "end_ms": 8000,
+                }
+            ],
+        }
+    )
+    graph["digest"] = {
+        "content_type": "meeting",
+        "title": "Report",
+        "summary": [{"text": "The report ships Friday.", "span_ids": ["s1"], "basis": "confirmed", "start_ms": 1000}],
+        "key_figures": [],
+    }
+    projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
+    figures = projected["graph"]["digest"]["key_figures"]
+    assert [row["span_id"] for row in figures] == ["s2"]
+    assert figures[0]["value"] == spoken
+    assert figures[0]["what"] == "Nine responses came back from ten interviews."
+
+
+def test_a_variant_figure_claim_is_not_listed_on_the_walkaway():
+    graph = published_graph("m1")
+    spoken = "it might be one question it might be fifty questions"
+    graph["spans"].append(
+        {
+            "span_id": "s2",
+            "meeting_id": "m1",
+            "kind": "speech",
+            "start_ms": 5000,
+            "end_ms": 8000,
+            "raw_text": spoken,
+            "text": spoken,
+            "coarse": False,
+            "overlap": False,
+            "speaker_hypothesis_id": "h1",
+        }
+    )
+    graph["claims"].append(
+        {
+            "claim_id": "c-var",
+            "kind": "figure",
+            "status": "supported",
+            "text": "One job might involve one question or fifty questions.",
+            "origin": "model",
+            "citations": [
+                {
+                    "quote": spoken,
+                    "span_id": "s2",
+                    "relation": "entails",
+                    "char_start": 0,
+                    "char_end": len(spoken),
+                    "start_ms": 5000,
+                    "end_ms": 8000,
+                }
+            ],
+        }
+    )
+    graph["digest"] = {
+        "content_type": "meeting",
+        "title": "Report",
+        "summary": [{"text": "The report ships Friday.", "span_ids": ["s1"], "basis": "confirmed", "start_ms": 1000}],
+        "key_figures": [],
+    }
+    projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
+    assert projected["graph"]["digest"]["key_figures"] == []
+
+
+def test_a_likely_figure_claim_is_not_listed_on_the_walkaway():
+    graph = published_graph("m1")
+    spoken = "i've only gotten three inputs out of ten"
+    graph["spans"].append(
+        {
+            "span_id": "s2",
+            "meeting_id": "m1",
+            "kind": "speech",
+            "start_ms": 5000,
+            "end_ms": 8000,
+            "raw_text": spoken,
+            "text": spoken,
+            "coarse": False,
+            "overlap": False,
+            "speaker_hypothesis_id": "h1",
+        }
+    )
+    graph["claims"].append(
+        {
+            "claim_id": "c-likely",
+            "kind": "figure",
+            "status": "unresolved",
+            "confidence": "likely",
+            "text": "The example conflict-section message would report that three of ten inputs have been received.",
+            "origin": "model",
+            "citations": [
+                {
+                    "quote": spoken,
+                    "span_id": "s2",
+                    "relation": "entails",
+                    "char_start": 0,
+                    "char_end": len(spoken),
+                    "start_ms": 5000,
+                    "end_ms": 8000,
+                }
+            ],
+        }
+    )
+    graph["digest"] = {
+        "content_type": "meeting",
+        "title": "Report",
+        "summary": [{"text": "The report ships Friday.", "span_ids": ["s1"], "basis": "confirmed", "start_ms": 1000}],
+        "key_figures": [],
+    }
+    projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
+    assert projected["graph"]["digest"]["key_figures"] == []
+
+
+def test_confirmed_figures_are_named_in_the_summary_when_the_digest_omitted_them():
+    graph = published_graph("m1")
+    spoken = "or ten interviews and i've only got a nine back"
+    graph["spans"].append(
+        {
+            "span_id": "s2",
+            "meeting_id": "m1",
+            "kind": "speech",
+            "start_ms": 5000,
+            "end_ms": 8000,
+            "raw_text": spoken,
+            "text": spoken,
+            "coarse": False,
+            "overlap": False,
+            "speaker_hypothesis_id": "h1",
+        }
+    )
+    graph["claims"].append(
+        {
+            "claim_id": "c-fig",
+            "kind": "figure",
+            "status": "supported",
+            "text": "Nine responses came back from ten interviews.",
+            "origin": "model",
+            "citations": [
+                {
+                    "quote": spoken,
+                    "span_id": "s2",
+                    "relation": "entails",
+                    "char_start": 0,
+                    "char_end": len(spoken),
+                    "start_ms": 5000,
+                    "end_ms": 8000,
+                }
+            ],
+        }
+    )
+    graph["digest"] = {
+        "content_type": "meeting",
+        "title": "Report",
+        "summary": [{"text": "The report ships Friday.", "span_ids": ["s1"], "basis": "confirmed", "start_ms": 1000}],
+        "key_figures": [],
+    }
+    projected = project_meeting({"meeting_id": "m1", "status": "ready", "prompt_release": "r", **graph})
+    summary = projected["graph"]["digest"]["summary"]
+    assert any("Nine responses came back from ten interviews." in (row.get("text") or "") for row in summary)
+    named = next(row for row in summary if "Nine responses came back from ten interviews." in (row.get("text") or ""))
+    assert named["span_ids"] == ["s2"]
+    assert named["start_ms"] == 5000
 
 
 def test_long_spans_become_several_two_line_cues_and_fall_back_to_raw_text():
@@ -437,7 +923,7 @@ def test_brief_uses_names_a_person_gave_voices_and_never_a_raw_voice_id():
     graph = published_graph("m1")
     graph["digest"] = {
         "content_type": "meeting", "title": "Plan",
-        "summary": [{"text": "spk_1 will send the quote.", "span_ids": ["s1"], "basis": "confirmed", "start_ms": 1000}],
+        "summary": [{"text": "Speaker hypothesis spk_1 will send the quote.", "span_ids": ["s1"], "basis": "confirmed", "start_ms": 1000}],
         "decisions": [{"statement": "Ship Friday", "status": "agreed", "decided_by": "spk_1", "span_ids": ["s1"], "basis": "confirmed", "start_ms": 1000}],
         "speakers": [{"id": "spk_1", "name": "Priya", "role": "lead", "span_ids": ["s1"]}],
     }
@@ -445,6 +931,7 @@ def test_brief_uses_names_a_person_gave_voices_and_never_a_raw_voice_id():
     mime, body = render_local("brief.html", projected)
     text = body.decode()
     assert "decided by Priya (lead)" in text and "Priya (lead) will send the quote." in text and "spk_" not in text
+    assert "Speaker hypothesis" not in text
     voiced = [dict(projected["graph"]["spans"][0], speaker_hypothesis_id="spk_1", speaker_display="Priya Nair")]
     typed = dict(projected["graph"], spans=voiced + projected["graph"]["spans"][1:])
     mime, body = render_local("brief.html", {**projected, "graph": typed})
@@ -549,15 +1036,48 @@ def test_a_stored_action_owner_who_never_spoke_the_cited_line_is_corrected_or_cl
     spans = {
         "p1": {"kind": "speech", "start_ms": 0, "end_ms": 3000, "speaker_hypothesis_id": "spk_1", "text": "um we will be explicit about every requirement"},
         "p2": {"kind": "speech", "start_ms": 4000, "end_ms": 6000, "speaker_hypothesis_id": "spk_0", "text": "Maddy can you send the notes"},
-        "p3": {"kind": "speech", "start_ms": 6500, "end_ms": 7500, "speaker_hypothesis_id": "spk_2", "text": "sure thing"},
+        "p3": {"kind": "speech", "start_ms": 6500, "end_ms": 7500, "speaker_hypothesis_id": "spk_2", "text": "I'll send them"},
+        "p4": {"kind": "speech", "start_ms": 8000, "end_ms": 10000, "speaker_hypothesis_id": "spk_1", "text": "The deadline is Friday."},
+        "p5": {"kind": "speech", "start_ms": 11000, "end_ms": 13000, "speaker_hypothesis_id": "spk_0", "text": "can you book Tuesday"},
+        "p6": {"kind": "speech", "start_ms": 13500, "end_ms": 15500, "speaker_hypothesis_id": "spk_1", "text": "all right let's book it"},
+        "p7": {"kind": "speech", "start_ms": 16000, "end_ms": 18000, "speaker_hypothesis_id": "spk_1", "text": "give me the link and login so i can use"},
+        "p8": {"kind": "speech", "start_ms": 18500, "end_ms": 19500, "speaker_hypothesis_id": "spk_0", "text": "yeah sure"},
     }
     stored = {"actions": [
         {"task": "Classify", "assignee": "spk_2", "span_ids": ["p1"], "start_ms": 0},
         {"task": "Send the notes", "assignee": "spk_2", "span_ids": ["p2", "p3"], "start_ms": 4000},
         {"task": "Send again", "assignee": "spk_2", "span_ids": ["p2"], "start_ms": 4000},
+        {"task": "Send Friday", "assignee": "spk_1", "span_ids": ["p2", "p4"], "start_ms": 4000},
+        {"task": "Book Tuesday", "assignee": "spk_0", "span_ids": ["p5", "p6"], "start_ms": 11000},
+        {"task": "Provide the link", "assignee": "spk_2", "span_ids": ["p7", "p8"], "start_ms": 16000},
     ]}
-    assert [(a["task"], a["assignee"]) for a in _digest(stored, spans)["actions"]] == [("Classify", "spk_1"), ("Send the notes", "spk_2"), ("Send again", None)]
+    assert [(a["task"], a["assignee"]) for a in _digest(stored, spans)["actions"]] == [
+        ("Classify", "spk_1"),
+        ("Send the notes", "spk_2"),
+        ("Send again", None),
+        ("Send Friday", None),
+        ("Book Tuesday", None),
+        ("Provide the link", None),
+    ]
     assert stored["actions"][0]["assignee"] == "spk_2"  # the stored digest itself is not changed
+
+
+def test_a_stored_decision_keeps_decided_by_only_when_one_voice_spoke_the_cited_lines():
+    from quotient.graph.gate import _digest
+
+    spans = {
+        "d1": {"kind": "speech", "start_ms": 0, "end_ms": 2000, "speaker_hypothesis_id": "spk_0", "text": "Should we ship Friday?"},
+        "d2": {"kind": "speech", "start_ms": 2000, "end_ms": 4000, "speaker_hypothesis_id": "spk_1", "text": "The weather is fine."},
+        "d3": {"kind": "speech", "start_ms": 4000, "end_ms": 6000, "speaker_hypothesis_id": "spk_1", "text": "We will ship Friday."},
+    }
+    stored = {"decisions": [
+        {"statement": "Ship Friday.", "status": "agreed", "decided_by": "spk_1", "span_ids": ["d1", "d2"], "start_ms": 0},
+        {"statement": "Ship Friday as one voice.", "status": "agreed", "decided_by": "spk_1", "span_ids": ["d3"], "start_ms": 4000},
+    ]}
+    assert [(d["statement"], d["decided_by"]) for d in _digest(stored, spans)["decisions"]] == [
+        ("Ship Friday.", None),
+        ("Ship Friday as one voice.", "spk_1"),
+    ]
 
 
 def test_positional_wording_is_removed_only_when_it_is_about_the_transcript_and_a_refusal_is_not_a_promise():

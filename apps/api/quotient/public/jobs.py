@@ -2,7 +2,7 @@
 
 Motivation: An external app submits one recording, optionally with context, and
 later reads the transcript or analysis it asked for. A finished result has to
-survive an API task being replaced.
+survive the API Lambda or the local API process being replaced.
 Logic: The board stores the job, signs uploads through the worker port, and
 calls submit only after the upload is stored. Each read syncs the meeting.
 The selected projection is kept on the job and, when ARTIFACTS_BUCKET is set,
@@ -18,8 +18,8 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 
 from quotient.public.disk import Disk, default_path
-from quotient.public.project import parse_job, project_result
-from quotient.worker.port import PortError
+from quotient.public.project import named_findings, named_voice_fields, parse_job, project_result
+from quotient.worker.port import PortError, stored_upload_error
 
 _TERMINAL = {"ready", "needs_review", "failed", "cancelled"}
 _ORPHAN = "The analysis is no longer on this server."
@@ -52,6 +52,10 @@ class JobBoard:
         media = spec["media"]
         if "object_key" in media:
             object_key = media["object_key"]
+            from quotient.mcp.jobs import owns_upload
+
+            if not owns_upload(subject, None, object_key):
+                raise ValueError("That upload does not belong to this request.")
         else:
             signer = getattr(self.port, "upload_target", None)
             if not callable(signer):
@@ -108,6 +112,9 @@ class JobBoard:
             size = stored.get("size") if isinstance(stored, dict) else None
             if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
                 raise PortError("invalid", "The recording has not finished uploading.")
+            over = stored_upload_error(str(job["object_key"]), size)
+            if over:
+                raise PortError("invalid", over)
         extra = {}
         if job.get("context_batch"):
             extra["context_batch"] = job["context_batch"]
@@ -176,12 +183,37 @@ class JobBoard:
                 "status": payload.get("status"),
                 "transcript": payload.get("transcript") or {"audio": "", "video": ""},
             }
+        analysis = payload.get("analysis") if isinstance(payload.get("analysis"), dict) else {}
+        if any(key in analysis for key in ("findings", "decisions", "actions", "questions")):
+            # Bugs vs Fixes
+            # Bug: A finished job keeps serving cached finding text and owner fields with a voice id after the meeting is gone, so a later read cannot look the name up again.
+            # Fix: Name those fields on the way out, using the current meeting names when the meeting is still here and Speaker N when it is not.
+            analysis = dict(analysis)
+            names = self._finding_names(job)
+            if "findings" in analysis:
+                analysis["findings"] = named_findings(analysis.get("findings"), names)
+            for key in ("decisions", "actions", "questions"):
+                if key in analysis:
+                    analysis[key] = named_voice_fields(analysis.get(key), names)
         return {
             "job_id": job_id,
             "meeting_id": payload.get("meeting_id"),
             "status": payload.get("status"),
-            "analysis": payload.get("analysis") or {},
+            "analysis": analysis,
         }
+
+    def _finding_names(self, job: dict) -> dict[str, str]:
+        meeting_id = job.get("meeting_id")
+        subject = job.get("subject")
+        if not isinstance(meeting_id, str) or not meeting_id or not isinstance(subject, str):
+            return {}
+        raw = self.port.meeting(meeting_id, subject)  # type: ignore[attr-defined]
+        if not isinstance(raw, dict):
+            return {}
+        from quotient.export.project import _voice_names
+        from quotient.graph.gate import project_meeting
+
+        return _voice_names(project_meeting(raw))
 
     def graph(self, job_id: str, subject: str) -> dict:
         """Spans, speakers, screens, and times for one owned job."""
@@ -196,7 +228,10 @@ class JobBoard:
             raise PortError("conflict", "The graph is not ready.")
         raw = self.port.meeting(meeting_id, subject)  # type: ignore[attr-defined]
         if raw is None:
-            raise PortError("not_found", "Job not found.")
+            # Bugs vs Fixes
+            # Bug: A finished job whose meeting row is gone answers graph GET with Job not found, even though the job itself is still readable.
+            # Fix: Say the graph is no longer on this server, and keep Job not found for a job id that is not owned.
+            raise PortError("not_found", "The graph is no longer on this server.")
         from quotient.graph.gate import project_meeting
         from quotient.public.graph import partner_graph
 

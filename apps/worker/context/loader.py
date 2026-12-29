@@ -5,7 +5,8 @@
 # Logic: For each declared item: check it exists and is within limits, download it to a private temporary
 # directory, convert it (cache hit by SHA-256 of the bytes skips conversion), and record a status the
 # person can read: ready, skipped (too big, unsupported) or failed (could not be read). Pasted notes are
-# already Markdown. Nothing raises: the result is the library of what worked and the per-item statuses.
+# already Markdown. Cancel raises AnalysisCancelled; other failures stay on that item. The result is the
+# library of what worked and the per-item statuses.
 
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ def _evict(cache_dir: Path) -> None:
         pass
 
 
-def load_library(items: list[dict], purpose: str = "", *, cache_dir: Path | None = None, scope: str = "", download=None, head=None) -> tuple[ContextLibrary, list[dict]]:
+def load_library(items: list[dict], purpose: str = "", *, cache_dir: Path | None = None, scope: str = "", download=None, head=None, should_stop=None) -> tuple[ContextLibrary, list[dict]]:
     """(library, items with status/reason/chars/summary filled in)."""
     download = download or storage.download
     head = head or storage.head
@@ -54,6 +55,10 @@ def load_library(items: list[dict], purpose: str = "", *, cache_dir: Path | None
     updated: list[dict] = []
     total = 0
     for position, raw in enumerate(items or [], start=1):
+        if should_stop is not None and should_stop():
+            from errors import AnalysisCancelled
+
+            raise AnalysisCancelled()
         item = dict(raw)
         item.setdefault("name", f"Document {position}")
         item["status"], item["reason"], item["chars"], item["summary"] = "failed", None, None, None
@@ -77,23 +82,44 @@ def load_library(items: list[dict], purpose: str = "", *, cache_dir: Path | None
                 item["status"], item["reason"] = "skipped", "The context is over 100 MB in total."
                 continue
             try:
-                path = download(key, scratch, max_bytes=storage.CONTEXT_MAX_FILE_BYTES)
+                path = download(key, scratch, max_bytes=storage.CONTEXT_MAX_FILE_BYTES, should_stop=should_stop)
             except storage.TooLarge:
                 item["status"], item["reason"] = "skipped", "Larger than 25 MB."
                 continue
             total += path.stat().st_size
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             cached = _cache_path(cache_dir, scope, digest)
+            # Bugs vs Fixes
+            # Bug: A cached conversion returns without looking at the stop flag after the download.
+            # Fix: Honour cancel before replaying the cached markdown.
+            if should_stop is not None and should_stop():
+                from errors import AnalysisCancelled
+
+                raise AnalysisCancelled()
             if cached is not None and cached.is_file():
                 text = clean(cached.read_text(encoding="utf-8"))[0]  # a conversion cached before a cleaning rule existed is cleaned on the way out
                 truncated = cached.with_suffix(".cut").is_file()
             else:
-                text, truncated = to_markdown(path)
+                text, truncated = to_markdown(path, should_stop=should_stop)
+                # Bugs vs Fixes
+                # Bug: Cancel can land after a fresh conversion, and the loader still writes that text into the cache.
+                # Fix: Honour the stop flag before the conversion is cached.
+                if should_stop is not None and should_stop():
+                    from errors import AnalysisCancelled
+
+                    raise AnalysisCancelled()
                 if cached is not None and text:
                     cached.parent.mkdir(parents=True, exist_ok=True)
                     cached.write_text(text, encoding="utf-8")
                     if truncated:
                         cached.with_suffix(".cut").write_text("1", encoding="utf-8")
+            # Bugs vs Fixes
+            # Bug: Cancel can land while a cached conversion is being read, and the document is still accepted.
+            # Fix: Honour the stop flag after the conversion text is in hand.
+            if should_stop is not None and should_stop():
+                from errors import AnalysisCancelled
+
+                raise AnalysisCancelled()
             if not text.strip():
                 item["reason"] = "No readable text was found in this file."
                 continue
@@ -112,9 +138,21 @@ def load_library(items: list[dict], purpose: str = "", *, cache_dir: Path | None
         except ConversionFailed as exc:
             item["reason"] = str(exc)
         except Exception as exc:  # one item's problem is never the meeting's
+            from errors import AnalysisCancelled
+
+            if isinstance(exc, AnalysisCancelled):
+                raise
+
             print(f"context item skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
             item["reason"] = "This file could not be read."
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
             updated.append(item)
+    # Bugs vs Fixes
+    # Bug: Cancel can land after the last context item is loaded, and that library is still returned.
+    # Fix: Stop before the library leaves load_library() if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     return ContextLibrary(docs, purpose), updated

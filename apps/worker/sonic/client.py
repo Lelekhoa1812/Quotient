@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import sys
+import threading
 import time
 from dataclasses import dataclass
 
@@ -36,7 +37,10 @@ def _permanent(error: BaseException) -> bool:
     if isinstance(error, NotInvocable):
         return True
     text = str(error)
-    return "sonic HTTP 40" in text or "ResourceNotFound" in text
+    # Bugs vs Fixes
+    # Bug: An HTTP/2 negotiation failure is a RuntimeError, so Sonic retries every window and then reports missing speech.
+    # Fix: Treat that negotiation failure as permanent so the meeting fails on the first open.
+    return "sonic HTTP 40" in text or "ResourceNotFound" in text or "did not negotiate HTTP/2" in text
 
 
 # A rejected segment is re-run in windows this long so only the rejected part is lost.
@@ -206,6 +210,11 @@ class SonicClient:
         seams: list[Seam] = []
         history: list[str] = []
         for index, (sample_lo, sample_hi) in enumerate(sessions):
+            # Bugs vs Fixes
+            # Bug: A cached segment replay skips the stream loop, so a cancelled meeting still rebuilds every saved line.
+            # Fix: Honour the stop flag before each segment, including a cache hit.
+            if self.should_stop is not None and self.should_stop():
+                raise AnalysisCancelled()
             session_id = f"sonic-{index}"
             if index:
                 from media.clock import source_ms_of_sample
@@ -233,6 +242,11 @@ class SonicClient:
             # review with the missing parts named.
             if self.cache is not None:
                 saved = self.cache.get(session_id, sample_lo, sample_hi)
+                # Bugs vs Fixes
+                # Bug: Cancel can land during the cache lookup, and the saved lines are still replayed.
+                # Fix: Honour the stop flag after the lookup, before those lines are rebuilt.
+                if self.should_stop is not None and self.should_stop():
+                    raise AnalysisCancelled()
                 if saved is not None:
                     self._replay(saved, meeting_id, session_id, spans, history)
                     continue
@@ -250,9 +264,19 @@ class SonicClient:
                         self._mark_untranscribed(spans, meeting_id, session_id, lo, hi, table)
                         clean = False
             if clean and self.cache is not None:
+                # Bugs vs Fixes
+                # Bug: Cancel can land after a finished Sonic segment, and transcription still writes that segment into the cache.
+                # Fix: Honour the stop flag before the segment is cached.
+                if self.should_stop is not None and self.should_stop():
+                    raise AnalysisCancelled()
                 from sonic.cache import span_items
 
                 self.cache.put(session_id, sample_lo, sample_hi, span_items(spans[mark:]), list(history[history_mark:]))
+        # Bugs vs Fixes
+        # Bug: Cancel can land after the last Sonic segment is transcribed, and those spans are still returned.
+        # Fix: Stop before the transcript leaves transcribe() if the meeting is already cancelled.
+        if self.should_stop is not None and self.should_stop():
+            raise AnalysisCancelled()
         if sample_count and not any(span.kind == "speech" for span in spans) and self.unavailable:
             # Every window was rejected: a "finished" meeting with no transcript would read as
             # silence. Fail with the last cause instead.
@@ -357,14 +381,27 @@ class SonicClient:
                 next_frame_at += SONIC_FRAME_SECONDS
                 delay = next_frame_at - self.clock()
                 if delay > 0:
-                    self.sleep(delay)
+                    # Bugs vs Fixes
+                    # Bug: Frame pacing sleeps the whole delay, so cancel is ignored until the next frame.
+                    # Fix: Poll the stop flag during that wait and raise AnalysisCancelled immediately.
+                    if self.should_stop is None:
+                        self.sleep(delay)
+                    else:
+                        deadline = self.clock() + delay
+                        while True:
+                            if self.should_stop():
+                                raise AnalysisCancelled()
+                            remaining = deadline - self.clock()
+                            if remaining <= 0:
+                                break
+                            self.sleep(min(0.05, remaining))
             session.send(
                 {"event": {"contentEnd": {"promptName": session_id, "contentName": f"{session_id}-audio"}}}
             )
             session.send({"event": {"promptEnd": {"promptName": session_id}}})
             session.send({"event": {"sessionEnd": {}}})
             pending = self._collect(
-                session.close(),
+                self._close_session(session),
                 pending,
                 cursor,
                 meeting_id,
@@ -378,6 +415,35 @@ class SonicClient:
             closer = getattr(session, "release", None)
             if closer:
                 closer()
+
+    def _close_session(self, session):
+        # Bugs vs Fixes
+        # Bug: A cancelled meeting waits for Sonic close, which can sit on the stream for 45 seconds.
+        # Fix: Close on a side thread and stop as soon as the meeting is cancelled.
+        if self.should_stop is None:
+            return session.close()
+        if self.should_stop():
+            raise AnalysisCancelled()
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                box["value"] = session.close()
+            except Exception as exc:
+                box["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            if self.should_stop():
+                closer = getattr(session, "release", None)
+                if closer:
+                    closer()
+                raise AnalysisCancelled()
+            thread.join(0.05)
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
 
     def _collect(self, responses, pending, cursor, meeting_id, session_id, speech_spans, table, spans, history):
         for response in responses or []:

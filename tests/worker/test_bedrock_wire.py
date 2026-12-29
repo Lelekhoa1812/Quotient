@@ -3,6 +3,34 @@ import pytest
 from bedrock.wire import _SonicSession, _pegasus_response
 
 
+def test_missing_bedrock_credentials_raise_bedrock_unavailable(monkeypatch):
+    import bedrock.wire as wire
+
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    monkeypatch.delenv("AWS_BEDROCK_API_KEY", raising=False)
+    monkeypatch.setattr(wire, "iam_credentials", lambda: None)
+    with pytest.raises(wire.BedrockUnavailable, match="not configured"):
+        wire.Transport()
+
+
+def test_sonic_budget_cap_deny_is_not_reported_as_a_sign_in_problem():
+    session = object.__new__(_SonicSession)
+    session._status = 403
+    session._model_id = "amazon.nova-2-5-sonic"
+    session._error = (
+        "AccessDeniedException: User is not authorized to perform: "
+        "bedrock:InvokeModelWithBidirectionalStream with an explicit deny in an "
+        "identity-based policy: BedrockBudgetHardCapDeny"
+    )
+
+    with pytest.raises(RuntimeError) as error:
+        session._raise_status()
+
+    message = str(error.value)
+    assert "BedrockBudgetHardCapDeny" in message
+    assert "configured AWS identity" not in message
+
+
 def test_sonic_forbidden_response_has_safe_configuration_guidance():
     session = object.__new__(_SonicSession)
     session._status = 403
@@ -206,3 +234,173 @@ def test_to_converse_body_and_response_extraction():
     assert parsed["output_text"] == "Here is the result"
     assert parsed["tool_calls"] == [{"name": "search_docs", "arguments": {"query": "pricing"}}]
     assert parsed["usage"]["cached_tokens"] == 1024
+
+
+def test_a_cancelled_invoke_closes_the_http_call_already_in_flight():
+    import socket
+    import threading
+    import time
+
+    from errors import AnalysisCancelled
+    from bedrock.wire import Transport
+
+    disconnected = threading.Event()
+    in_flight = threading.Event()
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def hold():
+        conn, _ = server.accept()
+        conn.settimeout(0.1)
+        idle = time.monotonic() + 0.3
+        while time.monotonic() < idle:
+            try:
+                chunk = conn.recv(65536)
+                if chunk == b"":
+                    disconnected.set()
+                    conn.close()
+                    return
+                if chunk:
+                    in_flight.set()
+                idle = time.monotonic() + 0.3
+            except socket.timeout:
+                continue
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                if conn.recv(1) == b"":
+                    disconnected.set()
+                    break
+            except socket.timeout:
+                continue
+        conn.close()
+
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    began = {"at": 0.0}
+
+    def should_stop():
+        if not in_flight.is_set():
+            return False
+        if began["at"] == 0.0:
+            began["at"] = time.monotonic()
+        return time.monotonic() - began["at"] > 0.2
+
+    with pytest.raises(AnalysisCancelled):
+        Transport(token="local-token")._post(
+            f"http://127.0.0.1:{port}/invoke",
+            {"ok": True},
+            model_id="pegasus",
+            operation="invoke",
+            timeout=5,
+            should_stop=should_stop,
+        )
+    assert in_flight.wait(3)
+    assert began["at"] > 0
+    assert time.monotonic() - began["at"] < 1.0
+    assert disconnected.wait(1)
+    holder.join(2)
+    server.close()
+
+
+def test_respond_forwards_cancel_into_the_http_post(monkeypatch):
+    from bedrock.wire import Transport
+
+    seen: dict = {}
+
+    def fake_post(self, url, body, **kwargs):
+        del self, url, body
+        seen.update(kwargs)
+        return {"output": {"message": {"role": "assistant", "content": [{"text": "ok"}]}}}
+
+    monkeypatch.setattr(Transport, "_post", fake_post)
+    stop = lambda: False
+    Transport(token="local-token").respond(
+        {
+            "model": "au.anthropic.claude-haiku-5-5",
+            "region": "ap-southeast-2",
+            "input": [{"role": "user", "content": [{"type": "input_text", "text": "hello"}]}],
+        },
+        should_stop=stop,
+    )
+    assert seen.get("should_stop") is stop
+
+
+def test_a_bedrock_reply_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from bedrock.wire import Transport
+
+    stop = {"on": False}
+
+    def opener(request):
+        del request
+        stop["on"] = True
+        return 200, b'{"output":{"message":{"role":"assistant","content":[{"text":"ok"}]}}}'
+
+    with pytest.raises(AnalysisCancelled):
+        Transport(token="local-token", opener=opener).respond(
+            {
+                "model": "au.anthropic.claude-haiku-5-5",
+                "region": "ap-southeast-2",
+                "input": [{"role": "user", "content": [{"type": "input_text", "text": "hello"}]}],
+            },
+            should_stop=lambda: stop["on"],
+        )
+
+
+def test_a_hung_credential_export_does_not_stall_signing(tmp_path, monkeypatch):
+    import os
+    import threading
+    import time
+
+    from bedrock import wire
+
+    fake = tmp_path / "aws"
+    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", raising=False)
+    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", raising=False)
+    wire.invalidate_iam()
+    outcome: dict = {}
+
+    def run():
+        outcome["value"] = wire.iam_credentials()
+        outcome["done"] = True
+
+    worker = threading.Thread(target=run)
+    started = time.monotonic()
+    worker.start()
+    worker.join(5)
+    assert outcome.get("done") is True
+    assert time.monotonic() - started < 5
+
+
+def test_a_cancelled_bedrock_retry_does_not_wait_out_the_backoff():
+    import time
+
+    from bedrock.wire import Transport
+    from errors import AnalysisCancelled
+
+    calls = {"n": 0}
+    first = {"t": None}
+
+    def opener(_request):
+        calls["n"] += 1
+        first["t"] = time.monotonic()
+        return 500, b"{}"
+
+    # Bugs vs Fixes
+    # Bug: The cancel bound started before Transport construction, so a slow sign-in made a prompt cancel look like a waited backoff.
+    # Fix: Measure from the first 500. A cancelled retry must stop then, not after the backoff.
+    with pytest.raises(AnalysisCancelled):
+        Transport(token="test", opener=opener).respond(
+            {"model": "m", "input": [], "max_output_tokens": 16},
+            should_stop=lambda: calls["n"] >= 1,
+        )
+    assert calls["n"] == 1
+    assert first["t"] is not None
+    assert time.monotonic() - first["t"] < 0.5

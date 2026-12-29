@@ -1,10 +1,8 @@
-# Motivation vs Logic
-# Motivation: Give the coarse DAG a queue whose depth can scale workers from
-# zero, and a dead-letter queue when a stage cannot be acknowledged.
-# Logic: Standard queue, 5 minute visibility, long poll 20 seconds, SSL only.
-# Eight receives then the DLQ. The worker must extend visibility and must not
-# delete the message until SendTaskSuccess or SendTaskFailure, so in-flight
-# depth keeps the desired count above zero for the life of the stage.
+# Bugs vs Fixes
+# Bug: The queue comments still described ECS scale-from-zero and a shorter
+# visibility window than the queue actually uses.
+# Fix: Name the Lambda worker event source, 16 minute visibility, long poll
+# 20 seconds, SSL only, and eight receives then the dead-letter queue.
 
 from aws_cdk import Duration, aws_sqs as sqs
 from constructs import Construct

@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import secrets
 
 from quotient.graph.gate import project_meeting, summary
 from quotient.mcp.errors import RELATED_TASK
 from quotient.mcp.tasks import TaskRecord, tool_error, tool_text
 from quotient.mcp.tools import submit_extras, upload_incomplete, validate_submit_arguments
-from quotient.worker.port import PortError
+from quotient.worker.port import PortError, stored_upload_error
 
 _POLL_SECONDS = 0.25
 _ELICIT_ATTEMPTS = 3
@@ -27,15 +28,28 @@ _ELICIT_ATTEMPTS = 3
 
 # Motivation vs Logic
 # Motivation: A task lives in one Lambda instance's memory, so on AWS an upload that waits for the browser inside a
-# task is lost when the next request reaches another instance. The portal therefore asks for a signed upload first
+# task is lost when the next request reaches another instance. The portal therefore asks for an upload target first
 # (no task), uploads, and then submits the stored key. That key must still be one this person was issued.
+# On this computer with no S3 endpoint, that PUT writes the file to disk. With MinIO or AWS, it is a short-lived signed PUT.
 # Logic: A target issued without a task is named uploads/u-<tag of the signed-in subject>-<random>/. A later submit
 # is accepted only for a key under the task's own id (the elicitation flow) or under that subject's tag.
 def issued_upload_id(subject: object) -> str:
     return f"u-{_subject_tag(subject)}-{secrets.token_hex(8)}"
 
 
+_PLAYBACK_COPY = re.compile(r"^derivatives/[A-Za-z0-9_-]+-\d+\.[A-Za-z0-9]+$")
+
+
 def owns_upload(subject: object, task_id: str | None, key: str) -> bool:
+    # Bugs vs Fixes
+    # Bug: Any key outside uploads/ is accepted, so a caller can submit another
+    # meeting's playback copy or an uploads/ key that was never issued to them
+    # when the prefix check is skipped.
+    # Fix: Playback copies are never a submit source. uploads/ keys must match
+    # the task id or the subject's issued tag. Shared fixture keys under
+    # derivatives/ without a playback suffix stay usable.
+    if _PLAYBACK_COPY.fullmatch(key):
+        return False
     if not key.startswith("uploads/"):
         return True
     if task_id and key.startswith(f"uploads/{task_id}/"):
@@ -154,10 +168,11 @@ async def _collect_upload(task: TaskRecord, runtime: object, arguments: dict | N
     Bugs vs Fixes
     Bug: The elicitation carried no upload target, so a browser had nowhere to send the
     file, and the server accepted any object key the client echoed back.
-    Fix: When the worker port can sign uploads, the elicitation carries a signed PUT for a
-    key the server minted (uploads/<task_id>/<name>). Completion is accepted only for that
-    key and only once the stored object exists and is not empty. Without object storage
-    (CLI use) the previous contract stands: the client names a completed key.
+    Fix: When the worker port can issue an upload target, the elicitation carries a PUT for a
+    key the server minted (uploads/<task_id>/<name>). On this computer with no S3 endpoint,
+    that PUT writes the file to disk. With MinIO or AWS, it is a short-lived signed PUT.
+    Completion is accepted only for that key and only once the stored object exists and is
+    not empty. Without an upload target the client names a completed key.
     """
     arguments = arguments or {}
     port = runtime.port  # type: ignore[attr-defined]
@@ -194,9 +209,19 @@ async def _collect_upload(task: TaskRecord, runtime: object, arguments: dict | N
         if target is not None:
             if not complete:
                 continue
-            stored = _stored(port, target["object_key"])
+            try:
+                stored = _stored(port, target["object_key"])
+            except PortError as exc:
+                task.fail_tool(exc.message)
+                _notify_status(task, runtime)
+                return None
             if stored is None or stored.get("size", 0) <= 0:
                 continue
+            over = stored_upload_error(str(target["object_key"]), stored.get("size"))
+            if over:
+                task.fail_tool(over)
+                _notify_status(task, runtime)
+                return None
             key = target["object_key"]
             task.mark_working("Upload received.")
             _notify_status(task, runtime)
@@ -217,6 +242,8 @@ def _stored(port: object, key: str) -> dict | None:
         return {"size": 1}
     try:
         return probe(key)
+    except PortError:
+        raise
     except Exception:
         return None
 
@@ -242,7 +269,11 @@ def _elicitation(task_id: str, target: dict | None = None) -> dict:
         },
     }
     if target is not None:
-        params["message"] = "Upload the recording to the signed URL, then confirm."
+        # Bugs vs Fixes
+        # Bug: A local disk PUT is unsigned, so calling every upload target a signed URL
+        # tells the client to look for a signature that is not on the URL.
+        # Fix: Name the upload URL. Disk PUTs and MinIO/AWS signed PUTs both use that URL.
+        params["message"] = "Upload the recording to the upload URL, then confirm."
         params["upload"] = dict(target)
     return {
         "jsonrpc": "2.0",

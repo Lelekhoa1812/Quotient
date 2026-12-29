@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import select
@@ -25,7 +26,11 @@ import zlib
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from errors import NotInvocable
+from errors import AnalysisCancelled, NotInvocable
+
+
+class BedrockUnavailable(RuntimeError):
+    """No Bedrock API key and no AWS credentials are configured."""
 
 _STRING = 7
 _PRELUDE = 12
@@ -63,12 +68,19 @@ def iam_credentials():
         if container is not None:
             _IAM = container
             return container[1]
-        completed = subprocess.run(
-            ["aws", "configure", "export-credentials", "--format", "process"],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-        )
+        # Bugs vs Fixes
+        # Bug: `aws configure export-credentials` had no timeout, so a hung CLI held the credential lock and stalled every signed call.
+        # Fix: Give up after a few seconds and fall back to the bearer key.
+        try:
+            completed = subprocess.run(
+                ["aws", "configure", "export-credentials", "--format", "process"],
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=4,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
         if completed.returncode != 0:
             return None
         try:
@@ -154,7 +166,10 @@ def bearer_token() -> str:
     raw = os.environ.get("AWS_BEARER_TOKEN_BEDROCK") or os.environ.get("AWS_BEDROCK_API_KEY") or ""
     token = raw.strip().strip('"').strip("'")
     if not token:
-        raise RuntimeError("Bedrock API key is not configured")
+        # Bugs vs Fixes
+        # Bug: Missing Bedrock credentials are a generic RuntimeError, so the meeting asks for a blind retry and a quality call can skip the walkaway.
+        # Fix: Raise BedrockUnavailable so the failure can name the missing Bedrock access.
+        raise BedrockUnavailable("Bedrock API key is not configured")
     return token
 
 
@@ -207,7 +222,7 @@ class Transport:
         self._token = token
         self._opener = opener
 
-    def respond(self, request: dict) -> dict:
+    def respond(self, request: dict, should_stop=None) -> dict:
         # Bugs vs Fixes
         # Bug: Model ids that missed the Converse marker posted to
         # /openai/v1/responses. Those GPT profiles answer HTTP 401.
@@ -223,19 +238,22 @@ class Transport:
             model_id=model_id,
             operation="converse",
             timeout=_converse_timeout(request),
+            should_stop=should_stop,
         )
         return _converse_response(data)
 
-    def invoke(self, *, model_id: str, region: str, body: dict) -> dict:
+    def invoke(self, *, model_id: str, region: str, body: dict, should_stop=None) -> dict:
         quoted = urllib.parse.quote(model_id, safe="")
         url = f"https://bedrock-runtime.{region}.amazonaws.com/model/{quoted}/invoke"
-        data = self._post(url, body, model_id=model_id, operation="invoke")
+        data = self._post(url, body, model_id=model_id, operation="invoke", should_stop=should_stop)
         return _pegasus_response(data)
 
     def open(self, *, model_id: str, region: str):
         return _SonicSession(model_id=model_id, region=region, token=self._token)
 
-    def _post(self, url: str, body: dict, *, model_id: str, operation: str, timeout: int = 600) -> dict:
+    def _post(self, url: str, body: dict, *, model_id: str, operation: str, timeout: int = 600, should_stop=None) -> dict:
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         raw = json.dumps(body).encode("utf-8")
         request = urllib.request.Request(
             url,
@@ -258,16 +276,20 @@ class Transport:
         response_status = 0
         response_body = b""
         for attempt in range(3):
+            if should_stop is not None and should_stop():
+                raise AnalysisCancelled()
             try:
                 if self._opener is not None:
                     response_status, response_body = self._opener(request)
                 else:
-                    with urllib.request.urlopen(request, timeout=timeout) as response:
-                        response_status, response_body = response.status, response.read()
+                    response_status, response_body = _open_http(request, timeout, should_stop)
             except urllib.error.HTTPError as exc:
                 response_status, response_body = exc.code, exc.read()
             if response_status in {500, 502, 503, 529} and attempt < 2:
-                time.sleep(1 + attempt)
+                # Bugs vs Fixes
+                # Bug: A retry backoff sleeps the full second, so cancel is ignored until the next attempt.
+                # Fix: Poll the stop flag during the backoff and raise AnalysisCancelled immediately.
+                _sleep_unless_stopped(1 + attempt, should_stop)
                 continue
             break
         status, payload = response_status, response_body
@@ -292,7 +314,83 @@ class Transport:
             request_bytes=len(raw),
             response_bytes=response_bytes,
         )
-        return _json_object(payload)
+        data = _json_object(payload)
+        # Bugs vs Fixes
+        # Bug: Cancel can land after a Bedrock reply is parsed, and that reply is still returned.
+        # Fix: Stop before the parsed reply leaves _post() if the meeting is already cancelled.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        return data
+
+
+def _sleep_unless_stopped(seconds: float, should_stop=None) -> None:
+    deadline = time.monotonic() + max(0.0, seconds)
+    while True:
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(0.05, remaining))
+
+
+def _open_http(request, timeout: int, should_stop=None) -> tuple[int, bytes]:
+    # Bugs vs Fixes
+    # Bug: Cancel closed the socket only after conn.request returned, so a cancel during connect left the model host holding the call.
+    # Fix: Connect on this thread first, keep that socket, and close it as soon as the meeting is cancelled.
+    if should_stop is None:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, response.read()
+    parsed = urllib.parse.urlsplit(request.full_url)
+    connector = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    conn = connector(parsed.hostname, parsed.port, timeout=timeout)
+    holder: dict = {"conn": conn}
+    conn.connect()
+    holder["sock"] = conn.sock
+
+    def run() -> None:
+        try:
+            path = parsed.path or "/"
+            if parsed.query:
+                path = f"{path}?{parsed.query}"
+            conn.request(request.get_method(), path, body=request.data, headers=dict(request.header_items()))
+            holder["sock"] = conn.sock
+            response = conn.getresponse()
+            holder["status"] = response.status
+            holder["body"] = response.read()
+        except Exception as exc:
+            holder["error"] = exc
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    while thread.is_alive():
+        if should_stop():
+            sock = holder.get("sock") or getattr(conn, "sock", None)
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            try:
+                conn.close()
+            except Exception:
+                pass
+            raise AnalysisCancelled()
+        thread.join(0.05)
+    if should_stop():
+        raise AnalysisCancelled()
+    if "error" in holder:
+        raise holder["error"]
+    return int(holder.get("status") or 0), holder.get("body") or b""
 
 
 # Motivation vs Logic
@@ -482,6 +580,12 @@ class _SonicSession:
         if self._status == 404:
             raise NotInvocable(self._model_id, "ResourceNotFoundException")
         if self._status == 403:
+            # Bugs vs Fixes
+            # Bug: A 403 always becomes a sign-in sentence, even when the body names an explicit spending-cap deny.
+            # Fix: Keep the budget-cap marker so the meeting can name the spending cap instead of asking for a new sign-in.
+            detail = (self._error or "").lower()
+            if "bedrockbudgethardcapdeny" in detail or "explicit deny" in detail:
+                raise RuntimeError("sonic HTTP 403: BedrockBudgetHardCapDeny")
             raise RuntimeError(
                 "sonic HTTP 403: check the configured AWS identity, Sonic model access, "
                 "and bidirectional-stream permission"

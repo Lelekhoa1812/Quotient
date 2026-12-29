@@ -2,10 +2,8 @@
 # Motivation: Place Quotient in its own Sydney VPC so staging traffic cannot
 # land in an Engine subnet.
 # Logic: Allocate 10.50.0.0/16 as two public /24s and two private /24s across
-# two AZs. One NAT in the first public subnet. An S3 gateway endpoint on the
-# private route tables so object transfer does not hairpin through the NAT.
-# The endpoint policy stays open because Fargate pulls ECR layers from
-# AWS-owned S3 buckets through the same gateway. Task IAM, not the endpoint,
+# two AZs. No NAT gateway. An S3 gateway endpoint on the private route tables
+# so object transfer stays on the VPC endpoint. Task IAM, not the endpoint,
 # limits which application buckets credentials can use.
 
 from aws_cdk import aws_ec2 as ec2

@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
-from graph.screenuse import batches, ground_screen_uses
+import pytest
+from errors import AnalysisCancelled
+from graph.screenuse import batches, ground_screen_uses, read_screens
 from graph.span import Span
 
 
@@ -96,3 +98,19 @@ def test_a_long_screen_keeps_its_tail_and_short_speech_is_not_sampled_away():
     assert said[20]["id"] == "s20"
     assert said[-1]["id"] == "s39"
     assert "details" not in pack["screens"][0]
+
+
+def test_screen_readings_still_honour_cancel():
+    screen = _screen("sc", "Sales This Week\n$10")
+    spans = [_span("s1", "This week's sales figure is ten dollars.", 1000)]
+    stopped = {"now": False}
+
+    def call(prompt_id, payload):
+        stopped["now"] = True
+        return SimpleNamespace(
+            output={"readings": [{"id": "sc", "reading": "The dashboard shows this week's sales as $10.", "span_ids": ["s1"], "differs": None}]},
+            tool_calls=[],
+        )
+
+    with pytest.raises(AnalysisCancelled):
+        read_screens([screen], spans, call, should_stop=lambda: stopped["now"])

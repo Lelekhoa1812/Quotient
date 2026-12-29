@@ -22,9 +22,12 @@ import { IconButton, usePlayable } from "@/components/ui/moment";
 import { VoiceName } from "@/components/meeting/voices";
 import type { Chapter } from "@/lib/digest";
 import { formatMs, quoteParts, speakerText } from "@/lib/format";
+import { spanAt } from "@/lib/graph";
 import { voiceStats } from "@/lib/analytics";
+import { unevaluatedNote } from "@/lib/insights";
 import { friendlyError, speakerName } from "@/lib/present";
-import type { Citation, Span, VideoObservation } from "@/lib/types";
+import { transcriptScreenNotes } from "@/lib/screens";
+import type { Citation, Dimension, ScreenView, Span, VideoObservation } from "@/lib/types";
 
 /**
  * The time at the start of a transcript line. With a recording it plays from there; for a transcript
@@ -51,6 +54,8 @@ const VIDEO_KIND = new Set(["video", "visual", "observation", "pegasus", "visual
 export function Transcript({
   spans,
   observations,
+  screens = [],
+  notEvaluated = [],
   names = new Map<string, string>(),
   chapters = [],
   nowMs = 0,
@@ -62,6 +67,8 @@ export function Transcript({
 }: {
   spans: Span[];
   observations: VideoObservation[];
+  screens?: ScreenView[];
+  notEvaluated?: Dimension[];
   names?: Map<string, string>;
   chapters?: Chapter[];
   nowMs?: number;
@@ -90,7 +97,7 @@ export function Transcript({
   const seen = new Set(
     ordered.filter((span) => VIDEO_KIND.has(span.kind)).map((span) => `${span.start_ms ?? ""}:${span.raw_text}`),
   );
-  const screen = [
+  const observed = [
     ...ordered
       .filter((span) => VIDEO_KIND.has(span.kind) && span.raw_text.trim())
       .map((span) => ({ key: span.id, at: span.start_ms, text: span.raw_text, span })),
@@ -103,6 +110,9 @@ export function Transcript({
         span: item.id ? ordered.find((candidate) => candidate.id === item.id) ?? null : null,
       })),
   ];
+  const screen = observed.length > 0
+    ? observed
+    : transcriptScreenNotes(screens).map((item) => ({ ...item, span: spanAt(ordered, item.at) }));
   const needle = query.trim().toLocaleLowerCase();
   const matching = speech.filter(
     (span) => span.kind === "untranscribed" ? !needle : !needle || `${span.text} ${span.raw_text}`.toLocaleLowerCase().includes(needle),
@@ -171,6 +181,10 @@ export function Transcript({
           </IconButton>
         ) : null}
       </div>
+      {/* Bugs vs Fixes
+          Bug: Transcript listed stored screens without naming lenses the analysis did not finish, so the picture notes read as if those topics were checked.
+          Fix: Show the same not-analysed note Overview, Insights, Evidence and Downloads already use. */}
+      {unevaluatedNote(notEvaluated) ? <p className="q-faint">{unevaluatedNote(notEvaluated)}</p> : null}
       {focusVoice ? (
         <div className="q-inline">
           <span className="q-faint">Focused on {names.get(focusVoice) ?? speakerName(null, focusVoice)}</span>

@@ -245,6 +245,47 @@ def test_incomplete_upload_is_input_required_and_tasks_are_auth_bound():
         assert json.loads(same["result"]["content"][0]["text"])["meeting_id"] == meeting_id
 
 
+def test_incomplete_upload_elicitation_does_not_call_a_local_disk_put_a_signed_url():
+    class DiskPort(MemoryPort):
+        def upload_target(self, task_id, filename, media_type, byte_size):
+            name = filename or "recording.mp4"
+            return {
+                "upload_url": f"http://127.0.0.1:8080/local/upload/{task_id}/{name}",
+                "method": "PUT",
+                "headers": {"Content-Type": media_type or "video/mp4"},
+                "object_key": f"uploads/{task_id}/{name}",
+            }
+
+    app = create_app(auth_bypass=True, port=DiskPort(), environ={"QUOTIENT_ENVIRONMENT": "local"})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        created = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {
+                    "filename": "clip.mp4",
+                    "media_type": "video/mp4",
+                    "byte_size": 12,
+                    "upload_complete": False,
+                },
+                "task": {},
+            },
+        )
+        task_id = created["result"]["task"]["taskId"]
+        viewed = rpc(client, headers, "tasks/get", {"taskId": task_id})
+        assert viewed["result"]["status"] == "input_required"
+        record = app.state.runtime.tasks.get(task_id, "local-dev")
+        message = record.elicitation_body["params"]["message"]
+        upload_url = record.elicitation_body["params"]["upload"]["upload_url"]
+        assert "/local/upload/" in upload_url
+        assert "signed URL" not in message
+        assert "upload URL" in message
+        rpc(client, headers, "tasks/cancel", {"taskId": task_id})
+
+
 def test_needs_review_completes_the_task():
     port = MemoryPort()
     app = create_app(auth_bypass=True, port=port, environ={})
@@ -350,6 +391,31 @@ def test_portal_upload_gets_a_signed_target_and_only_the_issued_stored_key_is_an
         assert port.submitted == [issued]
 
 
+def test_an_oversized_stored_upload_is_not_analysed():
+    from quotient.worker.port import PortError
+
+    class Oversized(_UploadPort):
+        def uploaded_object(self, key):
+            return {"size": 5 * 1024**3 + 1, "content_type": "audio/mp4"}
+
+    port = Oversized()
+    app = create_app(auth_bypass=False, port=port, verifier=MapVerifier({"alpha": "subject-a"}), environ={})
+    with TestClient(app) as client:
+        alpha = open_session(client, "alpha")
+        task_id = _submit_upload(client, alpha)
+        record = app.state.runtime.tasks.get(task_id, "subject-a")
+        issued = f"uploads/{task_id}/call.m4a"
+        assert _answer(client, alpha, record, {"object_key": issued, "upload_complete": True}).status_code == 202
+        import time
+
+        for _ in range(100):
+            if record.status in {"failed", "completed"}:
+                break
+            time.sleep(0.02)
+        assert record.status == "failed"
+        assert port.submitted == []
+
+
 def test_a_non_media_upload_is_refused_before_any_target_is_issued():
     from quotient.worker.port import PortError
 
@@ -427,6 +493,41 @@ def test_a_client_cannot_point_a_submission_at_another_requests_upload():
         task_id = created["result"]["task"]["taskId"]
         viewed = rpc(client, headers, "tasks/get", {"taskId": task_id})["result"]
         assert viewed["status"] == "failed" and "does not belong" in viewed["statusMessage"]
+
+
+def test_a_short_ttl_does_not_free_a_running_concurrent_slot():
+    import time
+
+    app = create_app(auth_bypass=True, port=MemoryPort(), environ={})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        for index in range(8):
+            created = rpc(
+                client,
+                headers,
+                "tools/call",
+                {
+                    "name": "submit_meeting",
+                    "arguments": {"object_key": f"media/hold-{index}.mp4", "upload_complete": True},
+                    "task": {"ttl": 1000},
+                },
+                req_id=10 + index,
+            )
+            assert created["result"]["task"]["status"] == "working"
+        time.sleep(1.2)
+        ninth = rpc(
+            client,
+            headers,
+            "tools/call",
+            {
+                "name": "submit_meeting",
+                "arguments": {"object_key": "media/hold-9.mp4", "upload_complete": True},
+                "task": {"ttl": 1000},
+            },
+            req_id=30,
+        )
+        assert "error" in ninth
+        assert "Too many concurrent tasks" in ninth["error"]["message"]
 
 
 def test_a_task_past_its_ttl_is_dropped_only_once_it_has_finished():

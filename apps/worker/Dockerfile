@@ -1,10 +1,10 @@
 # Motivation vs Logic
-# Motivation: The worker repository and the chart sandbox share one image.
-# The service stays at zero tasks until the queue has depth, and the sandbox
-# task is started only by RunTask.
-# Logic: Same runtime as the API image. The default command stays up without
-# reading SQS. Build with --platform linux/arm64 from the repo root
-# (`docker build -f apps/worker/Dockerfile .`).
+# Motivation: The worker Lambda, the retained Fargate analysis task, and the
+# chart sandbox share one image. Staging analysis runs on the worker Lambda
+# or a one-off Fargate task. The sandbox task is started only by RunTask.
+# Logic: Same runtime as the API image. The default command is idle.py, which
+# stays up without reading SQS. Build with --platform linux/arm64 from the
+# repo root (`docker build -f apps/worker/Dockerfile .`).
 
 FROM python:3.12-slim-bookworm
 

@@ -22,7 +22,8 @@ import urllib.error
 import urllib.request
 from collections import deque
 
-from errors import NotInvocable
+from bedrock.wire import _open_http
+from errors import AnalysisCancelled, NotInvocable
 
 BASE_URL = "https://integrate.api.nvidia.com/v1"
 REQUEST_TIMEOUT_SECONDS = 300
@@ -130,21 +131,30 @@ class _State:
         self.invalid: set[str] = set()
         self.dead_models: dict[str, float] = {}  # model -> monotonic time to try again
 
-    def wait_for(self, key: str, deadline: float) -> bool:
+    def wait_for(self, key: str, deadline: float, should_stop=None, model: str = "") -> bool:
         """Block until this key may send, within the deadline. False when it cannot in time."""
+        # Bugs vs Fixes
+        # Bug: A 429 cooldown is recorded, but the next send ignores it, and a full per-key window sleeps until the minute rolls over so cancel is ignored.
+        # Fix: Wait out the key cooldown and the per-key window, polling the stop flag, and raise AnalysisCancelled as soon as the meeting is cancelled.
         while True:
+            if should_stop is not None and should_stop():
+                raise AnalysisCancelled()
             with self.lock:
                 window = self.sent.setdefault(key, deque())
                 now = time.monotonic()
                 while window and now - window[0] > 60:
                     window.popleft()
-                if len(window) < PER_KEY_PER_MINUTE:
+                cool = self.cooldown.get((key, model), 0) if model else 0
+                if cool > now:
+                    wait = cool - now + 0.05
+                elif len(window) < PER_KEY_PER_MINUTE:
                     window.append(now)
                     return True
-                wait = 60 - (now - window[0]) + 0.05
+                else:
+                    wait = 60 - (now - window[0]) + 0.05
             if time.monotonic() + wait > deadline:
                 return False
-            time.sleep(wait)
+            time.sleep(min(wait, 0.05))
 
 
 _STATE = _State()
@@ -196,19 +206,54 @@ def _text_of(contents: object) -> str:
     return "\n".join(parts)
 
 
+def _text_and_images(contents: object) -> tuple[str, list[str]]:
+    texts: list[str] = []
+    images: list[str] = []
+    for item in contents or []:
+        if isinstance(item, str):
+            texts.append(item)
+            continue
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        if isinstance(text, str):
+            texts.append(text)
+        url = item.get("image_url")
+        if isinstance(url, str) and url:
+            images.append(url)
+        elif isinstance(url, dict) and isinstance(url.get("url"), str):
+            images.append(url["url"])
+    return "\n".join(texts), images
+
+
 def build_body(request: dict, model: str, *, response_format: str) -> dict:
     """Chat-completions body for one model. response_format: 'schema', 'object' or 'none'."""
+    # Motivation vs Logic
+    # Motivation: Frame reading sends Bedrock-style input_image blocks. A text-only NIM body drops the jpeg, so Super VL never sees the picture.
+    # Logic: Keep the same chat-completions shape as text calls, and attach image_url parts when a user message carries a frame.
     system, messages = [], []
     for message in request.get("input") or []:
         if not isinstance(message, dict):
             continue
-        text = _text_of(message.get("content"))
-        if not text:
+        text, images = _text_and_images(message.get("content"))
+        if not text and not images:
             continue
-        if message.get("role") == "system":
-            system.append(text)
-        elif message.get("role") in {"user", "assistant"}:
-            messages.append({"role": message["role"], "content": text})
+        role = message.get("role")
+        if role == "system":
+            if text:
+                system.append(text)
+            continue
+        if role not in {"user", "assistant"}:
+            continue
+        if images:
+            parts: list[dict] = []
+            if text:
+                parts.append({"type": "text", "text": text})
+            for url in images:
+                parts.append({"type": "image_url", "image_url": {"url": url}})
+            messages.append({"role": role, "content": parts})
+        else:
+            messages.append({"role": role, "content": text})
     if system:
         messages.insert(0, {"role": "system", "content": "\n\n".join(system)})
     body: dict = {
@@ -316,7 +361,7 @@ class NimTransport:
             raise NimUnavailable("No NVIDIA NIM key is configured.")
         return keys
 
-    def respond(self, request: dict) -> dict:
+    def respond(self, request: dict, should_stop=None) -> dict:
         keys = self.keys()
         models = [str(request.get("model") or "")] + [m for m in (request.get("fallback_models") or []) if m]
         models = [m for i, m in enumerate(models) if m and m not in models[:i]]
@@ -336,7 +381,9 @@ class NimTransport:
             reshaped = 0
             while queue and dispatched < MAX_DISPATCHES and tried < 3:
                 key = queue.pop(0)
-                if not _STATE.wait_for(key, deadline):
+                if should_stop is not None and should_stop():
+                    raise AnalysisCancelled()
+                if not _STATE.wait_for(key, deadline, should_stop, model):
                     last = "rate limited"
                     continue
                 dispatched += 1
@@ -347,15 +394,22 @@ class NimTransport:
                         request["text"]["format"]["schema"], _SCHEMA_STRIP | stripped
                     )
                 try:
-                    return self._post(key, model, body)
+                    return self._post(key, model, body, should_stop)
                 except _Retry as retry:
                     last = f"{model}: {retry.detail or retry.kind}"
                     self.attempts.append({"model": model, "kind": retry.kind, "detail": retry.detail})
                     if retry.kind == "invalid":
                         _STATE.invalid.add(key)
                     elif retry.kind == "key":
+                        # Bugs vs Fixes
+                        # Bug: A 429 cools the key and drops it from the queue, so one free-host 429 exhausts the call.
+                        # Fix: Requeue the key and keep trying until the deadline. A 429 does not consume the dispatch budget.
                         with _STATE.lock:
                             _STATE.cooldown[(key, model)] = time.monotonic() + (retry.cooldown or COOLDOWN_DEFAULT_SECONDS)
+                        queue.append(key)
+                        if "429" in (retry.detail or ""):
+                            dispatched -= 1
+                            tried -= 1
                     elif retry.kind == "schema" and reshaped < 2:
                         # The grammar refused a keyword, or json_schema as a whole: say it differently, on the same model and key.
                         reshaped += 1
@@ -379,7 +433,7 @@ class NimTransport:
         cooling = [k for k in live if k not in ready]
         return ready + cooling
 
-    def _post(self, key: str, model: str, body: dict) -> dict:
+    def _post(self, key: str, model: str, body: dict, should_stop=None) -> dict:
         raw = json.dumps(body).encode()
         request = urllib.request.Request(
             f"{BASE_URL}/chat/completions",
@@ -392,8 +446,7 @@ class NimTransport:
             if self._opener is not None:
                 status, payload = self._opener(request)
             else:
-                with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-                    status, payload = response.status, response.read()
+                status, payload = _open_http(request, REQUEST_TIMEOUT_SECONDS, should_stop)
         except urllib.error.HTTPError as exc:
             status, payload = exc.code, exc.read()
         except (urllib.error.URLError, TimeoutError, OSError, ConnectionError) as exc:
@@ -415,6 +468,11 @@ class NimTransport:
         if not result["output_text"] and not result["tool_calls"]:
             # Reasoning used the whole budget, or the model returned nothing: another model may answer.
             raise _Retry("model", f"empty reply ({result.get('finish_reason') or 'no reason'})")
+        # Bugs vs Fixes
+        # Bug: Cancel can land after a NIM reply is parsed, and that reply is still returned.
+        # Fix: Stop before the parsed reply leaves _post() if the meeting is already cancelled.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         return result
 
     @staticmethod

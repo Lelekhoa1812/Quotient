@@ -207,7 +207,7 @@ function slicePart(file: File, part: Part, parts: Part[]): Blob {
   return file.slice(start, Math.min(file.size, start + size));
 }
 
-/** PUT one file to a signed URL with exactly the headers the service returned, reporting progress. */
+/** PUT one file to the upload URL with exactly the headers the service returned, reporting progress. */
 export function putFile(url: string, body: Blob, headers: Record<string, string>, onProgress?: UploadProgress): Promise<void> {
   return putBytes(url, body, body.type, headers, "PUT", onProgress).then(() => undefined);
 }
@@ -312,7 +312,7 @@ function isHttp(url: string): boolean {
 /**
  * Motivation vs Logic
  * Motivation: On AWS a task lives in one Lambda instance, so a task that waits for the browser to upload is lost
- * when the next request reaches another instance. The portal asks for the signed target first, uploads, and
+ * when the next request reaches another instance. The portal asks for the upload target first, uploads, and
  * only then starts the meeting with the stored key.
  * Logic: Read the target a task-less submit_meeting call returns, or throw the server's own message.
  */

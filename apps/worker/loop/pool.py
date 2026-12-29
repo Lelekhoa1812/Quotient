@@ -11,6 +11,8 @@ import os
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 
+from errors import AnalysisCancelled
+
 
 def width() -> int:
     raw = os.environ.get("QUOTIENT_WORKERS", "").strip()
@@ -24,10 +26,38 @@ def width() -> int:
     return max(2, min(cores * 2, 6))
 
 
-def map_ordered[T, R](fn: Callable[[T], R], items: Iterable[T]) -> list[R]:
+def map_ordered[T, R](fn: Callable[[T], R], items: Iterable[T], should_stop=None) -> list[R]:
     batch = list(items)
     if len(batch) <= 1:
-        return [fn(item) for item in batch]
+        results = [fn(item) for item in batch]
+        # Bugs vs Fixes
+        # Bug: Cancel can land while the last pool item runs, and the collected results are still returned.
+        # Fix: Honour the stop flag after those results are in hand and before they leave this function.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        return results
     workers = min(width(), len(batch))
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="quotient") as pool:
-        return list(pool.map(fn, batch))
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="quotient")
+    cancelled = False
+    try:
+        futures = [pool.submit(fn, item) for item in batch]
+        results = []
+        for future in futures:
+            try:
+                results.append(future.result())
+            except AnalysisCancelled:
+                # Bugs vs Fixes
+                # Bug: One cancelled worker leaves the pool waiting until every sibling finishes.
+                # Fix: Drop queued work and raise immediately. Running siblings still see the stop flag.
+                cancelled = True
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+        # Bugs vs Fixes
+        # Bug: Cancel can land while the last pool item runs, and the collected results are still returned.
+        # Fix: Honour the stop flag after those results are in hand and before they leave this function.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        return results
+    finally:
+        if not cancelled:
+            pool.shutdown(wait=True)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildScreenCards } from "@/lib/screens";
+import { buildScreenCards, transcriptScreenNotes } from "@/lib/screens";
 import type { ScreenView } from "@/lib/types";
 
 const screen = (id: string, start: number, end: number, title: string, text: string, kind = "ui"): ScreenView => ({ id, kind, title, text, details: "A browser window.", start_ms: start, end_ms: end });
@@ -54,4 +54,12 @@ test("readings of one page become one card, and a screen with nothing readable i
 test("a breadcrumb, a date or a number-led label is not a headline figure", () => {
   const card = buildScreenCards([screen("a", 0, 9000, "Roles", "Admin > Roles\n142\nDate\n06/10/2026\n13 lots need attention\nFresh 68% · 68")])[0];
   assert.deepEqual(card.highlights, []);
+});
+
+test("transcript lists stored screens when observation notes are missing", () => {
+  assert.deepEqual(
+    transcriptScreenNotes([screen("sc1", 100, 400, "Friday", "Ship Friday")]),
+    [{ key: "sc1", at: 100, text: "Friday" }],
+  );
+  assert.deepEqual(transcriptScreenNotes([]), []);
 });

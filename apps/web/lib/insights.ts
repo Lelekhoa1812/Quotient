@@ -133,6 +133,16 @@ export function absenceNote(absent: Dimension[], graph: GraphPage, unconfirmed =
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
+/** Name lenses the analysis did not finish, without claiming the recording never showed them. */
+export function unevaluatedNote(dimensions: Dimension[]): string | undefined {
+  // Bugs vs Fixes
+  // Bug: A meeting can show screens while visual lenses stay unevaluated, and a silent walkthrough reads as if those lenses found nothing.
+  // Fix: Name each unevaluated dimension as not analysed, in the portal's topic titles.
+  if (dimensions.length === 0) return undefined;
+  const ordered = DIMENSIONS.filter((item) => dimensions.includes(item));
+  return `Not analysed: ${ordered.map(dimensionTitle).join(", ")}.`;
+}
+
 export function buildInsights(graph: GraphPage, unconfirmed = 0): Insight[] {
   const out: Insight[] = [];
   const confirmation = confirmationCounts(graph.claims);

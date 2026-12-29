@@ -1,8 +1,8 @@
 # Motivation vs Logic
 # Motivation: submit_meeting has an object key and no transcript. The worker has to
 # build the ledger from that file before the publish gate can run.
-# Logic: Resolve the key under derivatives/, pace Sonic on the slice PCM, send
-# that same slice to Pegasus through S3, then return a Ledger. The full source
+# Logic: Resolve the key under derivatives/, transcribe the slice PCM, read
+# sampled frames for the picture, then return a Ledger. The full source
 # file is never opened.
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from bedrock.wire import Transport, invalidate_iam
+from errors import AnalysisCancelled, NotInvocable
 from graph.span import Span
 from loop.pool import map_ordered
 from loop.quality import Ledger
@@ -23,8 +24,8 @@ from media.clock import build_table
 from media.compact import IndexedSpan
 from media.pcm import write_pcm
 from media.probe import classify_file, probe, readable_duration_ms
-from pegasus.client import Observation, PegasusClient, PegasusResult, Screen, Sighting, VisualNote
-from pegasus.parts import window_parts
+from media.proc import run as run_command
+from pegasus.client import Observation, Screen, Sighting, VisualNote
 from registry.load import Registry
 from sonic.client import SonicClient
 
@@ -88,24 +89,41 @@ def resolve_object(object_key: str) -> Path:
     return candidate
 
 
-def open_source(object_key: str) -> tuple[Path, Path | None]:
+def open_source(object_key: str, should_stop=None) -> tuple[Path, Path | None]:
     # Bugs vs Fixes
-    # Bug: A seeded meeting keeps object_key derivatives/<file>. The API task
-    # has no derivatives tree, so a reindex raises FileNotFoundError and the
-    # earlier analysis is restored.
-    # Fix: Read a derivatives file from disk when it is there. Otherwise copy
-    # that key from the media bucket into a temporary directory.
-    from media.storage import download
+    # Bug: A seeded meeting keeps object_key derivatives/<file>. The analysis
+    # process has no derivatives tree, so a reindex raises FileNotFoundError and
+    # the earlier analysis is restored.
+    # Fix: Read a derivatives file from local disk when it is there. Otherwise
+    # copy that key from MinIO or AWS object storage into a temporary directory.
+    from media.storage import MAX_UPLOAD_BYTES, TRANSCRIPT_MAX_BYTES, download, is_transcript_upload
+
+    # Bugs vs Fixes
+    # Bug: An upload PUT does not bind Content-Length, and this copy had no
+    # ceiling, so a declared size under the cap could still land a larger object.
+    # Fix: Stop the copy at the recording or transcript limit already used when
+    # the upload URL is issued.
+    name = object_key.rsplit("/", 1)[-1]
+    limit = TRANSCRIPT_MAX_BYTES if is_transcript_upload(name) else MAX_UPLOAD_BYTES
 
     if object_key.startswith("uploads/"):
-        path = download(object_key)
+        # Bugs vs Fixes
+        # Bug: A local upload lived on disk, but assemble always downloaded it from AWS.
+        # Fix: Read the local upload file when there is no S3 endpoint.
+        from media.storage import local_disk_mode, local_upload_path
+
+        if local_disk_mode():
+            local = local_upload_path(object_key)
+            if local is not None and local.is_file():
+                return local, None
+        path = download(object_key, max_bytes=limit, should_stop=should_stop)
         return path, path.parent
     try:
         return resolve_object(object_key), None
     except FileNotFoundError as exc:
         if "outside derivatives" in str(exc):
             raise
-        path = download(object_key)
+        path = download(object_key, max_bytes=limit, should_stop=should_stop)
         return path, path.parent
 
 
@@ -117,6 +135,8 @@ def assemble(
     progress_callback=None,
     should_stop=None,
     cache_scope: str | None = None,
+    speech_provider: str | None = None,
+    model_provider: str | None = None,
 ) -> Ledger:
     # The extracted PCM is large and contains the full spoken meeting. Keep it
     # outside derivatives and remove it after success or any failed stage.
@@ -129,6 +149,8 @@ def assemble(
             progress_callback=progress_callback,
             should_stop=should_stop,
             cache_scope=cache_scope,
+            speech_provider=speech_provider,
+            model_provider=model_provider,
         )
 
 
@@ -141,47 +163,93 @@ def _assemble(
     progress_callback=None,
     should_stop=None,
     cache_scope: str | None = None,
+    speech_provider: str | None = None,
+    model_provider: str | None = None,
 ) -> Ledger:
-    info = probe(path)
-    kind = classify_file(path)
+    info = probe(path, should_stop=should_stop)
+    kind = classify_file(path, should_stop=should_stop)
     declared_ms = _duration_ms(info)
-    duration_ms = readable_duration_ms(path, declared_ms)
+    duration_ms = readable_duration_ms(path, declared_ms, should_stop=should_stop)
+    # Bugs vs Fixes
+    # Bug: A missing header duration fails the meeting even when stream clocks or packet times can recover it.
+    # Fix: After stream and packet recovery, fail only when no positive duration remains.
+    if duration_ms <= 0:
+        raise RuntimeError("ffprobe did not report a duration")
     if duration_ms < declared_ms:
         _stage(f"duration readable {duration_ms} header {declared_ms}")
     # Bugs vs Fixes
-    # Bug: PCM, silence detection, and the S3 put ran one after another, and
-    # Sonic's real-time stream finished before Pegasus was even opened.
-    # Fix: Prepare the file on three threads, then run Sonic and Pegasus together.
+    # Bug: Serial prepare leaves transcription waiting on PCM, silence, and upload, and a video meeting then waits on speech before frames.
+    # Fix: Prepare the file on three threads, then run Fish or ElevenLabs, diarization, and frames together. A live Pegasus scan is not started.
     def prepare_pcm() -> None:
         _stage("pcm")
-        write_pcm(path, pcm_path)
+        write_pcm(path, pcm_path, should_stop=should_stop)
 
     def prepare_upload() -> str | None:
         if kind != "video":
             return None
+        # Bugs vs Fixes
+        # Bug: A video meeting still uploads the recording to AWS S3 for a live picture-event scan, so a local NIM+Fish run fails on AWS sign-in even though that scan is not started.
+        # Fix: Skip the AWS upload. Keep a local MinIO playback copy when a local S3 endpoint is set. Frames still read the local file.
+        if not os.environ.get("QUOTIENT_S3_ENDPOINT_URL", "").strip():
+            return None
         _stage("upload")
-        return _put_object(path, f"derivatives/{meeting_id}-0.mp4")
+        return _put_object(path, f"derivatives/{meeting_id}-0.mp4", should_stop=should_stop)
 
-    prepared = map_ordered(lambda fn: fn(), (prepare_pcm, lambda: _silence_ranges(path, duration_ms), prepare_upload))
+    prepared = map_ordered(lambda fn: fn(), (prepare_pcm, lambda: _silence_ranges(path, duration_ms, should_stop=should_stop), prepare_upload), should_stop=should_stop)
     silent = prepared[1]
     uploaded = prepared[2]
     pcm = pcm_path.read_bytes()
+    # Bugs vs Fixes
+    # Bug: Cancel can land while the PCM file is read back, and assemble still reports transcription progress.
+    # Fix: Stop after that read if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     speech, silence = _timeline_from(meeting_id, duration_ms, silent)
     registry = Registry()
     transport = Transport()
     table = build_table(duration_ms, [])
     pegasus_bucket = os.environ.get("QUOTIENT_PEGASUS_BUCKET", "").strip()
     local_endpoint = os.environ.get("QUOTIENT_S3_ENDPOINT_URL", "").strip()
+    from bedrock.provider import default_provider, normalise_provider
+
+    family = normalise_provider(model_provider) or default_provider()
+    # Pegasus is an AWS Bedrock scan. Video meetings read the picture from frames instead.
+    skip_pegasus = True
     if progress_callback:
-        if kind == "video" and local_endpoint and not pegasus_bucket:
+        if kind == "video" and skip_pegasus:
             progress_callback("Streaming audio transcription and reading the picture from video frames")
         elif kind == "video":
             progress_callback("Transcribing audio and analyzing video in parallel")
         else:
             progress_callback("Streaming audio transcription")
+    # Bugs vs Fixes
+    # Bug: Prepare can finish after cancel, and cached ingest stages then return without looking at the stop flag.
+    # Fix: Stop before the parallel ingest stages start.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
 
     def run_sonic():
-        _stage("sonic")
+        from bedrock.provider import default_speech, normalise_speech
+
+        chosen = normalise_speech(speech_provider) or default_speech()
+        _stage(chosen)
+        # Bugs vs Fixes
+        # Bug: Assemble still constructed SonicClient when speech was sonic or the old default, which spends AWS credit.
+        # Fix: Refuse Sonic. Fish Audio and ElevenLabs remain the transcription paths.
+        if chosen == "sonic":
+            raise NotInvocable("sonic", "sonic-unavailable")
+        if chosen == "fish":
+            from sonic.fish import FishClient
+
+            client = FishClient()
+            client.should_stop = should_stop
+            return client.transcribe(pcm, meeting_id=meeting_id, speech_spans=speech, table=table, context=context)
+        if chosen == "elevenlabs":
+            from sonic.eleven import ElevenClient
+
+            client = ElevenClient()
+            client.should_stop = should_stop
+            return client.transcribe(pcm, meeting_id=meeting_id, speech_spans=speech, table=table, context=context)
         client = SonicClient(registry, transport)
         client.should_stop = should_stop
         client.refresh_credentials = invalidate_iam
@@ -195,52 +263,34 @@ def _assemble(
         )
 
     def run_pegasus():
-        # AWS Bedrock cannot read objects from a developer's local S3-compatible
-        # endpoint, so never hand a MinIO URI to Pegasus. With QUOTIENT_PEGASUS_BUCKET
-        # set, the parts go to that AWS bucket instead; otherwise visual analysis is skipped.
-        if local_endpoint and not pegasus_bucket:
-            _stage("pegasus_skipped_local_s3")
-            note = VisualNote(
-                id=f"{meeting_id}-note-local-s3",
-                statement=(
-                    "Video event descriptions were skipped because the media is stored in a local S3-compatible "
-                    "endpoint that Bedrock cannot access; on-screen text and names are still read from frames."
-                ),
-            )
-            return [], [note], [], []
-        _stage("pegasus")
+        # Bugs vs Fixes
+        # Bug: A video meeting still sent the event scan to TwelveLabs Pegasus on Bedrock, which spends AWS credit.
+        # Fix: Restore a saved scan when one exists. Otherwise skip the live scan. Frames still read the picture.
         cache = ArtifactCache.for_audio(cache_scope, "pegasus", pcm, SCAN_VERSION, PEGASUS_WINDOW_MS)
-        hit = _restore_scan(cache.get())
+        hit = _restore_scan(cache.get(should_stop=should_stop))
         if hit is not None:
+            # Bugs vs Fixes
+            # Bug: A cached visual scan returns without looking at the stop flag, so a cancelled meeting still continues.
+            # Fix: Honour cancel on the cache hit the same way a live scan does.
+            if should_stop is not None and should_stop():
+                raise AnalysisCancelled()
             _stage("pegasus_cached")
             return hit
-        parts = window_parts(duration_ms)
-
-        def upload(part):
-            # The playback copy on MinIO is not readable by Bedrock, so it is only reused for AWS input,
-            # and only when this window is the whole recording (a longer file would exceed the vendor cap).
-            if uploaded and part.source_start_ms == 0 and part.duration_ms >= duration_ms and not pegasus_bucket:
-                return uploaded
-            piece = _cut(path, part)
-            try:
-                return _put_object(piece, f"derivatives/{meeting_id}-{part.index}.mp4", aws_bucket=pegasus_bucket or None)
-            finally:
-                if piece != path:
-                    piece.unlink(missing_ok=True)
-
-        client = PegasusClient(registry, transport)
-        observed = client.analyze(parts, upload, meeting_id)
-        if observed.incomplete:
-            raise RuntimeError("Pegasus length continuation did not finish")
+        if local_endpoint and not pegasus_bucket:
+            _stage("pegasus_skipped_local_s3")
+        else:
+            _stage("pegasus_skipped")
         # Bugs vs Fixes
-        # Bug: A statement without start_ms became a note and was dropped, so
-        # raw_transcript.video was empty while Pegasus had described the scene.
-        # Fix: Return timed observations and untimed notes. Cross-modal pairing
-        # still uses only the timed observations.
-        result = (list(observed.observations), list(observed.notes), list(observed.screens), list(observed.sightings))
-        if not observed.failed_windows:
-            cache.put(_scan_payload(*result))  # a scan with a failed window is not kept: a retry gets another go
-        return result
+        # Bug: A skipped picture-event scan stored a note that named AWS Bedrock, so a meeting with no screens published that sentence as the video transcript.
+        # Fix: Keep the Visual analysis was skipped prefix for lens remap, and name frames without AWS, Bedrock, or Pegasus.
+        note = VisualNote(
+            id=f"{meeting_id}-note-scan-skipped",
+            statement=(
+                "Visual analysis was skipped because a live picture-event scan is not started; "
+                "on-screen text and names are still read from frames."
+            ),
+        )
+        return [], [note], [], []
 
     def run_diarization():
         _stage("diarization")
@@ -249,13 +299,23 @@ def _assemble(
         # The diarizer numbers voices by first appearance on every run, and a name a person gave a voice is
         # keyed to that id, so a re-analysis replays the first run's turns to keep the ids the same.
         cache = ArtifactCache.for_audio(cache_scope, "diarization", pcm, DIARIZER_VERSION)
-        saved = cache.get()
+        saved = cache.get(should_stop=should_stop)
         if isinstance(saved, list):
             restored = [tuple(item) for item in saved if isinstance(item, list) and len(item) == 3]
             if restored:
+                # Bugs vs Fixes
+                # Bug: Cached diarizer turns return without looking at the stop flag, so a cancelled meeting still continues.
+                # Fix: Honour cancel on the cache hit the same way a live diarization does.
+                if should_stop is not None and should_stop():
+                    raise AnalysisCancelled()
                 _stage("diarization_cached")
                 return restored
         found = diarize_pcm(pcm, should_stop=should_stop)
+        # Bugs vs Fixes
+        # Bug: Cancel can land after live diarization, and ingest still writes those turns into the cache.
+        # Fix: Honour the stop flag before the turns are cached.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         if found:
             cache.put([list(item) for item in found])
         return found
@@ -270,42 +330,95 @@ def _assemble(
         cache = ArtifactCache.for_audio(cache_scope, "frames", pcm, FRAME_VERSION, FRAME_INTERVAL_MS, MAX_FRAMES)
         from visual.frames import merge_readings
 
-        saved = cache.get()
+        saved = cache.get(should_stop=should_stop)
         if isinstance(saved, dict) and isinstance(saved.get("readings"), list) and isinstance(saved.get("interval"), int):
+            # Bugs vs Fixes
+            # Bug: Cached frame readings return without looking at the stop flag, so a cancelled meeting still continues.
+            # Fix: Honour cancel on the cache hit the same way a live frame scan does.
+            if should_stop is not None and should_stop():
+                raise AnalysisCancelled()
             _stage("frames_cached")
-            screens, sightings = merge_readings([(int(at), data) for at, data in saved["readings"]], saved["interval"], duration_ms, meeting_id)
+            screens, sightings = merge_readings(
+                [(int(at), data) for at, data in saved["readings"]],
+                saved["interval"],
+                duration_ms,
+                meeting_id,
+                should_stop=should_stop,
+            )
             return screens, sightings, []
         model, cap, fallback = _MODELS["llm"]
         from bedrock.limits import REASON_REGION
 
+        frame_transport = transport
+        frame_model, frame_fallback, frame_region, frame_cap = model, fallback, REASON_REGION, cap
+        # NIM Super VL and OpenRouter Super VL are the free vision models. Groq has no vision model, so a Groq meeting reads frames on NIM.
+        vision = family if family in {"nim", "openrouter"} else ("nim" if family != "bedrock" else "")
+        if vision:
+            from bedrock.provider import plans, transport_for
+
+            planned = plans(vision)["slm"]
+            frame_transport = transport_for(vision)
+            from bedrock.provider import vision_fallback
+
+            # Bugs vs Fixes
+            # Bug: A busy Super VL fell back to the SLM text model Laguna, which rejects frame images and fails the meeting.
+            # Fix: Keep the frame fallback on a vision model.
+            frame_model, frame_fallback, frame_region, frame_cap = planned.model, vision_fallback(vision), planned.region, planned.max_output_tokens
+
         try:
-            reader = FrameReader(registry, transport, model=model, fallback=fallback, region=REASON_REGION, cap=cap)
+            reader = FrameReader(registry, frame_transport, model=frame_model, fallback=frame_fallback, region=frame_region, cap=frame_cap)
             readings, interval, failed = reader.read_frames(path, duration_ms, should_stop=should_stop)
+        except AnalysisCancelled:
+            # Bugs vs Fixes
+            # Bug: A cancelled frame scan is treated as a missing picture, so the meeting keeps analysing after stop.
+            # Fix: Let AnalysisCancelled leave the ingest path unchanged.
+            raise
         except Exception as exc:  # reading the picture is an enrichment: the transcript must still complete
+            from errors import NotInvocable
+            from bedrock.chat import ChatUnavailable
+            from bedrock.nim import NimUnavailable
+            from bedrock.wire import BedrockUnavailable
+
+            # Bugs vs Fixes
+            # Bug: Missing vision-model access is treated as a missing picture, so the meeting keeps analysing.
+            # A missing OpenRouter, NIM, or Bedrock key is also treated as a missing picture.
+            # Fix: Let NotInvocable, ChatUnavailable, NimUnavailable, and BedrockUnavailable leave the ingest path unchanged.
+            if isinstance(exc, (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable)):
+                raise
             print(f"frames skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
             return [], [], [VisualNote(id=f"{meeting_id}-note-frames-unavailable", statement=f"On-screen text and names could not be read from the video ({type(exc).__name__}).")]
-        screens, sightings = merge_readings(readings, interval, duration_ms, meeting_id)
+        screens, sightings = merge_readings(readings, interval, duration_ms, meeting_id, should_stop=should_stop)
         notes = []
         if failed:
             notes.append(VisualNote(id=f"{meeting_id}-note-frames-failed", statement=f"{failed} video frames could not be read, so on-screen text and names may be missing for those moments."))
+        # Bugs vs Fixes
+        # Bug: Cancel can land after a live frame scan, and ingest still writes those readings into the cache.
+        # Fix: Honour the stop flag before the readings are cached.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         if not failed:
             cache.put({"readings": [[at, data] for at, data in readings], "interval": interval})
         return screens, sightings, notes
 
     # Diarization runs beside transcription (seconds versus real-time streaming) and is optional.
     if kind == "video":
-        spoken_pack, pegasus_pack, turns, frames_pack = map_ordered(lambda fn: fn(), (run_sonic, run_pegasus, run_diarization, run_frames))
+        spoken_pack, pegasus_pack, turns, frames_pack = map_ordered(lambda fn: fn(), (run_sonic, run_pegasus, run_diarization, run_frames), should_stop=should_stop)
         spoken, _seams = spoken_pack
         observations, notes, _unused_screens, _unused_sightings = pegasus_pack
         screens, sightings, frame_notes = frames_pack
         notes = list(notes) + list(frame_notes)
     else:
-        spoken_pack, turns = map_ordered(lambda fn: fn(), (run_sonic, run_diarization))
+        spoken_pack, turns = map_ordered(lambda fn: fn(), (run_sonic, run_diarization), should_stop=should_stop)
         spoken, _seams = spoken_pack
         observations = []
         notes = []
         screens = []
         sightings = []
+    # Bugs vs Fixes
+    # Bug: Parallel ingest stages can finish after cancel, and assemble still clamps and attaches speakers.
+    # Fix: Honour the stop flag before that remaining CPU work.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     _clamp(spoken, duration_ms)
     from identity.resolve import resolve_visual
     from media.diarize import attach_speakers
@@ -348,10 +461,22 @@ def _stage(name: str) -> None:
 
 
 def _duration_ms(info: dict) -> int:
+    # Bugs vs Fixes
+    # Bug: The clock is taken only from format.duration, so a file whose streams still report a length is treated as unreadable.
+    # Fix: Use the header duration when it is positive, otherwise the longest stream duration, otherwise 0 so packet times can recover it.
     raw = (info.get("format") or {}).get("duration")
-    seconds = float(raw) if raw is not None else 0.0
+    seconds = float(raw) if raw not in (None, "N/A", "") else 0.0
     if seconds <= 0:
-        raise RuntimeError("ffprobe did not report a duration")
+        for stream in info.get("streams") or []:
+            piece = stream.get("duration")
+            if piece in (None, "N/A", ""):
+                continue
+            try:
+                seconds = max(seconds, float(piece))
+            except (TypeError, ValueError):
+                continue
+    if seconds <= 0:
+        return 0
     return int(round(seconds * 1000))
 
 
@@ -391,8 +516,8 @@ def _timeline_from(meeting_id: str, duration_ms: int, silent: list[tuple[int, in
     return speech, silence
 
 
-def _silence_ranges(path: Path, duration_ms: int) -> list[tuple[int, int]]:
-    completed = subprocess.run(
+def _silence_ranges(path: Path, duration_ms: int, should_stop=None) -> list[tuple[int, int]]:
+    completed = run_command(
         [
             "ffmpeg",
             "-hide_banner",
@@ -408,6 +533,7 @@ def _silence_ranges(path: Path, duration_ms: int) -> list[tuple[int, int]]:
         text=True,
         stdin=subprocess.DEVNULL,
         timeout=MEDIA_TIMEOUT_SECONDS,
+        should_stop=should_stop,
     )
     if completed.returncode != 0 and "silence_" not in (completed.stderr or ""):
         # A failed run used to read as "no silence found", so the whole file counted as speech.
@@ -424,6 +550,11 @@ def _silence_ranges(path: Path, duration_ms: int) -> list[tuple[int, int]]:
             start = None
     if start is not None and duration_ms > start:
         ranges.append((start, duration_ms))
+    # Bugs vs Fixes
+    # Bug: Cancel can land while silence ranges are parsed, and those ranges are still returned.
+    # Fix: Honour the stop flag before the silence list leaves this function.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return ranges
 
 
@@ -476,7 +607,7 @@ def _restore_scan(saved):
         return None
 
 
-def _cut(path: Path, part) -> Path:
+def _cut(path: Path, part, should_stop=None) -> Path:
     # Bugs vs Fixes
     # Bug: "-ss" before "-i" with "-c copy" starts at the keyframe before the requested time, so a
     # window's picture could begin seconds early while its observation times were offset by the requested
@@ -484,7 +615,7 @@ def _cut(path: Path, part) -> Path:
     dest = path.with_name(f"{path.stem}-{part.index}{path.suffix}")
     start = part.source_start_ms / 1000
     duration = part.duration_ms / 1000
-    subprocess.run(
+    run_command(
         [
             "ffmpeg",
             "-y",
@@ -510,11 +641,18 @@ def _cut(path: Path, part) -> Path:
         capture_output=True,
         stdin=subprocess.DEVNULL,
         timeout=MEDIA_TIMEOUT_SECONDS,
+        should_stop=should_stop,
     )
+    # Bugs vs Fixes
+    # Bug: A cancelled meeting still returns the cut window after ffmpeg finishes.
+    # Fix: Stop after the cut and remove the window if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        dest.unlink(missing_ok=True)
+        raise AnalysisCancelled()
     return dest
 
 
-def _put_object(path: Path, key: str, *, aws_bucket: str | None = None) -> str:
+def _put_object(path: Path, key: str, *, aws_bucket: str | None = None, should_stop=None) -> str:
     # Bugs vs Fixes
     # Bug: The object went up without a video content type, and Pegasus
     # answered that the video was unprocessable.
@@ -563,14 +701,20 @@ def _put_object(path: Path, key: str, *, aws_bucket: str | None = None) -> str:
             upload_env["AWS_ACCESS_KEY_ID"] = access_key
             upload_env["AWS_SECRET_ACCESS_KEY"] = secret_key
             upload_env.pop("AWS_SESSION_TOKEN", None)
-    completed = subprocess.run(
+    completed = run_command(
         command,
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
         env=upload_env,
         timeout=UPLOAD_TIMEOUT_SECONDS,
+        should_stop=should_stop,
     )
+    # Bugs vs Fixes
+    # Bug: A cancelled meeting still returns the uploaded window URI after aws s3 cp finishes.
+    # Fix: Stop after the upload if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     if completed.returncode != 0:
         # Keep the failure useful without copying arbitrary CLI output into the
         # meeting's public failure message (which may contain account details).

@@ -10,12 +10,17 @@
 #   Disagreements and perspectives are positions the speakers took: they need valid citations (and
 #   disagreements two distinct voices), not a claim, because a position is not a statement of fact. Summary, chapters and questions are navigational and only
 #   need valid span citations; their basis is "transcript".
-# - A key figure is kept only when its number appears in its cited span (graph.numbers.grounded).
+# - A key figure is kept only when its number appears in its cited span (graph.numbers.grounded),
+#   and the label plus value agree with that span (a "grew" label cannot sit on a "fell" line).
 # - A question counts as answered only when the answer span exists and comes after the question.
 # - Speaker fields must be a speaker label present in the transcript, else null.
 # - Chapters are ordered by time and clipped so they never overlap.
 # - The diagram passes the same mermaid scrub as brief prose, or is dropped.
-# - A speaker name is kept only when the name appears as a whole word in a span the model cited for it.
+# - A speaker name is kept only when that voice says the name on a cited line that is not solely
+#   reported speech, or another voice addresses them by that name and they then speak a cited reply,
+#   unless the picture or a person already named the voice. A reporting verb later in the same
+#   sentence still counts as reported speech.
+# - decided_by is kept only when one voice spoke the cited lines.
 # - Model output is untrusted in shape as well as content: a non-object item is dropped, and a field of
 #   the wrong type is treated as missing, so one malformed value cannot cost the whole walkaway.
 # - A disagreement needs positions from at least two distinct identified voices; if the diarizer
@@ -23,6 +28,8 @@
 # - Outside an ordinary meeting (hearing, panel, interview, lecture) an action is kept only when it
 #   has a named owner who either agreed or said it themselves: another voice's prediction about what
 #   someone will do is not a commitment.
+# - When several voices spoke the cited lines, an action owner is kept only when that voice made a
+#   first-person promise in those lines; otherwise no owner is stated.
 
 from __future__ import annotations
 
@@ -36,6 +43,44 @@ GAP_MS = 60_000
 
 
 _DIAGRAMS = frozenset({"flowchart", "graph", "sequenceDiagram"})
+_REPORTED = re.compile(r"\b(said|says|told|asked|asks|mentioned)\b")
+
+
+def _name_in(text: str, needle: str) -> bool:
+    return bool(re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", (text or "").casefold()))
+
+
+def _reported_only(text: str, needle: str) -> bool:
+    """True when every occurrence of the name is the subject of reported speech."""
+    found = list(re.finditer(rf"(?<!\w){re.escape(needle)}(?!\w)", (text or "").casefold()))
+    if not found:
+        return False
+    # Bugs vs Fixes
+    # Bug: Looking only 24 characters ahead missed reported speech when other words sat
+    # between the name and the verb, so "Jamie, according to the notes, said" named Jamie.
+    # Fix: A reporting verb anywhere later in the same sentence still marks that mention.
+    folded = (text or "").casefold()
+    return all(_REPORTED.search(re.split(r"[.!?]", folded[match.end() :], maxsplit=1)[0]) for match in found)
+
+
+def _named_by_speech(label: str, needle: str, ids: list[str], by_span: dict) -> bool:
+    own = [by_span[span_id] for span_id in ids if by_span[span_id].speaker_hypothesis_id == label]
+    if not own:
+        return False
+    if any(_name_in(span.text, needle) and not _reported_only(span.text, needle) for span in own):
+        return True
+    # Bugs vs Fixes
+    # Bug: A cited line that only reports what someone said still counted as an address,
+    # so the next voice to speak inherited that reported name.
+    # Fix: An address counts only when the name is not solely reported speech.
+    addressed = [
+        by_span[span_id]
+        for span_id in ids
+        if by_span[span_id].speaker_hypothesis_id != label
+        and _name_in(by_span[span_id].text, needle)
+        and not _reported_only(by_span[span_id].text, needle)
+    ]
+    return any(reply.start_ms >= address.start_ms for address in addressed for reply in own)
 _STRINGS = ("id", "start_span_id", "end_span_id", "asked_span_id", "answer_span_id", "span_id", "action_id",
             "asked_by", "decided_by", "owner", "speaker")
 _LISTS = ("summary", "chapters", "decisions", "actions", "open_questions", "disagreements", "key_figures",
@@ -287,7 +332,13 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             if given.casefold().split()[0] != name.casefold().split()[0] and needle != given.casefold().split()[-1]:
                 continue
             name = given
-        elif not any(re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", by_span[span_id].text.casefold()) for span_id in ids):
+        # Bugs vs Fixes
+        # Bug: A name on a cited line is treated as this voice's identity even when the
+        # line only reports what that person said, including when that report is later
+        # cited as if it addressed the next speaker.
+        # Fix: Keep the name only when this voice says it without reporting someone else,
+        # or when another cited line addresses them and they then speak.
+        elif not _named_by_speech(label, needle, ids, by_span):
             continue
         seen_ids.add(label)
         # Transcripts are lower-case; a name shown to a reader should read like a name.
@@ -367,9 +418,17 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
         kept = evidenced(item)
         if kept and text(item.get("statement")):
             ids, claim_ids, level = kept
+            # Bugs vs Fixes
+            # Bug: decided_by kept any cited speaker, so a bystander who spoke an unrelated
+            # cited line could be named as the person who decided.
+            # Fix: Keep decided_by only when one voice spoke the cited lines.
+            heard = {by_span[span_id].speaker_hypothesis_id for span_id in ids if by_span[span_id].speaker_hypothesis_id in speakers}
+            decided = bound(item.get("decided_by"), ids)
+            if len(heard) != 1:
+                decided = None
             decisions.append({"statement": text(item["statement"]),
                               "status": item.get("status") if item.get("status") in {"agreed", "tentative", "deferred"} else "tentative",
-                              "decided_by": bound(item.get("decided_by"), ids), "span_ids": ids, "claim_ids": claim_ids,
+                              "decided_by": decided, "span_ids": ids, "claim_ids": claim_ids,
                               "basis": level, "start_ms": when(ids)})
     out["decisions"] = decisions
 
@@ -387,10 +446,22 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             # The model's field is `owner`; the output calls it `assignee` because the API strips any key named owner.
             # The owner must be a voice that spoke one of the cited lines. When it was not, one voice making a
             # first-person promise in those lines owns it; otherwise no owner is stated, because a wrong name is worse.
+            # Bugs vs Fixes
+            # Bug: With several cited voices, any speaker of a cited line stayed owner, and a
+            # unique _PROMISE match such as "so i can use" could then name the requester.
+            # Fix: Several cited voices keep an owner only when that named voice promised.
+            # A missing owner is filled only when one voice spoke and a promise was heard.
             heard = {by_span[i].speaker_hypothesis_id for i in ids if by_span[i].speaker_hypothesis_id in speakers}
+            promised_voices = {
+                by_span[i].speaker_hypothesis_id
+                for i in ids
+                if by_span[i].speaker_hypothesis_id in speakers and _PROMISE.search(by_span[i].text or "")
+            }
             promised = any(_PROMISE.search(by_span[i].text or "") for i in ids)
             assignee = speaker(item.get("owner"))
             if assignee is not None and assignee not in heard:
+                assignee = None
+            if assignee is not None and len(heard) > 1 and assignee not in promised_voices:
                 assignee = None
             if assignee is None and len(heard) == 1 and promised:
                 assignee = next(iter(heard))
@@ -451,12 +522,64 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
     for item in raw.get("key_figures") or []:
         span = by_span.get(item.get("span_id"))
         value = text(item.get("value"))
-        if span is None or not value or not text(item.get("what")):
+        what = text(item.get("what"))
+        if span is None or not value or not what:
             continue
         if not _has_quantity(value) or not grounded(value, span.text):
             continue
-        figures.append({"value": value, "what": text(item["what"]), "span_id": span.id, "start_ms": span.start_ms})
+        # Bugs vs Fixes
+        # Bug: Only the figure value was checked against the span, so a label could reverse
+        # the cited line ("Revenue grew" on "Revenue fell 15 percent").
+        # Fix: Ground the label and the value together, so a quantity or direction in the
+        # label has to match the same span.
+        if not grounded(f"{what} {value}", span.text):
+            continue
+        figures.append({"value": value, "what": what, "span_id": span.id, "start_ms": span.start_ms})
+    # Bugs vs Fixes
+    # Bug: The digest writer can omit key figures even when a confirmed figure claim already quotes a grounded number, so the walkaway hides quantities Evidence already checked.
+    # Fix: After model-proposed figures are kept, append a figure for each confirmed figure claim whose span is not already listed. Copy the claim quote as the value and the claim text as what. A likely claim, or a claim that offers alternative quantities, stays off the walkaway.
+    listed = {row["span_id"] for row in figures}
+    for claim in claims:
+        if getattr(claim, "kind", None) != "figure" or getattr(claim, "confidence", None) != "confirmed":
+            continue
+        span = by_span.get(getattr(claim, "span_id", None))
+        quote = text(getattr(claim, "quote", None))
+        what = text(getattr(claim, "paraphrase", None) or getattr(claim, "proposition", None))
+        if span is None or not quote or not what or span.id in listed:
+            continue
+        if len(scan(what).quantities) >= 2 and " or " in f" {what.casefold()} ":
+            continue
+        if not _has_quantity(quote) or not grounded(quote, span.text) or not grounded(f"{what} {quote}", span.text):
+            continue
+        figures.append({"value": quote, "what": what, "span_id": span.id, "start_ms": span.start_ms})
+        listed.add(span.id)
+    figures.sort(key=lambda row: (row.get("start_ms") is None, row.get("start_ms") or 0))
     out["key_figures"] = figures
+    # Bugs vs Fixes
+    # Bug: The digest writer can omit every confirmed figure from the summary, so the walkaway never names quantities the prompt asked it to state.
+    # Fix: After figures are kept, append one summary sentence from figure labels whose value and label are absent from the summary. Cite those figure spans and claims.
+    summary = list(out.get("summary") or [])
+    if summary and len(summary) < 6 and figures:
+        blob = " ".join(str(row.get("text") or "") for row in summary).casefold()
+        missing = [
+            row for row in figures
+            if str(row.get("what") or "").casefold() not in blob
+            and str(row.get("value") or "").casefold() not in blob
+        ]
+        if missing:
+            claim_ids = [
+                claim.id for claim in claims
+                if getattr(claim, "kind", None) == "figure" and getattr(claim, "span_id", None) in {row["span_id"] for row in missing}
+            ]
+            ids = [row["span_id"] for row in missing]
+            summary.append({
+                "text": " ".join(str(row.get("what") or "").strip() for row in missing),
+                "span_ids": ids,
+                "claim_ids": claim_ids,
+                "basis": basis(claim_ids) or "confirmed",
+                "start_ms": when(ids),
+            })
+            out["summary"] = summary
 
     for key, field in (("risks", "risk"), ("concepts", "term")):
         rows = []

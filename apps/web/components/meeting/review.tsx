@@ -13,8 +13,9 @@
 import { useState } from "react";
 import { Moment, Wording, useWording } from "@/components/ui/moment";
 import { formatTableNumber } from "@/lib/format";
+import { unevaluatedNote } from "@/lib/insights";
 import { readable } from "@/lib/present";
-import type { Claim, MeetingStatus, Span, TranscriptGap } from "@/lib/types";
+import type { Claim, Dimension, MeetingStatus, Span, TranscriptGap } from "@/lib/types";
 
 type Group = { claim: Claim; count: number };
 
@@ -77,6 +78,7 @@ export function Review({
   onSeek,
   gaps,
   spans,
+  notEvaluated = [],
   onSeekSpan,
 }: {
   claims: Claim[];
@@ -87,6 +89,7 @@ export function Review({
   onSeek: (claim: Claim) => void;
   gaps: TranscriptGap[];
   spans: Span[];
+  notEvaluated?: Dimension[];
   onSeekSpan: (span: Span) => void;
 }) {
   const voices = new Set(spans.map((span) => span.speaker_hypothesis_id).filter(Boolean)).size;
@@ -106,6 +109,7 @@ export function Review({
         <p className="q-lede">
           <Wording>Every point in the overview rests on statements checked against the recording. Here is what was used, and what was left out and why.</Wording>
         </p>
+        {unevaluatedNote(notEvaluated) ? <p className="q-faint">{unevaluatedNote(notEvaluated)}</p> : null}
       </div>
       <p className="q-evidence-tally">
         <span><strong>{formatTableNumber(confirmed)}</strong> confirmed</span>
@@ -132,7 +136,10 @@ export function Review({
                 <li key={gap.id} className="q-row">
                   <div className="q-row-main">
                     <p>{first?.text || first?.raw_text || <Wording>This part of the recording.</Wording>}</p>
-                    <p className="q-row-meta">{gap.reason || "The analysis could not turn this part into a statement."}</p>
+                    {/* Bugs vs Fixes
+                        Bug: Gap reasons keep worker voice ids, including merged-away ids, so Evidence shows Spk_4 or spk_2 for a person the meeting already named.
+                        Fix: Run the same readable() naming used for claims. */}
+                    <p className="q-row-meta">{readable(gap.reason || "The analysis could not turn this part into a statement.", names, voices)}</p>
                   </div>
                   {first ? <Moment ms={first.start_ms} onPlay={() => onSeekSpan(first)} /> : null}
                 </li>

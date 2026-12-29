@@ -1,1 +1,1 @@
-"""Staging Fargate constructs."""
+"""Staging Lambda and CloudFront constructs."""

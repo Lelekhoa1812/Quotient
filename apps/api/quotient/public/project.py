@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 
+from quotient.export.project import _named, _speaker, _voice_names
 from quotient.graph.gate import project_meeting
 
 _SECTIONS = ("summary", "decisions", "actions", "questions", "findings")
@@ -64,18 +65,54 @@ def project_result(raw: dict, outputs: dict, *, job_id: str) -> dict:
             analysis["title"] = digest.get("title") if isinstance(digest.get("title"), str) else ""
             analysis["summary"] = digest.get("summary") if isinstance(digest.get("summary"), list) else []
             analysis["outcome"] = digest.get("outcome") if isinstance(digest.get("outcome"), dict) else None
+        names = _voice_names(projected)
         if "decisions" in sections:
-            analysis["decisions"] = digest.get("decisions") if isinstance(digest.get("decisions"), list) else []
+            decisions = digest.get("decisions") if isinstance(digest.get("decisions"), list) else []
+            # Bugs vs Fixes
+            # Bug: Public analysis still names the person who decided, owned, or asked as a voice id.
+            # Fix: Replace decided_by, assignee, and asked_by with the settled name, or Speaker N when unnamed.
+            analysis["decisions"] = named_voice_fields(decisions, names)
         if "actions" in sections:
-            analysis["actions"] = digest.get("actions") if isinstance(digest.get("actions"), list) else []
+            actions = digest.get("actions") if isinstance(digest.get("actions"), list) else []
+            analysis["actions"] = named_voice_fields(actions, names)
         if "questions" in sections:
             questions = digest.get("open_questions")
-            analysis["questions"] = questions if isinstance(questions, list) else []
+            analysis["questions"] = named_voice_fields(questions if isinstance(questions, list) else [], names)
         if "findings" in sections:
             findings = graph.get("findings")
-            analysis["findings"] = findings if isinstance(findings, list) else []
+            # Bugs vs Fixes
+            # Bug: Public analysis finding text keeps a voice id after the meeting has already named that person.
+            # Fix: Replace every voice id with the settled name, or Speaker N when the voice is still unnamed.
+            analysis["findings"] = named_findings(findings, names)
         body["analysis"] = analysis
     return body
+
+
+def named_voice_fields(rows: object, names: dict[str, str] | None = None) -> list[dict]:
+    named = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        item = dict(row)
+        for key in ("assignee", "asked_by", "decided_by"):
+            value = item.get(key)
+            if isinstance(value, str) and value:
+                item[key] = _speaker(value, names)
+        named.append(item)
+    return named
+
+
+def named_findings(findings: object, names: dict[str, str] | None = None) -> list[dict]:
+    rows = []
+    for finding in findings if isinstance(findings, list) else []:
+        if not isinstance(finding, dict):
+            continue
+        row = dict(finding)
+        text = row.get("text")
+        if isinstance(text, str):
+            row["text"] = _named(text, names)
+        rows.append(row)
+    return rows
 
 
 def wants(outputs: dict, name: str) -> bool:

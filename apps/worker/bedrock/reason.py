@@ -8,8 +8,10 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
+import threading
 
 from bedrock.limits import (
     INPUT_TOKEN_BUDGET,
@@ -21,7 +23,7 @@ from bedrock.limits import (
     SOL_MODEL,
 )
 from bedrock.turn import ModelTurn, ToolCall
-from errors import InputTooLarge, NotInvocable, SchemaRejected
+from errors import AnalysisCancelled, InputTooLarge, NotInvocable, SchemaRejected
 from registry.check import validate_json
 from registry.load import Registry
 
@@ -44,12 +46,15 @@ class Reasoner:
         self.fallback_log: list[dict] = []
         # provider.plans(): per role the model, limits and fallbacks. None keeps the pinned Bedrock release.
         self.plans = plans
+        self.should_stop = None
 
     def _role(self, role: str) -> tuple[str, int, str | None]:
         """(model, output limit, one Bedrock fallback) for a role."""
         if self.plans and role in self.plans:
             plan = self.plans[role]
-            return plan.model, plan.max_output_tokens, (plan.fallbacks[0] if plan.fallbacks and plan.region != "nvidia" else None)
+            # OpenAI-compatible hosts rotate fallbacks inside the transport, not as a Bedrock second call.
+            openai_host = plan.region in {"nvidia", "groq", "openrouter"}
+            return plan.model, plan.max_output_tokens, (plan.fallbacks[0] if plan.fallbacks and not openai_host else None)
         return _MODELS[role]
 
     def complete(
@@ -59,7 +64,13 @@ class Reasoner:
         role: str | None,
         payload: dict,
         max_output_tokens: int | None = None,
+        should_stop=None,
     ) -> ModelTurn:
+        # Bugs vs Fixes
+        # Bug: Cancel stopped later quality calls, but the Converse call already in flight still ran to the end.
+        # Fix: Keep the stop flag on the reasoner so every respond() can abort that call.
+        if should_stop is not None:
+            self.should_stop = should_stop
         prompt = self.registry.prompt(prompt_id, expected_role=role)
         if prompt.model_role not in _MODELS:
             raise NotInvocable(prompt.model_role or "", "unpinned-role")
@@ -78,9 +89,18 @@ class Reasoner:
         # that round is schema-only.
         filling = bool(payload.get("_fill"))
         payload = {key: value for key, value in payload.items() if key != "_fill"}
+
+        def raise_if_stopped():
+            # Bugs vs Fixes
+            # Bug: Cancel can land while a reasoner turn is validated, and that turn is still returned.
+            # Fix: Stop before the turn leaves complete() if the meeting is already cancelled.
+            if self.should_stop is not None and self.should_stop():
+                raise AnalysisCancelled()
+
         if prompt.tools and not filling:
             trace, calls, cached_tools = self._tools(prompt, payload)
             if calls:
+                raise_if_stopped()
                 return ModelTurn(output={}, tool_calls=calls, trace=trace, cached_tokens=cached_tools)
             if not trace.strip():
                 trace = json.dumps(payload, sort_keys=True, default=str)
@@ -98,6 +118,7 @@ class Reasoner:
                 except SchemaRejected:
                     output = None
                 if output is not None:
+                    raise_if_stopped()
                     return ModelTurn(output=output, trace=trace, cached_tokens=cached_first)
             raw, cached_second = self._pass(prompt, schema, payload, schema_mode=True, trace=trace)
         if schema is None:
@@ -106,13 +127,39 @@ class Reasoner:
             output = loads_object(raw)
         else:
             output = validate_json(raw, schema)
+        raise_if_stopped()
         return ModelTurn(output=output, trace=trace, cached_tokens=cached_first + cached_second)
+
+    def _respond(self, request: dict) -> dict:
+        should_stop = self.should_stop
+        if should_stop is None:
+            return self.transport.respond(request)
+        parameters = inspect.signature(self.transport.respond).parameters
+        if "should_stop" in parameters:
+            return self.transport.respond(request, should_stop=should_stop)
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                box["value"] = self.transport.respond(request)
+            except Exception as exc:
+                box["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            if should_stop():
+                raise AnalysisCancelled()
+            thread.join(0.1)
+        if "error" in box:
+            raise box["error"]
+        return box["value"]
 
     def _tools(self, prompt, payload: dict) -> tuple[str, list[ToolCall], int]:
         model_id, cap, fallback = self._role(prompt.model_role)
         request = self._request(model_id, cap, prompt, None, payload, False, "", tools=True)
         try:
-            response = self.transport.respond(request)
+            response = self._respond(request)
         except NotInvocable as exc:
             if fallback is None:
                 logger.info("model_id=%s error_code=%s fallback=", exc.model_id, exc.code)
@@ -123,7 +170,7 @@ class Reasoner:
             )
             request = dict(request)
             request["model"] = fallback
-            response = self.transport.respond(request)
+            response = self._respond(request)
         calls = []
         for item in response.get("tool_calls") or []:
             if not isinstance(item, dict):
@@ -138,7 +185,7 @@ class Reasoner:
         model_id, cap, fallback = self._role(prompt.model_role)
         request = self._request(model_id, cap, prompt, schema, payload, schema_mode, trace, tools=False)
         try:
-            response = self.transport.respond(request)
+            response = self._respond(request)
         except NotInvocable as exc:
             if fallback is None:
                 logger.info("model_id=%s error_code=%s fallback=", exc.model_id, exc.code)
@@ -149,7 +196,7 @@ class Reasoner:
             )
             request = dict(request)
             request["model"] = fallback
-            response = self.transport.respond(request)
+            response = self._respond(request)
         return response.get("output_text", ""), int((response.get("usage") or {}).get("cached_tokens") or 0)
 
     def _request(self, model_id, cap, prompt, schema, payload, schema_mode: bool, trace: str, *, tools: bool) -> dict:
@@ -204,7 +251,7 @@ class Reasoner:
                 {"role": "user", "content": [{"type": "input_text", "text": user}]},
             ],
         }
-        if plan is not None and plan.region == "nvidia":
+        if plan is not None and plan.region in {"nvidia", "groq", "openrouter"}:
             request["thinking"] = plan.thinking
             request["fallback_models"] = list(plan.fallbacks)
         if tools:

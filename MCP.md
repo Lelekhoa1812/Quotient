@@ -11,8 +11,7 @@ Specification: [MCP 2025-11-25](https://modelcontextprotocol.io/specification/20
 | Item | Value |
 | --- | --- |
 | Local origin | `http://127.0.0.1:8080` |
-| Staging HTTP origin | `http://axion-meeting-staging-315925467.ap-southeast-2.elb.amazonaws.com` |
-| Staging HTTPS origin | `https://d13b140h08qjom.cloudfront.net` |
+| Staging origin | `https://d13b140h08qjom.cloudfront.net` |
 | MCP URL | `{origin}/mcp` |
 | Methods | `POST`, `GET`, `DELETE`, `OPTIONS` |
 | Protocol header | `MCP-Protocol-Version: 2025-11-25` |
@@ -28,11 +27,7 @@ Specification: [MCP 2025-11-25](https://modelcontextprotocol.io/specification/20
 `DELETE /mcp` ends the session.
 
 The local default origin is `http://127.0.0.1:8080`.
-The AWS staging deployment provides dual access:
-1. Direct HTTP origin: `http://axion-meeting-staging-315925467.ap-southeast-2.elb.amazonaws.com` (port 80) for existing app integrations.
-2. CloudFront HTTPS origin: `https://d13b140h08qjom.cloudfront.net` (port 443 with valid SSL certificate) for ChatGPT and external clients requiring TLS encryption.
-
-Paths are identical across both origins.
+The AWS staging origin is CloudFront HTTPS: `https://d13b140h08qjom.cloudfront.net`.
 
 Set `QUOTIENT_RESOURCE_URL` to the canonical MCP URL, including the `/mcp` path. That value is the OAuth resource indicator.
 
@@ -45,7 +40,7 @@ Protected resource & discovery metadata, unauthenticated:
 
 ## Authorization
 
-Quotient is an OAuth 2.1 resource server. Amazon Cognito, in `ap-southeast-2`, is the authorization server. The API's own request handling never reads Bedrock credentials and does not accept a client secret; in the local build the worker runs in-process and uses the machine's AWS credentials for model calls.
+Quotient is an OAuth 2.1 resource server. Amazon Cognito, in `ap-southeast-2`, is the authorization server. The API's own request handling never reads model API keys and does not accept a client secret; in the local build the worker runs in-process and uses the configured NIM, Groq, OpenRouter, Fish Audio, or ElevenLabs keys for model calls.
 
 Partners:
 
@@ -103,8 +98,7 @@ The session is bound to the authorization subject. A different subject on the sa
 ## External client
 
 An assistant outside this portal calls the canonical MCP URL.
-- Staging HTTPS (ChatGPT & TLS clients): `https://d13b140h08qjom.cloudfront.net/mcp`
-- Staging HTTP (existing integrations): `http://axion-meeting-staging-315925467.ap-southeast-2.elb.amazonaws.com/mcp`
+- Staging HTTPS: `https://d13b140h08qjom.cloudfront.net/mcp`
 - Local development: `http://127.0.0.1:8080/mcp`
 
 ### Connecting with ChatGPT
@@ -176,21 +170,21 @@ Playback paths in tool results use `meetings/{meeting_id}?t={start_ms}`.
 
 `taskSupport`: `optional`. Not read-only. Not destructive.
 
-Starts analysis of one media object or issues an S3 upload target for a new recording.
-- **Requesting an upload target:** Call with `filename` (e.g. `"recording.mp4"`), `media_type` (e.g. `"video/mp4"`), and an empty or omitted `object_key`. Quotient returns an upload target containing a signed HTTP PUT `upload_url` and an `object_key`.
+Starts analysis of one media object or issues an upload target for a new recording.
+- **Requesting an upload target:** Call with `filename` (e.g. `"recording.mp4"`), `media_type` (e.g. `"video/mp4"`), and an empty or omitted `object_key`. Quotient returns an upload target containing an HTTP PUT `upload_url` and an `object_key`. On this computer with no S3 endpoint, that PUT writes the file to disk. With MinIO or AWS, it is a short-lived signed PUT.
 - **Submitting the recording:** Once uploaded (or using an existing key), call with `object_key` and `upload_complete: true` to begin analysis.
 
 | Argument | Required | Meaning |
 | --- | --- | --- |
 | `object_key` | no | Storage key in Quotient storage. Omit or leave empty when requesting an upload target. |
-| `upload_complete` | no | `false` while the multipart upload is still open. |
+| `upload_complete` | no | `false` while the upload is still open. |
 | `context_names` | no | Up to 32 short strings (64 characters each) forwarded to the worker as context. They are not written onto the transcript. |
 | `idempotency_key` | no | Same key and same authorization subject return the same meeting. |
 | `filename`, `media_type`, `byte_size` | no | Describe the file when `object_key` is empty. `media_type` must be `audio/*` or `video/*`; `byte_size` is capped at 5 GB. |
 | `context_batch` | no | Batch id from `prepare_context` whose files were uploaded. Only the caller's own batch is accepted; an unknown or foreign batch fails the task before anything starts. |
 | `purpose` | no | At most 2000 characters: what the meeting is about, in the person's words. |
 
-The call returns a task, not the finished graph. Poll `tasks/get`, then read `tasks/result`. While the task is running, `statusMessage` is `Meeting {meeting_id} is {status}.` after the object is accepted. An empty `object_key` or `upload_complete: false` moves the task to `input_required`. The server sends `elicitation/create` (`mode: form`) asking for `object_key` and `upload_complete`. When object storage is configured the elicitation also carries `params.upload` = `{upload_url, method: "PUT", headers, object_key}`: a short-lived (15 minute) signed PUT for a key the server chose (`uploads/{task_id}/{file name}`). Upload the file to `upload_url` with those headers, then answer the elicitation with `upload_complete: true`. The server analyses the key it issued, not one echoed back, and only after the stored object exists and is not empty; otherwise it asks again (three times, then the task fails). Without object storage (command-line use) the previous contract holds: name a completed `derivatives/` key. Keys outside `uploads/{task_id}/` and `derivatives/` are not issued to browsers. Respond on `POST /mcp` with the matching JSON-RPC id. Declining, cancelling, or leaving the upload incomplete ends the task as `failed`.
+The call returns a task, not the finished graph. Poll `tasks/get`, then read `tasks/result`. While the task is running, `statusMessage` is `Meeting {meeting_id} is {status}.` after the object is accepted. An empty `object_key` or `upload_complete: false` moves the task to `input_required`. The server sends `elicitation/create` (`mode: form`) asking for `object_key` and `upload_complete`. When an upload target can be issued, the elicitation also carries `params.upload` = `{upload_url, method: "PUT", headers, object_key}`: a PUT for a key the server chose (`uploads/{task_id}/{file name}`). On this computer with no S3 endpoint, that PUT writes the file to disk. With MinIO or AWS, it is a short-lived (15 minute) signed PUT. Upload the file to `upload_url` with those headers, then answer the elicitation with `upload_complete: true`. The server analyses the key it issued, not one echoed back, and only after the stored object exists and is not empty; otherwise it asks again (three times, then the task fails). When no upload target is issued, name a completed `derivatives/` key. Keys outside `uploads/{task_id}/` and `derivatives/` are not issued to browsers. Respond on `POST /mcp` with the matching JSON-RPC id. Declining, cancelling, or leaving the upload incomplete ends the task as `failed`.
 
 `tasks/result` for a finished submission is a tool result. `structuredContent` contains `meeting_id`, `status`, `prompt_release`, `review_counts`, `artifacts`, `playback`, and `withheld`. It does not contain claim text. The client does not upload a raw transcript, and `submit_meeting` has no transcript argument. `raw_transcript` is not in this task result. The worker produces it. `read_graph` and the graph resource return it.
 
@@ -219,7 +213,7 @@ Additive fields (existing clients can ignore them):
 - Each claim carries `confidence`: `confirmed` (both checks agree; the same set as `status: supported`), `likely` (the quote is verbatim in one span, at least one check says it follows, and none says it does not), `contradicted`, or `unverified`. `status` and the brief are unchanged: only `confirmed` claims reach the brief resource.
 - `dimensions` rows have `state` `findings`, `none_in_transcript` (a lens looked and found nothing), or `not_evaluated` (the lens did not complete; a meeting with one cannot be `ready`). `none_in_transcript` rows carry `held_findings`, the number of findings for that topic left out because their claims were not confirmed.
 - `digest` is the walkaway for a person who did not attend, or `null` for a meeting analysed before it existed. Shape: `content_type`, `title`, `summary[]`, `outcome`, `speakers[]` (only names the transcript itself gives), `chapters[]` (time ranges), `decisions[]`, `actions[]` (`assignee` is a voice id), `open_questions[]` (with `answered`, `answer`, `answer_ms`), `disagreements[]`, `perspectives[]`, `key_figures[]`, `risks[]`, `concepts[]`, and an optional `diagram` (a sanitised Mermaid flowchart or sequence). Every item cites span ids and has a `start_ms` taken from those spans; items that rest on claims have `basis` `confirmed` or `likely`. Free text can mention a voice by its id (for example `spk_2`); `speakers[]` maps an id to a name only when the transcript itself names that voice, so an unmapped id means an unnamed speaker, never a guessed name. The server also removes clauses that describe the transcript's own lines and any decision that only recounts the past. The server re-checks every citation against this graph before returning it. It is also what the `brief.html` and `brief.pdf` downloads render.
-- `captions` is a `quotient://meetings/{id}/exports/captions.vtt` URI when the meeting has speech. Cues are at most two lines of 42 characters; a long span is split and its time shared by length; a cue falls back to `raw_text` when an edited `text` is empty. `raw_transcript.audio` joins span `raw_text` with newlines in `start_ms` order. `raw_transcript.video` joins Pegasus observation statements the same way. Each span includes `raw_text` (audio transcription) and `text` (synthesized transcript). Citations that resolve include `start_ms`, `end_ms`, and `playback`.
+- `captions` is a `quotient://meetings/{id}/exports/captions.vtt` URI when the meeting has speech. Cues are at most two lines of 42 characters; a long span is split and its time shared by length; a cue falls back to `raw_text` when an edited `text` is empty. `raw_transcript.audio` joins span `raw_text` with newlines in `start_ms` order. `raw_transcript.video` joins screen text when screens are stored, otherwise observation statements, the same way. Each span includes `raw_text` (audio transcription) and `text` (synthesized transcript). Citations that resolve include `start_ms`, `end_ms`, and `playback`.
 
 This graph is the system of record. It may contain unpublished claims. The brief is the published projection.
 
@@ -260,7 +254,7 @@ Moves `acceptance` from `proposed` to `accepted`. Does not set an owner. The ret
 | --- | --- | --- |
 | `files` | yes | 1 to 20 entries: `filename` (required, with extension, at most 200 characters), `media_type`, `byte_size` |
 
-Reserves one signed upload target per file for reference material the analysis may read (design documents, slides, spreadsheets, notes). Returns `batch_id` and `uploads`, each with `index`, `filename`, `upload_url`, `method` (`PUT`), `headers` (send exactly these) and `object_key` (`context/<batch>/<n>-<name>`, minted by the server). Supported extensions: `.pdf .docx .pptx .xlsx .xls .csv .json .xml .html .htm .md .markdown .txt .epub`. Limits: 25 MB per file, 100 MB in all. Images, audio, video and archives are refused. After uploading, pass `batch_id` to `submit_meeting` as `context_batch`. A batch belongs to the caller and expires after six hours. Without object storage the tool returns an error.
+Reserves one upload target per file for reference material the analysis may read (design documents, slides, spreadsheets, notes). Returns `batch_id` and `uploads`, each with `index`, `filename`, `upload_url`, `method` (`PUT`), `headers` (send exactly these) and `object_key` (`context/<batch>/<n>-<name>`, minted by the server). On this computer with no S3 endpoint, that PUT writes the file to disk. With MinIO or AWS, it is a short-lived signed PUT. Supported extensions: `.pdf .docx .pptx .xlsx .xls .csv .json .xml .html .htm .md .markdown .txt .epub`. Limits: 25 MB per file, 100 MB in all. Images, audio, video and archives are refused. After uploading, pass `batch_id` to `submit_meeting` as `context_batch`. A batch belongs to the caller and expires after six hours. Without upload storage outside local disk mode, the tool returns an error.
 
 ### `merge_speakers`
 
@@ -321,7 +315,7 @@ Export `name` is one of:
 | `captions.srt` | `application/x-subrip` | API, from speech spans on the source clock |
 | `burned.mp4` | `video/mp4` | Worker only |
 
-Captions use each speech span's `text` and its `start_ms` / `end_ms`, including spans omitted from model payloads. `burned.mp4` reads as JSON-RPC `-32002` (`Export is not ready`) until the worker supplies bytes. Captions are split into cues of at most two 42-character lines (see `read_graph`). `brief.html` and `brief.pdf` render the digest when the meeting has one (confirmed and likely items, each with its time); otherwise a withheld brief still has HTML and PDF artifacts that state the brief is withheld, or a partial brief of confirmed sentences, and never include unpublished claim text. The `brief` resource itself is unchanged: it is withheld until the meeting is `ready`.
+Captions use each speech span's `text` and its `start_ms` / `end_ms`, including spans omitted from model payloads. `burned.mp4` reads as JSON-RPC `-32002` (`Export is not ready`) until the worker supplies bytes. Captions are split into cues of at most two 42-character lines (see `read_graph`). `brief.html` and `brief.pdf` render the digest when the meeting has one (confirmed and likely items, each with its time); otherwise a withheld brief still has HTML and PDF artifacts that state the brief is withheld, or a partial brief of confirmed sentences, and never include unpublished claim text. Those downloads name a settled person; an unnamed voice reads as `Speaker N`. The stored graph keeps the machine ids. The `brief` resource itself is unchanged: it is withheld until the meeting is `ready`.
 
 Action exports use `owner_display`. They do not have an owner-name column. A relative due date with no `anchor_date` has an empty ISO date.
 
@@ -407,6 +401,7 @@ The graph resource remains the system of record and can show unpublished claims 
 | Task TTL | 1 second to 24 hours, default 1 hour |
 | Concurrent tasks | 8 per authorization subject |
 | Graph page | 50 rows per collection |
+| Rate limit | 600 `tools/call` or `resources/read` per subject per minute unless `QUOTIENT_RATE_LIMIT` is set; 429 with `Retry-After: 60` |
 | `context_names` | 32 strings, 64 characters each |
 | Object key | At most 1024 ASCII characters, no `..` and no leading slash |
 

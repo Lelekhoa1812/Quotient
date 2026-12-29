@@ -86,6 +86,17 @@ def handler(event: dict, context: object) -> dict:
             logger.warning("Record missing meeting_id: %s", body_raw)
             continue
 
+        # Bugs vs Fixes
+        # Bug: The handler acknowledged SQS as soon as RunTask succeeded. A Fargate
+        # task that started before the meeting row was visible could exit, and the
+        # queue message was already gone.
+        # Fix: Wait until the stored row is visible, and raise if it never appears
+        # so SQS retries instead of acknowledging a missing meeting.
+        from task_runner import wait_for_meeting
+
+        if not wait_for_meeting(port, str(meeting_id)):
+            raise RuntimeError(f"meeting {meeting_id} is missing from storage")
+
         if start_long_job(str(meeting_id)):
             print(f"on-demand worker handed meeting {meeting_id} to a long-job task", file=sys.stderr, flush=True)
             processed += 1
@@ -97,7 +108,9 @@ def handler(event: dict, context: object) -> dict:
             wait_for_meeting(port, str(meeting_id), attempts=5)
             port._analyze(meeting_id)
             processed += 1
-            print(f"on-demand worker completed analysis for meeting {meeting_id}", file=sys.stderr, flush=True)
+            from task_runner import report_analysis
+
+            report_analysis(port, str(meeting_id), worker="on-demand worker")
         except Exception as exc:
             print(f"on-demand worker failed for meeting {meeting_id}: {exc}", file=sys.stderr, flush=True)
             raise

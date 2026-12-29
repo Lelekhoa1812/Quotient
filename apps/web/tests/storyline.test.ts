@@ -55,7 +55,7 @@ test("answered questions, ideas and figures sit in their topic in time order; op
   );
   const two = topics[1];
   assert.deepEqual(two.rows.map((row) => row.kind), ["idea", "answer", "screen", "figure"]);
-  assert.deepEqual(two.counts, { screens: 1, answered: 1, open: 1, actions: 1, ideas: 1 });
+  assert.deepEqual(two.counts, { screens: 1, answered: 1, open: 1, actions: 1, ideas: 1, figures: 1 });
   assert.ok(!two.rows.some((row) => row.kind === "answer" && row.question.question === "open"));
 });
 

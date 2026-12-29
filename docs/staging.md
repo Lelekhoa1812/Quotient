@@ -22,7 +22,7 @@ Library pin: `aws-cdk-lib==2.272.0` in `requirements.txt`. CLI pin: `aws-cdk@2.1
 
 `cdk.context.json` caches the two availability zones chosen for this account. Keep that file so a later synth does not look up zones again.
 
-A full 84-minute meeting is a manual start of the state machine. It is not part of deploy or CI. The budgeted live test is the 5-minute slice.
+A full 84-minute meeting uses the configured Fargate handoff, or the worker Lambda if that task cannot start. It is not part of deploy or CI. The budgeted live test is the 5-minute slice.
 
 ## Current deployment: Lambda, nothing always on
 
@@ -61,88 +61,52 @@ Lambda cannot read the attestation manifest `buildx` adds by default, so `--prov
 .venv/bin/python scripts/purge_meetings.py --bucket axion-meeting-staging-artifacts --key state/meetings.json --apply <id> [<id> ...]
 ```
 
-**Long meetings.** The worker Lambda stops at 900 s. A transcript on NIM, or a short recording, finishes inside that. A long recording can run past it; the queue redelivers (16 minute visibility, 8 receives, then the dead-letter queue). Treat very long meetings as a manual run.
-
-The sections below describe the earlier Fargate and ALB layout and are kept for reference where the resources still exist.
+**Long meetings.** The worker Lambda stops at 900 s. The deployed worker Lambda has the long-job task configured, so it hands each meeting to a one-off Fargate task running `task_runner.py`. If that task cannot start, the worker Lambda runs the analysis itself. The queue redelivers (16 minute visibility, 8 receives, then the dead-letter queue) when the handler raises.
 
 ## Images
 
-Both repositories are mutable and keep the last 10 images. The task definitions pull tag `staging`. Images must be `linux/arm64`.
+The three repositories are mutable and keep the last 10 images. Lambda functions pull tag `staging`. Images must be `linux/arm64`.
 
 | Repository | Image |
 | --- | --- |
-| `axion-meeting-staging-api` | API, port 8080, `GET /health` returns 200 |
-| `axion-meeting-staging-worker` | Worker process and the chart sandbox task |
+| `axion-meeting-staging-api` | API Lambda, port 8080, `GET /health` returns 200 |
+| `axion-meeting-staging-web` | Portal Lambda |
+| `axion-meeting-staging-worker` | Worker Lambda, the long-job Fargate task, and the chart sandbox task |
 
-The repositories are created by this stack, so the first deploy cannot already contain those tags. Application Auto Scaling then asks for one API task. Until the image exists, that task cannot start and the load balancer has no healthy target. After the push, force a deployment:
-
-```bash
-aws ecr get-login-password --region ap-southeast-2 \
-  | docker login --username AWS --password-stdin 255834078973.dkr.ecr.ap-southeast-2.amazonaws.com
-
-docker buildx build --platform linux/arm64 \
-  -f apps/api/Dockerfile \
-  -t 255834078973.dkr.ecr.ap-southeast-2.amazonaws.com/axion-meeting-staging-api:staging --push .
-
-docker buildx build --platform linux/arm64 \
-  -f apps/worker/Dockerfile \
-  -t 255834078973.dkr.ecr.ap-southeast-2.amazonaws.com/axion-meeting-staging-worker:staging --push .
-
-aws ecs update-service --region ap-southeast-2 \
-  --cluster axion-meeting-staging --service axion-meeting-staging-api \
-  --desired-count 1 --force-new-deployment
-
-aws ecs update-service --region ap-southeast-2 \
-  --cluster axion-meeting-staging --service axion-meeting-staging-worker \
-  --force-new-deployment
-```
-
-The worker service rests at 0 tasks. Force its deployment anyway after the push so the next scale-out resolves tag `staging`. ECS keeps the digest from the last deployment until a new deployment runs.
+Ship a change with the Lambda commands in [Current deployment](#current-deployment-lambda-nothing-always-on). Do not update ECS services.
 
 ## Network
 
 | Subnet | CIDR | Use |
 | --- | --- | --- |
-| public, AZ 1 | `10.50.0.0/24` | ALB, and the single NAT gateway |
-| public, AZ 2 | `10.50.1.0/24` | ALB |
-| private, AZ 1 | `10.50.2.0/24` | API, worker, chart sandbox |
-| private, AZ 2 | `10.50.3.0/24` | API, worker, chart sandbox |
+| public, AZ 1 | `10.50.0.0/24` | Public subnet |
+| public, AZ 2 | `10.50.1.0/24` | Public subnet |
+| private, AZ 1 | `10.50.2.0/24` | Isolated private subnet |
+| private, AZ 2 | `10.50.3.0/24` | Isolated private subnet |
 
-One NAT gateway, in the first public subnet. Private egress from the second AZ crosses availability zones. An S3 gateway endpoint is attached to the private route tables, so application object transfer does not go through the NAT. The endpoint policy is unrestricted because Fargate pulls image layers from AWS-owned S3 buckets through the same gateway. Task IAM limits which application buckets the credentials can use.
-
-The ALB is internet-facing on port 80. This pass has no ACM certificate and no production hostname. `/health` is the target-group check and must not return meeting data.
-
-In front of the ALB, a CloudFront distribution provides global TLS termination on HTTPS (port 443) with an AWS-managed certificate for ChatGPT and external AI assistants that strictly require HTTPS. The CloudFront distribution forwards all methods and MCP-specific headers to the ALB while keeping the direct ALB HTTP endpoint fully operational for existing API integrations.
+The VPC has no NAT gateway. An S3 gateway endpoint is attached to the private route tables. CloudFront terminates HTTPS and routes `/mcp`, `/v1`, `/health`, `/warmup`, and `/.well-known` to the API Lambda. Everything else goes to the portal Lambda.
 
 - CloudFront Domain: `d13b140h08qjom.cloudfront.net`
-- Staging HTTPS origin: `https://d13b140h08qjom.cloudfront.net`
-- Staging HTTP origin: `http://axion-meeting-staging-315925467.ap-southeast-2.elb.amazonaws.com`
+- Staging origin: `https://d13b140h08qjom.cloudfront.net`
 
 ## Compute
 
-Cluster `axion-meeting-staging`. On-demand Fargate, ARM64, not Spot. Container Insights is off. Execute command is off. `DesiredCount` is omitted from the service resources so CloudFormation does not pin it; Application Auto Scaling owns the count.
+Lambda functions `axion-meeting-staging-api`, `axion-meeting-staging-web`, and `axion-meeting-staging-worker` run behind CloudFront. The ECS cluster `axion-meeting-staging` is retained for one-off Fargate tasks: a configured meeting analysis and the chart sandbox. There is no always-on ECS service.
 
-| Service | vCPU | Memory | Count |
-| --- | --- | --- | --- |
-| API | 1 | 2 GB | minimum 1, maximum 2, target 70% CPU |
-| Worker | 2 | 4 GB | minimum 0, maximum 10, exact queue depth |
-| Chart sandbox | 1 | 2 GB | no service; `RunTask` only |
-
-Worker depth is visible messages plus in-flight messages. At 0 the service scales to 0. At 1 it scales to 1, at 2 to 2, at 4 to 4, and at 8 or more to 10. Cooldown is 2 minutes.
-
-The chart task uses the worker image and the sandbox task role. The worker launches it with `assignPublicIp` disabled, the sandbox security group, and the private subnets (`SANDBOX_SUBNET_IDS`). Fargate still needs egress to pull the image and to write logs, so that security group allows outbound traffic. Bedrock and foreign S3 writes are removed by the role, not by a closed security group.
+The worker Lambda hands each configured meeting to a one-off Fargate task running `task_runner.py`. If that task cannot start, the worker Lambda runs the analysis itself. The chart task uses the worker image and the sandbox task role.
 
 ## Data
 
-On-demand DynamoDB, AWS-managed encryption, retained if the stack is deleted. Partition key `job_id` on all three. Checkpoints sort key `checkpoint_id`. Audit sort key `event_id`.
+On-demand DynamoDB, AWS-managed encryption, retained if the stack is deleted. Jobs, checkpoints, and audit use partition key `job_id`. Keys uses partition key `key_id`. Checkpoints sort key `checkpoint_id`. Audit sort key `event_id`.
 
 | Table | Name |
 | --- | --- |
 | Jobs | `axion-meeting-staging-jobs` |
 | Checkpoints | `axion-meeting-staging-checkpoints` |
 | Audit | `axion-meeting-staging-audit` |
+| Keys | `axion-meeting-staging-keys` |
 
-S3, Block Public Access, TLS required, bucket-owner enforced, SSE-S3, retained on delete. No public read. The API role signs uploads and downloads; objects are not anonymous. The meeting loop still runs in the API process, so that role may invoke the same locked Bedrock models as the worker. The sandbox role may not.
+S3, Block Public Access, TLS required, bucket-owner enforced, SSE-S3, retained on delete. No public read. The API role signs uploads and downloads; objects are not anonymous.
 
 | Bucket | Name |
 | --- | --- |
@@ -150,13 +114,11 @@ S3, Block Public Access, TLS required, bucket-owner enforced, SSE-S3, retained o
 | Artifacts | `axion-meeting-staging-artifacts` |
 | Access logs | `axion-meeting-staging-logs` |
 
-Server access logs for media and artifacts, and ALB access logs, go to the logs bucket and expire after 90 days. Unfinished multipart uploads abort after 7 days. Objects under `derivatives/` on media and artifacts move to Standard-Infrequent Access after 30 days. S3 does not transition objects smaller than 128 KB. Originals must not use the `derivatives/` prefix.
+Server access logs for media and artifacts go to the logs bucket and expire after 90 days. Unfinished multipart uploads abort after 7 days. Objects under `derivatives/` on media and artifacts move to Standard-Infrequent Access after 30 days. S3 does not transition objects smaller than 128 KB. Originals must not use the `derivatives/` prefix.
 
-`sandbox/` on the artifacts bucket is the chart prefix. Bedrock may `GetObject` on media and artifacts for Pegasus input from this account in Sydney, and may not read `sandbox/`.
+`sandbox/` on the artifacts bucket is the chart prefix. CORS allows `http://localhost:3000`. `ETag` is exposed for multipart completion.
 
-CORS allows `http://localhost:3000` so the portal can use presigned `PUT`, `POST`, and `GET`. `ETag` is exposed for multipart completion.
-
-Partner OAuth material is the Secrets Manager secret `axion-meeting-staging/partner`. CloudFormation generates the value at deploy time. It is not in the template and not in this document. It is not written to DynamoDB. The API task receives `PARTNER_SECRET_ARN` only.
+Partner OAuth material is the Secrets Manager secret `axion-meeting-staging/partner`. CloudFormation generates the value at deploy time. It is not in the template and not in this document. It is not written to DynamoDB.
 
 ## Auth
 
@@ -175,13 +137,13 @@ Hosted UI domain prefix `axion-meeting-staging` (the prefix is global; if it is 
 - Token: `https://axion-meeting-staging.auth.ap-southeast-2.amazoncognito.com/oauth2/token`
 - Issuer: `https://cognito-idp.ap-southeast-2.amazonaws.com/<user pool id>`
 
-The RFC 8707 resource indicator is the MCP URL on the load balancer, `http://<alb-dns>/mcp`, passed to the API as `MCP_RESOURCE_URL`. The API publishes protected-resource metadata for protocol `2025-11-25` with that resource, the Cognito issuer as the authorization server, and scope `quotient/mcp`.
+The RFC 8707 resource indicator is the CloudFront MCP URL, `https://d13b140h08qjom.cloudfront.net/mcp`, passed to the API as `MCP_RESOURCE_URL`. The API publishes protected-resource metadata for protocol `2025-11-25` with that resource, the Cognito issuer as the authorization server, and scope `quotient/mcp`.
 
 ## Workflow
 
 Standard state machine `axion-meeting-staging`. Input is `{"job_id":"<id>"}`. Each stage sends one SQS message and waits for the task token. Heartbeat timeout is 5 minutes. Each stage times out after 3 hours. The execution times out after 24 hours. Parallel results are discarded so the next state still has `job_id`. Error logs omit execution data.
 
-Order: `media`, then `sonic` and `pegasus` together, then the ten council stages together (`decision`, `commitment`, `temporal`, `stakeholder`, `cross_modal`, `documentary`, `risk`, `gap`, `dependency`, `question`), then `exports`.
+Order: `media`, then `sonic` and `pegasus` together, then the ten council stages together (`decision`, `commitment`, `temporal`, `stakeholder`, `cross_modal`, `documentary`, `risk`, `gap`, `dependency`, `question`), then `exports`. Application code in `apps/` does not start this state machine. The implemented analysis path is a configured meeting on a one-off Fargate task, or the worker Lambda if that task cannot start.
 
 Message body:
 
@@ -189,28 +151,18 @@ Message body:
 {"job_id": "<id>", "stage": "<stage>", "task_token": "<token>"}
 ```
 
-The worker treats `job_id` plus `stage` as the idempotency key. A redelivery continues that stage. It does not open a second model session. The worker heartbeats Step Functions at least every minute and extends SQS visibility (5 minutes) on the same cadence. It deletes the message only after `SendTaskSuccess` or `SendTaskFailure`. The callback body is ids and a status. Transcript text in the callback is stored in execution history.
-
-Queue `axion-meeting-staging-work`. Eight receives, then `axion-meeting-staging-dlq`, which alarms the billing topic.
+Queue `axion-meeting-staging-work`. Eight receives, then `axion-meeting-staging-dlq`. Visibility is 16 minutes.
 
 ## IAM
 
 | Role | What it can do |
 | --- | --- |
-| `axion-meeting-staging-api` | Tables, presign on media and artifacts, start and stop executions, read the partner secret, and the locked Bedrock invokes (the meeting loop runs in this process). Writes under `sandbox/` are denied. |
-| `axion-meeting-staging-worker` | Tables, media and artifacts, consume the queue, heartbeat a task token, run the sandbox task. |
+| `axion-meeting-staging-api` | Tables, presign on media and artifacts, read the partner secret and the NIM secret. Writes under `sandbox/` are denied. |
+| `axion-meeting-staging-worker` | Tables, media and artifacts, consume the queue, start the long-job Fargate task, run the sandbox task. |
 | `axion-meeting-staging-sandbox` | Get and put objects under `artifacts/sandbox/` only. Bedrock, DynamoDB, Step Functions, SQS, and Secrets Manager are denied. Any other S3 action is denied. |
-| `axion-meeting-staging-exec` | ECR pull for the two repositories, and log streams for the three task groups. |
+| `axion-meeting-staging-exec` | ECR pull for the three repositories, and log streams for the retained Fargate tasks. |
 
-Tokyo `bedrock:InvokeModel` and `bedrock:InvokeModelWithBidirectionalStream` are granted only for `arn:aws:bedrock:ap-northeast-1::foundation-model/amazon.nova-2-5-sonic`. Any other invoke whose requested region is `ap-northeast-1` is denied.
-
-From Sydney the worker may invoke these profiles, plus the foundation-model ARNs behind them:
-
-- `global.twelvelabs.pegasus-1-5-v1:0`
-- `au.anthropic.claude-haiku-5-5` (Sol and Luna)
-- `global.anthropic.claude-haiku-5-5` (Sol fallback)
-
-Those Sydney actions are `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream`.
+Local analysis uses NVIDIA NIM and Fish Audio. AWS Bedrock and Amazon Sonic are not offered. A live Pegasus scan is not started.
 
 ## Budget
 
@@ -221,12 +173,12 @@ Two cost budgets notify the SNS topic `axion-meeting-staging-billing` when actua
 | `axion-meeting-staging-daily` | 25 USD per day |
 | `axion-meeting-staging-monthly` | 200 USD per month |
 
-Activate the `Project` tag as a cost allocation tag in the payer billing console. Until it is active, the filter matches nothing and the alarms do not see charges. Activation can take about a day. Bedrock invocation lines in this shared account may not inherit the task tag. After the first 5-minute slice, check Cost Explorer for that tag before treating the alarms as closed.
+Activate the `Project` tag as a cost allocation tag in the payer billing console. Until it is active, the filter matches nothing and the alarms do not see charges. Activation can take about a day.
 
-Idle staging is the NAT gateway, the public load balancer, one 1 vCPU / 2 GB API task, and empty on-demand tables. Using public list prices as a planning estimate, not a quote: NAT hourly charge is on the order of 45 USD per month, the load balancer on the order of 20 USD per month, and the API task on the order of 30 USD per month. Idle is on the order of 100 USD per month, under the monthly alarm, and a few dollars per day, under the daily alarm. Workers cost nothing while the queue is empty. A council fan-out can run up to 10 worker tasks of 2 vCPU and 4 GB. Bedrock token use is the spend the daily alarm is there to catch. The alarms do not change model output limits.
+Idle staging sleeps at zero Lambda concurrency. There is no NAT gateway, load balancer, or always-on API Lambda. The alarms do not change model output limits.
 
-CloudWatch log groups `/axion-meeting-staging/{api,worker,sandbox,states}` retain events for 30 days.
+CloudWatch log groups `/axion-meeting-staging/{api,web,worker,sandbox,states}` retain events for 30 days.
 
 ## Retain
 
-Deleting the stack retains the three buckets, three tables, user pool, partner secret, and both ECR repositories. Those names must be removed by hand before a recreate. Log groups, queues, the cluster, and the state machine are deleted with the stack.
+Deleting the stack retains the three buckets, four tables, user pool, partner secret, and the three ECR repositories. Those names must be removed by hand before a recreate. Log groups, queues, the cluster, and the state machine are deleted with the stack.

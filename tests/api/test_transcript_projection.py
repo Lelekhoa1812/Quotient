@@ -14,24 +14,62 @@ def row(**extra):
 
 
 def test_transcript_meeting_has_no_playback_and_carries_its_source():
-    projected = project_meeting(row(source={"kind": "transcript", "format": "vtt", "timings": "estimated", "speakers": 3, "words": 900}, model_provider="nim"))
+    projected = project_meeting(row(source={"kind": "transcript", "format": "vtt", "timings": "estimated", "speakers": 3, "words": 900}, model_provider="groq"))
     assert projected["playback"] == "" and projected["graph"]["playback"] == ""
     assert projected["source"] == {"kind": "transcript", "format": "vtt", "timings": "estimated", "speakers": 3, "words": 900, "title": None, "truncated": False}
     paged, _ = page_graph(projected["graph"], 0, 50)
-    assert paged["source"]["kind"] == "transcript" and paged["model_provider"] == "nim"
-    assert summary(projected)["source"]["timings"] == "estimated" and summary(projected)["model_provider"] == "nim"
+    assert paged["source"]["kind"] == "transcript" and paged["model_provider"] == "groq"
+    assert summary(projected)["source"]["timings"] == "estimated" and summary(projected)["model_provider"] == "groq"
     assert projected["graph"]["captions"] is None  # estimated times must not become a caption file
 
 
 def test_recording_meeting_is_unchanged():
     projected = project_meeting(row(object_key="uploads/t1/call.mp4"))
     assert projected["playback"] == "quotient://meetings/m1/media" and projected["source"] is None
-    assert summary(projected)["model_provider"] == "bedrock" and "source" not in summary(projected)
+    assert summary(projected)["model_provider"] is None and "source" not in summary(projected)
+
+
+def test_a_stored_meeting_with_no_recorded_provider_is_not_projected_as_nim():
+    projected = project_meeting(row(object_key="uploads/t1/call.mp4"))
+    assert projected["model_provider"] is None
+    assert projected["graph"]["model_provider"] is None
+    paged, _ = page_graph(projected["graph"], 0, 50)
+    assert paged["model_provider"] is None
+    assert summary(projected)["model_provider"] is None
+
+
+def test_video_transcript_joins_screen_text_when_observations_are_missing():
+    projected = project_meeting(
+        row(
+            object_key="uploads/t1/call.mp4",
+            screens=[
+                {
+                    "id": "sc2",
+                    "kind": "slide",
+                    "title": "Second screen",
+                    "text": "Later",
+                    "details": "",
+                    "start_ms": 4000,
+                    "end_ms": 5000,
+                },
+                {
+                    "id": "sc1",
+                    "kind": "slide",
+                    "title": "Friday",
+                    "text": "Ship Friday",
+                    "details": "",
+                    "start_ms": 100,
+                    "end_ms": 400,
+                },
+            ],
+        )
+    )
+    assert projected["graph"]["raw_transcript"]["video"] == "Friday\nSecond screen"
 
 
 def test_unknown_source_and_provider_values_are_not_passed_through():
     projected = project_meeting(row(source={"kind": "hacked"}, model_provider="<script>"))
-    assert projected["source"] is None and projected["model_provider"] == "bedrock"
+    assert projected["source"] is None and projected["model_provider"] is None
 
 
 def test_an_upload_issued_without_a_task_belongs_only_to_the_person_it_was_issued_to():
@@ -42,7 +80,9 @@ def test_an_upload_issued_without_a_task_belongs_only_to_the_person_it_was_issue
     assert not owns_upload("bob", None, mine)
     assert owns_upload("bob", "task9", "uploads/task9/notes.vtt")  # the task's own key (the elicitation flow)
     assert not owns_upload("bob", "task9", "uploads/task8/notes.vtt")
-    assert owns_upload("bob", None, "derivatives/sample.mp4")  # only browser uploads are bound to a person
+    assert owns_upload("bob", None, "derivatives/sample.mp4")  # shared fixture keys stay usable
+    assert not owns_upload("bob", None, "uploads/demo/call.mp4")
+    assert not owns_upload("bob", None, "derivatives/AbCdEf-0.mp4")  # another meeting's playback copy
 
 
 def test_a_queued_transcript_reports_pending_times_not_estimated_ones():

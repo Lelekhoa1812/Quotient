@@ -14,6 +14,17 @@ const WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 
 const file = (name: string, type = "") => new File(["x"], name, { type });
 
+test("portal upload comments do not call local upload targets signed", async () => {
+  const { readFileSync } = await import("node:fs");
+  const client = readFileSync(new URL("../lib/mcp/client.ts", import.meta.url), "utf8");
+  const upload = readFileSync(new URL("../lib/mcp/upload.ts", import.meta.url), "utf8");
+  assert.equal(client.includes("signed target"), false);
+  assert.equal(upload.includes("signed URL"), false);
+  assert.equal(upload.includes("signed target"), false);
+  assert.equal(client.includes("upload target"), true);
+  assert.equal(upload.includes("upload URL"), true);
+});
+
 test("transcript extensions are recognised in any case, and nothing else is", () => {
   for (const name of ["talk.srt", "talk.VTT", "notes.txt", "notes.text", "run.log", "a.md", "a.markdown", "brief.docx", "brief.pdf", "page.html", "page.HTM", "old.rtf", "data.json"]) {
     assert.equal(isTranscriptFile(name), true, name);

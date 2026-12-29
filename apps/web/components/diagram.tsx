@@ -5,11 +5,12 @@
  * Motivation: A mermaid fence in the brief has to become a diagram when the
  * sentence arrives, and again when the theme changes.
  * Logic: Load mermaid on the client, render with securityLevel strict, and
- * keep only an SVG whose scripts and handlers have been removed.
+ * keep only the SVG that DOMPurify leaves after the SVG profile.
  */
 import { useEffect, useId, useState } from "react";
 
 import { isDrawable } from "@/lib/diagram";
+import { sanitizeSvg } from "@/lib/svg";
 
 type MermaidTheme = "dark" | "default";
 
@@ -29,23 +30,6 @@ function readTheme(): MermaidTheme {
   if (explicit === "light") return "default";
   if (explicit === "dark") return "dark";
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "default" : "dark";
-}
-
-function sanitize(svg: string): string {
-  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-  const root = doc.documentElement;
-  if (root.nodeName.toLowerCase() !== "svg") return "";
-  root.querySelectorAll("script, foreignObject, iframe, object, embed").forEach((node) => node.remove());
-  root.querySelectorAll("*").forEach((node) => {
-    for (const attr of [...node.attributes]) {
-      const name = attr.name.toLowerCase();
-      const value = attr.value.replace(/\s+/g, "").toLowerCase();
-      if (name.startsWith("on") || value.includes("javascript:") || value.includes("data:text/html")) {
-        node.removeAttribute(attr.name);
-      }
-    }
-  });
-  return new XMLSerializer().serializeToString(root);
 }
 
 export function Diagram({ source }: { source: string }) {
@@ -96,7 +80,7 @@ export function Diagram({ source }: { source: string }) {
         suppressErrorRendering: true,
       });
       const { svg: drawn } = await mermaid.render(renderId, source);
-      return sanitize(drawn);
+      return sanitizeSvg(drawn);
     })
       .then((drawn) => {
         if (cancel) return;

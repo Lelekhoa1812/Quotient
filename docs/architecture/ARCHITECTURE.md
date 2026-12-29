@@ -1,15 +1,15 @@
 # Quotient — Repository Architecture
 
-Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (commit `1b50ce87` in graph manifest; working tree at `648c9ed`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
+Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `d09cd2a`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
 
 ## Preservation ledger (baseline)
 
 | Item | Value |
 | --- | --- |
-| Branch | `quotient/walkaway-digest-and-hardening` |
-| HEAD | `648c9ed` — Reload staging meetings from the artifacts bucket after a task replacement |
-| Dirty files | none at documentation time |
-| Graph freshness | `graphify-out/` built from `1b50ce87`; run `graphify update .` after code changes |
+| Branch | `main` |
+| HEAD | `d09cd2a` — Add NIM routing contract and commit pending graphify and local state |
+| Dirty files | working tree is dirty |
+| Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
 
@@ -30,10 +30,10 @@ Quotient turns a recorded meeting into an evidence-linked brief: published state
 | Layer | Technology | Location |
 | --- | --- | --- |
 | API / MCP | Python 3.11+, Starlette, uvicorn | `apps/api/quotient/` |
-| Analysis worker | Same process as API locally; separate ECS service in CDK | `apps/worker/` |
+| Analysis worker | Same process as API locally; Lambda worker in CDK, which hands a configured meeting to a one-off Fargate task and otherwise runs `port._analyze` | `apps/worker/` |
 | Portal | Next.js 15, React 19 | `apps/web/` |
 | Media | ffmpeg/ffprobe, isolated pyannote diarizer, MarkItDown context venv | `apps/worker/media/`, `scripts/setup-*.sh` |
-| Models | Amazon Bedrock (Nova Sonic, Claude Haiku 5.5 for both reasoning roles, Pegasus) | `apps/worker/bedrock/`, `sonic/`, `pegasus/` |
+| Models | NVIDIA NIM (default) or Groq or OpenRouter for text; Fish Audio (default) or ElevenLabs for speech. AWS Bedrock and Amazon Sonic are listed and not offered. A live Pegasus scan is not started. | `apps/worker/bedrock/`, `sonic/`, `pegasus/` |
 | IaC | AWS CDK (Python 3.12 venv) | `infra/cdk/` |
 | Tests | pytest (worker, api, contracts, jev); Node test runner (web) | `tests/`, `apps/web/tests/` |
 
@@ -107,7 +107,7 @@ See [diagrams/09-contracts-routes.mmd](./diagrams/09-contracts-routes.mmd).
 
 ### 5. Infrastructure (`infra/cdk/`)
 
-`StagingStack` composes VPC, S3, DynamoDB, Cognito, ECS (api/web/worker), SQS work queue, Step Functions `MeetingMachine`, alarms. **Synthesis only** from `app.py` (no deploy in repo).
+`StagingStack` composes VPC, S3, DynamoDB, Cognito, Lambda api/web/worker behind CloudFront, an ECS cluster retained for on-demand Fargate, SQS work queue, Step Functions `MeetingMachine`, and alarms. `app.py` synthesizes the template. Deploy is documented in [docs/staging.md](../staging.md).
 
 See [diagrams/10-infra-staging.mmd](./diagrams/10-infra-staging.mmd).
 
@@ -117,9 +117,9 @@ See [diagrams/10-infra-staging.mmd](./diagrams/10-infra-staging.mmd).
 
 `scripts/start-local.sh` starts uvicorn (`quotient.app:create_app`) on `127.0.0.1:8080` and Next.js on `:3000`. Worker is **in-process**: `load_worker_port()` imports `apps/worker/quotient/port.py`. State file: `.local/run/meetings.json` when `QUOTIENT_ENVIRONMENT=local`.
 
-### Staging (partial)
+### Staging (deployed; meeting rows still in S3 JSON)
 
-Fargate services and data plane exist in CDK; README documents meeting rows still in API process memory, not DynamoDB tables. `STATE_MACHINE_ARN` is injected into API/worker containers but **no reference under `apps/`** — Step Functions workflow is infrastructure-only relative to current application code.
+Staging is deployed as Lambda behind CloudFront. It keeps meeting rows in S3 `state/meetings.json`, not DynamoDB. SQS invokes `lambda_runner.handler`, which waits for the stored row. It starts a one-off Fargate task running `task_runner.py` when the long-job task is configured. Otherwise it runs `port._analyze` in the worker Lambda. `STATE_MACHINE_ARN` is injected into the API Lambda, the worker Lambda, and the worker task, but **no reference under `apps/`** — Step Functions workflow is infrastructure-only relative to current application code.
 
 ## Meeting lifecycle
 

@@ -36,7 +36,14 @@ export function isProposed(action: ActionItem): boolean {
 }
 
 export function speakerText(span: Span): string {
-  return speakerName(span.speaker_label, span.speaker_hypothesis_id);
+  // Bugs vs Fixes
+  // Bug: A settled identity is stored as speaker_display, but this helper reads only a typed speaker_label, so the evidence panel shows Speaker N for a person the meeting already named.
+  // Fix: Prefer a typed label, then the settled display name, then Speaker N.
+  const typed = span.speaker_label?.trim();
+  if (typed) return typed;
+  const display = span.speaker_display?.trim();
+  if (display) return display;
+  return speakerName(null, span.speaker_hypothesis_id);
 }
 
 export function quoteParts(

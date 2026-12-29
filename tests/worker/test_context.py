@@ -150,7 +150,7 @@ def test_the_same_content_is_converted_once(tmp_path, monkeypatch):
     from context import loader
 
     real = loader.to_markdown
-    monkeypatch.setattr(loader, "to_markdown", lambda path: (calls.append(path.name), real(path))[1])
+    monkeypatch.setattr(loader, "to_markdown", lambda path, **kwargs: (calls.append(path.name), real(path, **kwargs))[1])
     data = {"context/b/01-a.md": DESIGN.encode(), "context/b/02-b.md": DESIGN.encode()}
 
     def download(key, directory, **kwargs):
@@ -291,12 +291,38 @@ def test_a_timeout_takes_down_everything_the_converter_started(tmp_path, monkeyp
 
     with zipfile.ZipFile(tmp_path / "x.docx", "w") as archive:
         archive.writestr("word/document.xml", "<w:document>hi</w:document>")
-    with pytest.raises(ConversionFailed, match="too long"):
-        to_markdown(tmp_path / "x.docx", timeout_s=1.0)
-    time.sleep(0.3)
+    # Bugs vs Fixes
+    # Bug: A one-second timeout can kill the fake converter before it writes the grandchild pid, so the test fails on a missing file.
+    # Fix: Wait until the grandchild exists, then let the timeout reap the process group.
+    import threading
+
+    outcome: dict = {}
+
+    def run():
+        try:
+            to_markdown(tmp_path / "x.docx", timeout_s=2.0)
+        except ConversionFailed as exc:
+            outcome["exc"] = exc
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    deadline = time.time() + 2.0
+    while time.time() < deadline and not marker.exists():
+        time.sleep(0.05)
+    assert marker.exists()
     pid = int(marker.read_text())
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)  # the background child is gone with its parent
+    worker.join(5)
+    assert "too long" in str(outcome.get("exc", ""))
+    gone = False
+    reap_deadline = time.time() + 2.0
+    while time.time() < reap_deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            gone = True
+            break
+        time.sleep(0.05)
+    assert gone  # the background child is gone with its parent
 
 
 def test_cached_text_is_private_to_the_person_and_remembers_it_was_cut(tmp_path):
@@ -320,13 +346,111 @@ def test_cached_text_is_private_to_the_person_and_remembers_it_was_cut(tmp_path)
     real = loader.to_markdown
     import context.loader as module
 
-    module.to_markdown = lambda path: (calls.append(1), real(path))[1]
+    module.to_markdown = lambda path, **kwargs: (calls.append(1), real(path, **kwargs))[1]
     try:
         load_library(_items(*data), "", cache_dir=cache, scope="mallory", download=download, head=head)
     finally:
         module.to_markdown = real
     assert calls == [1]  # identical bytes from someone else are converted again, not a cache hit
     assert {p.parent.name for p in cache.glob("*/*.md")} == {"alice", "mallory"}
+
+
+def test_a_cached_context_conversion_still_honours_cancel(tmp_path):
+    from errors import AnalysisCancelled
+
+    data = {"context/b/01-a.txt": b"hello there"}
+
+    def download(key, directory, **kwargs):
+        path = Path(directory) / "a.txt"
+        path.write_bytes(data[key])
+        return path
+
+    head = lambda key: {"size": len(data[key]), "content_type": ""}  # noqa: E731
+    cache = tmp_path / "cache"
+    load_library(_items(*data), "", cache_dir=cache, scope="alice", download=download, head=head)
+    stop = {"on": False}
+
+    def download_then_stop(key, directory, **kwargs):
+        path = download(key, directory, **kwargs)
+        stop["on"] = True
+        return path
+
+    with pytest.raises(AnalysisCancelled):
+        load_library(
+            _items(*data),
+            "",
+            cache_dir=cache,
+            scope="alice",
+            download=download_then_stop,
+            head=head,
+            should_stop=lambda: stop["on"],
+        )
+
+
+def test_a_context_cache_read_still_honours_cancel(tmp_path, monkeypatch):
+    from errors import AnalysisCancelled
+
+    data = {"context/b/01-a.txt": b"hello there"}
+
+    def download(key, directory, **kwargs):
+        path = Path(directory) / "a.txt"
+        path.write_bytes(data[key])
+        return path
+
+    head = lambda key: {"size": len(data[key]), "content_type": ""}  # noqa: E731
+    cache = tmp_path / "cache"
+    load_library(_items(*data), "", cache_dir=cache, scope="alice", download=download, head=head)
+    stop = {"on": False}
+    original = Path.read_text
+
+    def read_then_stop(self, *args, **kwargs):
+        text = original(self, *args, **kwargs)
+        if self.suffix == ".md" and cache in self.parents:
+            stop["on"] = True
+        return text
+
+    monkeypatch.setattr(Path, "read_text", read_then_stop)
+    with pytest.raises(AnalysisCancelled):
+        load_library(
+            _items(*data),
+            "",
+            cache_dir=cache,
+            scope="alice",
+            download=download,
+            head=head,
+            should_stop=lambda: stop["on"],
+        )
+
+
+def test_a_loaded_context_library_still_honours_cancel(tmp_path, monkeypatch):
+    from errors import AnalysisCancelled
+    from context import loader as loader_mod
+
+    data = {"context/b/01-a.txt": b"hello there"}
+
+    def download(key, directory, **kwargs):
+        path = Path(directory) / "a.txt"
+        path.write_bytes(data[key])
+        return path
+
+    head = lambda key: {"size": len(data[key]), "content_type": ""}  # noqa: E731
+    stop = {"on": False}
+    original = loader_mod.gist_of
+
+    def gist_then_stop(text):
+        result = original(text)
+        stop["on"] = True
+        return result
+
+    monkeypatch.setattr(loader_mod, "gist_of", gist_then_stop)
+    with pytest.raises(AnalysisCancelled):
+        load_library(
+            _items(*data),
+            "",
+            download=download,
+            head=head,
+            should_stop=lambda: stop["on"],
+        )
 
 
 def test_old_cache_files_are_removed(tmp_path):
@@ -411,3 +535,106 @@ def test_the_three_subdivision_flags_survive_and_a_fake_flag_cannot_carry_hidden
     # Other invisible carriers go too; the zero-width space and joiners stay.
     assert clean("x\U000E0100y\u2060z\ufeffw\x85v")[0] == "xyzwv"
     assert clean("a\u200bb\u200cc\u200dd")[0] == "a\u200bb\u200cc\u200dd"
+
+
+def test_a_cancelled_converter_is_not_waited_out(tmp_path, monkeypatch):
+    import threading
+    import time
+    import zipfile
+
+    from errors import AnalysisCancelled
+
+    fake = tmp_path / "python"
+    fake.write_text("#!/bin/sh\necho started > \"$(dirname \"$0\")/started\"\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("QUOTIENT_CONTEXT_PYTHON", str(fake))
+    with zipfile.ZipFile(tmp_path / "x.docx", "w") as archive:
+        archive.writestr("word/document.xml", "<w:document>hi</w:document>")
+    stop = {"on": False}
+    outcome: dict = {}
+
+    def run():
+        try:
+            to_markdown(tmp_path / "x.docx", timeout_s=30, should_stop=lambda: stop["on"])
+        except AnalysisCancelled as exc:
+            outcome["exc"] = exc
+        except Exception as exc:
+            # Bugs vs Fixes
+            # Bug: A full-suite flake left outcome empty, so the failure could not say whether cancel missed or another error escaped.
+            # Fix: Record any non-cancel exception so the next failure names the actual path.
+            outcome["other"] = exc
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    # Bugs vs Fixes
+    # Bug: A fixed 0.3s sleep can cancel before the fake converter has started under full-suite load, so join(5) expires with an empty outcome.
+    # Fix: Wait until the fake process writes its started marker, then cancel.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (tmp_path / "started").exists():
+        time.sleep(0.02)
+    assert (tmp_path / "started").exists()
+    started = time.monotonic()
+    stop["on"] = True
+    worker.join(5)
+    assert not worker.is_alive()
+    assert "other" not in outcome
+    assert isinstance(outcome.get("exc"), AnalysisCancelled)
+    assert time.monotonic() - started < 5
+
+
+def test_a_plain_context_read_still_honours_cancel(tmp_path, monkeypatch):
+    from errors import AnalysisCancelled
+
+    path = tmp_path / "notes.md"
+    path.write_text("# Notes\n\nThe pilot ships in March.\n", encoding="utf-8")
+    stop = {"on": False}
+    original = Path.read_bytes
+
+    def read_and_stop(self):
+        data = original(self)
+        if self == path:
+            stop["on"] = True
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_and_stop)
+    with pytest.raises(AnalysisCancelled):
+        to_markdown(path, should_stop=lambda: stop["on"])
+
+
+def test_a_cancelled_context_conversion_does_not_write_the_cache(tmp_path, monkeypatch):
+    import hashlib
+
+    from context.loader import _cache_path
+    from errors import AnalysisCancelled
+    import context.loader as loader
+
+    data = b"hello there from context"
+    key = "context/b/01-a.txt"
+
+    def download(item_key, directory, **kwargs):
+        path = Path(directory) / "a.txt"
+        path.write_bytes(data)
+        return path
+
+    cache = tmp_path / "cache"
+    stop = {"on": False}
+    original = loader.to_markdown
+
+    def convert_and_stop(path, **kwargs):
+        result = original(path, **kwargs)
+        stop["on"] = True
+        return result
+
+    monkeypatch.setattr(loader, "to_markdown", convert_and_stop)
+    with pytest.raises(AnalysisCancelled):
+        load_library(
+            _items(key),
+            "",
+            cache_dir=cache,
+            scope="alice",
+            download=download,
+            head=lambda item_key: {"size": len(data), "content_type": ""},
+            should_stop=lambda: stop["on"],
+        )
+    cached = _cache_path(cache, "alice", hashlib.sha256(data).hexdigest())
+    assert cached is not None and not cached.is_file()

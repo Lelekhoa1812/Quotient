@@ -78,6 +78,7 @@ class MemoryPort:
         purpose: str | None = None,
         model_provider: str | None = None,
         model_overrides: dict | None = None,
+        speech_provider: str | None = None,
     ) -> str:
         with self._lock:
             if idempotency_key:

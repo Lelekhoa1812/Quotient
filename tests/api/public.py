@@ -46,7 +46,7 @@ def _auth(token: str) -> dict[str, str]:
 
 def _recording(**outputs) -> dict:
     body = {
-        "media": {"object_key": "uploads/demo/call.mp4"},
+        "media": {"object_key": "derivatives/demo-call.mp4"},
         "outputs": outputs or {"transcript": True},
         "stream": False,
     }
@@ -179,7 +179,7 @@ def test_context_may_be_omitted_and_sections_follow_the_spec():
             "/v1/jobs",
             headers=_auth(token),
             json={
-                "media": {"object_key": "uploads/demo/call.mp4"},
+                "media": {"object_key": "derivatives/demo-call.mp4"},
                 "outputs": {"transcript": True, "analysis": {"summary": True, "findings": True}},
                 "stream": False,
             },
@@ -207,7 +207,7 @@ def test_context_may_be_omitted_and_sections_follow_the_spec():
             "/v1/jobs",
             headers=_auth(token),
             json={
-                "media": {"object_key": "uploads/demo/other.mp4"},
+                "media": {"object_key": "derivatives/demo-other.mp4"},
                 "outputs": {"transcript": True, "analysis": True},
                 "stream": False,
             },
@@ -219,6 +219,167 @@ def test_context_may_be_omitted_and_sections_follow_the_spec():
         assert full["decisions"][0]["statement"] == "Ship on Friday."
         assert full["actions"][0]["task"] == "Ship the build."
         assert full["questions"][0]["question"] == "Who ships?"
+
+
+def test_public_analysis_findings_name_the_settled_person():
+    app, port, _directory, _board = _stack()
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json=_recording(analysis={"findings": True}),
+        )
+        job_id = created.json()["job_id"]
+        started = remote.post(f"/v1/jobs/{job_id}/submit", headers=_auth(token), json={"upload_complete": True})
+        meeting_id = started.json()["meeting_id"]
+        port.settle(
+            meeting_id,
+            status="ready",
+            prompt_release="meeting.digest.v1",
+            graph={
+                "spans": [
+                    {
+                        "span_id": "s1",
+                        "kind": "speech",
+                        "raw_text": "We will ship on Friday.",
+                        "text": "We will ship on Friday.",
+                        "start_ms": 0,
+                        "end_ms": 1200,
+                        "speaker_hypothesis_id": "spk_8",
+                        "speaker_display": "Bill Kollatos",
+                    }
+                ],
+                "claims": [
+                    {
+                        "claim_id": "c1",
+                        "kind": "commitment",
+                        "status": "supported",
+                        "text": "Ship on Friday",
+                        "origin": "model",
+                        "citations": [
+                            {
+                                "span_id": "s1",
+                                "quote": "We will ship on Friday.",
+                                "start_ms": 0,
+                                "end_ms": 1200,
+                                "relation": "entails",
+                            }
+                        ],
+                    }
+                ],
+                "findings": [
+                    {
+                        "finding_id": "f1",
+                        "dimension": "commitment",
+                        "stance": "supports",
+                        "text": "Spk_8 says they will send the item out.",
+                        "claim_ids": ["c1"],
+                    },
+                    {
+                        "finding_id": "f2",
+                        "dimension": "commitment",
+                        "stance": "supports",
+                        "text": "spk_1 will send the quote.",
+                        "claim_ids": ["c1"],
+                    },
+                ],
+            },
+        )
+        analysis = remote.get(f"/v1/jobs/{job_id}/analysis", headers=_auth(token))
+        assert analysis.status_code == 200
+        texts = [row["text"] for row in analysis.json()["analysis"]["findings"]]
+        assert "Bill Kollatos says they will send the item out." in texts
+        assert "Speaker 2 will send the quote." in texts
+        assert all("spk_" not in text.lower() for text in texts)
+
+
+def test_cached_public_analysis_does_not_keep_a_voice_id_after_the_meeting_is_gone():
+    app, port, _directory, board = _stack()
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json=_recording(analysis={"findings": True}),
+        )
+        job_id = created.json()["job_id"]
+        started = remote.post(f"/v1/jobs/{job_id}/submit", headers=_auth(token), json={"upload_complete": True})
+        meeting_id = started.json()["meeting_id"]
+        _finish(port, meeting_id)
+        primed = remote.get(f"/v1/jobs/{job_id}/analysis", headers=_auth(token))
+        assert primed.status_code == 200
+        job = board._jobs[job_id]
+        job["result"]["analysis"]["findings"][0]["text"] = "Spk_0 says improving the lookup is next."
+        port._rows.pop(meeting_id)
+        analysis = remote.get(f"/v1/jobs/{job_id}/analysis", headers=_auth(token))
+        assert analysis.status_code == 200
+        text = analysis.json()["analysis"]["findings"][0]["text"]
+        assert text == "Speaker 1 says improving the lookup is next."
+        assert "spk_" not in text.lower()
+
+
+def test_public_analysis_names_the_settled_person_on_owner_fields():
+    app, port, _directory, _board = _stack()
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json=_recording(analysis={"decisions": True, "actions": True, "questions": True}),
+        )
+        job_id = created.json()["job_id"]
+        started = remote.post(f"/v1/jobs/{job_id}/submit", headers=_auth(token), json={"upload_complete": True})
+        meeting_id = started.json()["meeting_id"]
+        port.settle(
+            meeting_id,
+            status="ready",
+            prompt_release="meeting.digest.v1",
+            graph={
+                "spans": [
+                    {
+                        "span_id": "s1",
+                        "kind": "speech",
+                        "raw_text": "I will send the item out.",
+                        "text": "I will send the item out.",
+                        "start_ms": 0,
+                        "end_ms": 1200,
+                        "speaker_hypothesis_id": "spk_8",
+                        "speaker_display": "Bill Kollatos",
+                    },
+                    {
+                        "span_id": "s2",
+                        "kind": "speech",
+                        "raw_text": "Who sends the quote?",
+                        "text": "Who sends the quote?",
+                        "start_ms": 1300,
+                        "end_ms": 2000,
+                        "speaker_hypothesis_id": "spk_1",
+                    },
+                ],
+                "digest": {
+                    "title": "Send the item",
+                    "content_type": "meeting",
+                    "decisions": [{"statement": "Send the item out.", "span_ids": ["s1"], "decided_by": "spk_8"}],
+                    "actions": [
+                        {"task": "Send the item out.", "span_ids": ["s1"], "assignee": "spk_8"},
+                        {"task": "Send the quote.", "span_ids": ["s2"], "assignee": "spk_1"},
+                    ],
+                    "open_questions": [
+                        {"question": "Who sends the quote?", "span_ids": ["s2"], "asked_by": "spk_1", "answered": False}
+                    ],
+                },
+            },
+        )
+        analysis = remote.get(f"/v1/jobs/{job_id}/analysis", headers=_auth(token))
+        assert analysis.status_code == 200
+        body = analysis.json()["analysis"]
+        assert body["decisions"][0]["decided_by"] == "Bill Kollatos"
+        assert body["actions"][0]["assignee"] == "Bill Kollatos"
+        assert body["actions"][1]["assignee"] == "Speaker 2"
+        assert body["questions"][0]["asked_by"] == "Speaker 2"
+        blob = str(body).lower()
+        assert "spk_" not in blob
 
 
 def test_transcript_only_hides_analysis():
@@ -245,7 +406,7 @@ def test_stream_false_has_no_event_route_and_stream_true_emits_progress_then_res
             "/v1/jobs",
             headers=_auth(token),
             json={
-                "media": {"object_key": "uploads/demo/live.mp4"},
+                "media": {"object_key": "derivatives/demo-live.mp4"},
                 "outputs": {"transcript": True},
                 "stream": True,
             },
@@ -321,3 +482,121 @@ def test_a_missing_meeting_fails_the_job_on_startup():
         pass
     assert board._jobs["abc123"]["status"] == "failed"
     assert "no longer on this server" in board._jobs["abc123"]["failure_message"]
+
+
+def test_a_job_cannot_name_another_persons_upload_or_playback_copy():
+    app, _port, _directory, _board = _stack()
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        stolen = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json={"media": {"object_key": "uploads/demo/call.mp4"}, "outputs": {"transcript": True}, "stream": False},
+        )
+        assert stolen.status_code == 400
+        playback = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json={"media": {"object_key": "derivatives/AbCdEf-0.mp4"}, "outputs": {"transcript": True}, "stream": False},
+        )
+        assert playback.status_code == 400
+
+
+def test_local_media_route_streams_the_disk_recording(tmp_path, monkeypatch):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"local-video")
+
+    class DiskPort(MemoryPort):
+        def local_media_path(self, meeting_id: str):
+            return video if meeting_id == "m1" else None
+
+    monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "local")
+    app, _port, _directory, _board = _stack(DiskPort(), environ={"QUOTIENT_ENVIRONMENT": "local"})
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app, client=("8.8.8.8", 9)) as remote:
+        played = local.get("/local/media/m1")
+        assert played.status_code == 200
+        assert played.content == b"local-video"
+        assert remote.get("/local/media/m1").status_code == 404
+        assert local.get("/local/media/missing").status_code == 404
+
+
+def test_local_upload_route_stores_the_file_on_disk(tmp_path, monkeypatch):
+    stored = {}
+
+    class DiskPort(MemoryPort):
+        def open_local_upload(self, task_id: str, filename: str):
+            path = tmp_path / filename
+            stored["path"] = path
+            stored["key"] = f"uploads/{task_id}/{filename}"
+            return path
+
+    monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "local")
+    app, _port, _directory, _board = _stack(DiskPort(), environ={"QUOTIENT_ENVIRONMENT": "local"})
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app, client=("8.8.8.8", 9)) as remote:
+        put = local.put("/local/upload/task1/call.m4a", content=b"audio-bytes", headers={"Content-Type": "audio/mp4", "Origin": "http://127.0.0.1:3000"})
+        assert put.status_code == 200
+        assert stored["path"].read_bytes() == b"audio-bytes"
+        preflight = local.options("/local/upload/task1/call.m4a", headers={"Origin": "http://127.0.0.1:3000", "Access-Control-Request-Method": "PUT"})
+        assert preflight.status_code == 204
+        assert preflight.headers.get("access-control-allow-origin") == "http://127.0.0.1:3000"
+        assert remote.put("/local/upload/task1/call.m4a", content=b"nope").status_code == 404
+
+
+def test_local_context_route_stores_the_reference_file(tmp_path, monkeypatch):
+    stored = {}
+
+    class DiskPort(MemoryPort):
+        def open_local_context(self, batch_id: str, filename: str):
+            path = tmp_path / filename
+            stored["path"] = path
+            stored["key"] = f"context/{batch_id}/{filename}"
+            return path
+
+    monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "local")
+    app, _port, _directory, _board = _stack(DiskPort(), environ={"QUOTIENT_ENVIRONMENT": "local"})
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app, client=("8.8.8.8", 9)) as remote:
+        put = local.put("/local/context/batch1/00-notes.md", content=b"# notes", headers={"Content-Type": "text/markdown", "Origin": "http://127.0.0.1:3000"})
+        assert put.status_code == 200
+        assert stored["path"].read_bytes() == b"# notes"
+        assert remote.put("/local/context/batch1/00-notes.md", content=b"nope").status_code == 404
+
+
+def test_submit_refuses_a_stored_upload_over_the_recording_cap():
+    class Stored(MemoryPort):
+        def upload_target(self, task_id, filename, media_type, byte_size):
+            key = f"uploads/{task_id}/{filename}"
+            return {"upload_url": f"http://storage.test/{key}", "method": "PUT", "headers": {"Content-Type": media_type}, "object_key": key}
+
+        def uploaded_object(self, key):
+            return {"size": 5 * 1024**3 + 1, "content_type": "video/mp4"}
+
+    app, _port, _directory, _board = _stack(Stored())
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json={
+                "media": {"filename": "call.mp4", "media_type": "video/mp4", "byte_size": 10},
+                "outputs": {"transcript": True},
+                "stream": False,
+            },
+        )
+        assert created.status_code == 202
+        started = remote.post(f"/v1/jobs/{created.json()['job_id']}/submit", headers=_auth(token), json={"upload_complete": True})
+        assert started.status_code == 400
+        assert "5 GB" in started.text
+
+
+def test_v1_cors_echoes_the_request_origin_and_rate_limits_a_key():
+    app, _port, _directory, _board = _stack(environ={"QUOTIENT_RATE_LIMIT": "2"})
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        allowed = {**_auth(token), "Origin": "http://127.0.0.1:3000"}
+        first = remote.get("/v1/jobs/missing", headers=allowed)
+        assert first.headers.get("access-control-allow-origin") == "http://127.0.0.1:3000"
+        foreign = remote.get("/v1/jobs/missing", headers={**_auth(token), "Origin": "https://evil.example"})
+        assert foreign.headers.get("access-control-allow-origin") != "https://evil.example"
+        limited = remote.get("/v1/jobs/missing", headers=allowed)
+        assert limited.status_code == 429
+        assert limited.headers.get("retry-after") == "60"

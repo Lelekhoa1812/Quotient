@@ -72,15 +72,31 @@ def diarize_pcm(pcm: bytes, *, timeout_s: float | None = None, should_stop=None)
         # Poll instead of blocking, so a cancelled meeting stops this too instead of running to the end.
         deadline = time.monotonic() + limit
         while True:
+            # Bugs vs Fixes
+            # Bug: The diarizer waits a full second before looking at cancel, so a stopped meeting stalls until that poll ends.
+            # Fix: Honour the stop flag before each wait, and poll on the same 0.2s cadence as ffmpeg.
+            if should_stop is not None and should_stop():
+                from errors import AnalysisCancelled
+
+                _kill_group(process)
+                raise AnalysisCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                _kill_group(process)
+                print("diarization skipped: timed out", file=sys.stderr, flush=True)
+                return None
             try:
-                process.wait(timeout=1.0)
+                process.wait(timeout=min(0.2, remaining))
                 break
             except subprocess.TimeoutExpired:
-                reason = "timed out" if time.monotonic() > deadline else "cancelled" if should_stop is not None and should_stop() else None
-                if reason:
-                    _kill_group(process)
-                    print(f"diarization skipped: {reason}", file=sys.stderr, flush=True)
-                    return None
+                continue
+        # Bugs vs Fixes
+        # Bug: Cancel can land while the diarizer is finishing, and the turns are still read and returned.
+        # Fix: Honour the stop flag after the process ends, before those turns are read.
+        if should_stop is not None and should_stop():
+            from errors import AnalysisCancelled
+
+            raise AnalysisCancelled()
         if process.returncode != 0 or not out_path.is_file():
             print(f"diarization skipped: exit {process.returncode}", file=sys.stderr, flush=True)
             return None
@@ -88,6 +104,13 @@ def diarize_pcm(pcm: bytes, *, timeout_s: float | None = None, should_stop=None)
             payload = json.loads(out_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        # Bugs vs Fixes
+        # Bug: Cancel can land while the diarizer turns file is being read, and those turns are still returned.
+        # Fix: Honour the stop flag after the turns file is in hand.
+        if should_stop is not None and should_stop():
+            from errors import AnalysisCancelled
+
+            raise AnalysisCancelled()
     raw = payload.get("turns") if isinstance(payload, dict) else None
     if not isinstance(raw, list):
         print("diarization skipped: unexpected output", file=sys.stderr, flush=True)
@@ -101,6 +124,13 @@ def diarize_pcm(pcm: bytes, *, timeout_s: float | None = None, should_stop=None)
                 continue
             if end > start >= 0:
                 turns.append((start, end, item[2]))
+    # Bugs vs Fixes
+    # Bug: Cancel can land while the turns are being collected, and the finished list is still returned.
+    # Fix: Honour the stop flag before those turns leave the diarizer.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     print(f"diarization: {len({t[2] for t in turns})} speakers, {len(turns)} turns", file=sys.stderr, flush=True)
     return turns or None
 

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import inspect
+import threading
 from dataclasses import dataclass, field
 
 from loop.pool import map_ordered
@@ -14,7 +16,7 @@ from bedrock.limits import (
     PEGASUS_REGION,
     pegasus_output_tokens,
 )
-from errors import SchemaRejected, TimestampOutside
+from errors import AnalysisCancelled, NotInvocable, SchemaRejected, TimestampOutside
 from pegasus.parts import Part
 from registry.check import validate_json
 from registry.ids import PEGASUS, PEGASUS_CONTINUE
@@ -214,7 +216,7 @@ class PegasusClient:
         # strict: a window that fails raises (the old behaviour), instead of becoming a note.
         self.strict = strict
 
-    def analyze(self, parts: list[Part], upload, meeting_id: str) -> PegasusResult:
+    def analyze(self, parts: list[Part], upload, meeting_id: str, should_stop=None) -> PegasusResult:
         prompt = self.registry.prompt(PEGASUS)
         schema = self.registry.schema_for(PEGASUS)
         # Bugs vs Fixes
@@ -227,17 +229,27 @@ class PegasusClient:
         # Fix: A failed window becomes a note and the other windows still count. The
         # error is kept only as its class name, never copied into the note.
         def one(part: Part):
+            # Bugs vs Fixes
+            # Bug: Cancel marked the meeting stopped, but Pegasus kept uploading
+            # and invoking the remaining windows.
+            # Fix: Check should_stop before each upload, invoke, and continuation.
+            if should_stop is not None and should_stop():
+                raise AnalysisCancelled()
             try:
                 uri = upload(part)
+                if should_stop is not None and should_stop():
+                    raise AnalysisCancelled()
                 body = build_body(prompt.body, schema, uri, duration_ms=part.duration_ms)
-                response = self._invoke(body)
+                response = self._invoke(body, should_stop)
                 turns = 1
                 while _reason(response) == "length":
+                    if should_stop is not None and should_stop():
+                        raise AnalysisCancelled()
                     if turns > self.continuation_ceiling:
                         return [], [], [], [], True, False
                     continuation = self.registry.prompt(PEGASUS_CONTINUE)
                     body = build_body(continuation.body, schema, uri, duration_ms=part.duration_ms)
-                    response = self._invoke(body)
+                    response = self._invoke(body, should_stop)
                     turns += 1
                 if _reason(response) != "stop":
                     raise SchemaRejected(f"Pegasus finishReason {_reason(response)!r} is not a complete object")
@@ -247,15 +259,35 @@ class PegasusClient:
                 data = validate_json(message, schema)
                 observations, notes = classify_observations(data, part, meeting_id)
                 screens, sightings = classify_screens(data, part, meeting_id)
+                # Bugs vs Fixes
+                # Bug: A cancelled meeting still returns a classified Pegasus window after the invoke finishes.
+                # Fix: Stop after that window is classified if the meeting is already cancelled.
+                if should_stop is not None and should_stop():
+                    raise AnalysisCancelled()
                 return observations, notes, screens, sightings, False, False
-            except (SchemaRejected, TimestampOutside, RuntimeError, TimeoutError, OSError) as exc:
+            except AnalysisCancelled:
+                raise
+            except NotInvocable:
+                # Bugs vs Fixes
+                # Bug: Missing Pegasus access is a RuntimeError, so a denied window is stored as a visual note and analysis continues.
+                # Fix: Let NotInvocable leave the window unchanged.
+                raise
+            except Exception as skipped:
+                from bedrock.chat import ChatUnavailable
+                from bedrock.nim import NimUnavailable
+                from bedrock.wire import BedrockUnavailable
+
+                if isinstance(skipped, (ChatUnavailable, NimUnavailable, BedrockUnavailable)):
+                    raise
+                if not isinstance(skipped, (SchemaRejected, TimestampOutside, RuntimeError, TimeoutError, OSError)):
+                    raise
                 if self.strict:
                     raise
                 note = VisualNote(
                     id=f"{meeting_id}-note-{part.index}-failed",
                     statement=(
                         f"Visual analysis of {part.source_start_ms // 60000}:{part.source_start_ms // 1000 % 60:02d} to "
-                        f"{part.source_end_ms // 60000}:{part.source_end_ms // 1000 % 60:02d} was not available ({type(exc).__name__})."
+                        f"{part.source_end_ms // 60000}:{part.source_end_ms // 1000 % 60:02d} was not available ({type(skipped).__name__})."
                     ),
                 )
                 return [], [note], [], [], False, True
@@ -270,7 +302,41 @@ class PegasusClient:
             result.screens.extend(screens)
             result.sightings.extend(sightings)
             result.failed_windows += 1 if failed else 0
+        # Bugs vs Fixes
+        # Bug: Cancel can land after the last Pegasus window is merged, and those observations are still returned.
+        # Fix: Honour the stop flag before the scan returns.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         return result
 
-    def _invoke(self, body: dict) -> dict:
-        return self.transport.invoke(model_id=PEGASUS_MODEL, region=PEGASUS_REGION, body=body)
+    def _invoke(self, body: dict, should_stop=None) -> dict:
+        # Bugs vs Fixes
+        # Bug: Cancel stopped later windows, but the Pegasus call already in flight still ran to the end.
+        # Fix: Ask the transport to abort that call. A test transport that cannot abort is still waited on in short slices.
+        if should_stop is None:
+            return self.transport.invoke(model_id=PEGASUS_MODEL, region=PEGASUS_REGION, body=body)
+        parameters = inspect.signature(self.transport.invoke).parameters
+        if "should_stop" in parameters:
+            return self.transport.invoke(
+                model_id=PEGASUS_MODEL,
+                region=PEGASUS_REGION,
+                body=body,
+                should_stop=should_stop,
+            )
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                box["value"] = self.transport.invoke(model_id=PEGASUS_MODEL, region=PEGASUS_REGION, body=body)
+            except Exception as exc:
+                box["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            if should_stop():
+                raise AnalysisCancelled()
+            thread.join(0.1)
+        if "error" in box:
+            raise box["error"]
+        return box["value"]

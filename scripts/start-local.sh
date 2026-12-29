@@ -45,14 +45,14 @@ WEB_PORT="3000"
 MCP_URL="http://${MCP_HOST}:${MCP_PORT}/mcp"
 PORTAL_URL="http://${WEB_HOST}:${WEB_PORT}"
 
-# Names the local file must define. JEV_TYPESAFE_API_KEY is intentionally absent.
+# Bugs vs Fixes
+# Bug: Local boot required Bedrock env names even though analysis now runs on
+# NVIDIA NIM and Fish Audio, so a free local run still looked like it needed AWS.
+# Fix: Require the NIM and Fish keys the worker actually uses. JEV_TYPESAFE_API_KEY
+# stays optional.
 REQUIRED_NAMES=(
-  AWS_BEDROCK_API_KEY
-  AWS_BEDROCK_TRANSCRIBE
-  AWS_BEDROCK_TRANSCRIBE_REGION
-  AWS_BEDROCK_MEETING
-  AWS_BEDROCK_LLM
-  AWS_BEDROCK_SLM
+  NVIDIA_NIM_API_KEY_1
+  FISH_AUDIO_API_KEY_1
 )
 
 STARTED_API=""

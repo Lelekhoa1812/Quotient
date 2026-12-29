@@ -9,23 +9,22 @@ it does not exist.
 The MinIO launcher reads its credentials from the container and passes them to
 the media upload subprocess only. Keep `QUOTIENT_S3_ACCESS_KEY_ID` and
 `QUOTIENT_S3_SECRET_ACCESS_KEY` separate from the normal `AWS_*` credential
-chain; the worker uses that chain for Bedrock. The endpoint, bucket, and
-credential variable names can be overridden through the corresponding
-`QUOTIENT_*` environment variables.
+chain. The endpoint, bucket, and credential variable names can be overridden
+through the corresponding `QUOTIENT_*` environment variables.
 
-With `QUOTIENT_S3_ENDPOINT_URL` set, the worker uploads the media to that local
-endpoint and runs audio transcription. Bedrock cannot fetch media from a
-developer's MinIO instance, so visual analysis needs `QUOTIENT_PEGASUS_BUCKET`:
-the worker copies the Pegasus parts to that AWS bucket (using the normal AWS
-credential chain, never the MinIO credentials). Without it, the worker records
-a note that visual analysis was skipped. Sonic streaming also needs an AWS identity authorized for the Sonic
-model; a Bedrock API key alone is not sufficient for the bidirectional stream.
+With no S3 endpoint, the portal PUTs the recording and any reference files to
+this computer and the worker reads those files. MCP names those targets as
+upload targets; the PUT writes the file to disk. With `QUOTIENT_S3_ENDPOINT_URL`
+set, the worker uploads the media to that local endpoint. Audio transcription
+uses Fish Audio or ElevenLabs. Frame reading uses sampled frames. A live
+Pegasus scan is not started.
 
 In local mode, meeting projections are saved atomically in
 `.local/run/meetings.json` so they survive an app restart. An analysis interrupted
 by a restart is automatically queued again from its source media; binary export
-bytes are not stored in this JSON file. Playback uses a one-hour MinIO presigned
-URL and supports browser byte-range requests for seeking.
+bytes are not stored in this JSON file. With no local S3 endpoint, playback
+streams the recording from disk. With MinIO, playback uses a one-hour presigned
+URL. Both support browser byte-range requests for seeking.
 
 During analysis, task progress messages report the active pipeline phase. The
 progress bar stays indeterminate while model work is in progress because the
@@ -37,7 +36,8 @@ number of model calls depends on transcript length and evidence.
 (`scripts/start-local.sh` sets both). With the environment unset or anything else, it is ignored
 and requests need a real token. Staging and production always ignore it.
 
-**Playback.** In local MinIO mode the worker uploads a playback copy to
+**Playback.** With no local S3 endpoint, the player streams the recording from disk.
+In local MinIO mode the worker uploads a playback copy to
 `derivatives/<meeting_id>-0.mp4` and the player signs that key; the submitted `object_key` is only
 a fallback. A recording with no picture plays in an audio control. A meeting that never ingested
 anything gets no playback URL.
@@ -58,21 +58,27 @@ If nothing at all could be transcribed the meeting fails.
 **Timeouts.** ffmpeg and ffprobe calls time out after `QUOTIENT_MEDIA_TIMEOUT_SECONDS` (default
 3600; ffprobe 120) and uploads after `QUOTIENT_UPLOAD_TIMEOUT_SECONDS` (default 1800).
 
-**Settings page.** Only the two API keys are writable; the model and region values are fixed by
-the release and shown read-only. Changing settings requires a same-origin JSON request.
+**Settings page.** Choose the text analysis family, the transcription service, and the fast and
+long-reasoning models. API keys for this computer are writable; a blank service key keeps the one
+already saved. The models in use are shown for reference. Changing settings requires a same-origin
+JSON request.
 
-**Downloads.** `brief.pdf` and `brief.html` of a meeting that needs review carry the confirmed
-sentences under a "Partial brief" notice. The `quotient://meetings/{id}/brief` resource still
-reports `withheld: true`; that MCP contract is unchanged.
+**Downloads.** `brief.pdf` and `brief.html` of a meeting that needs review carry a "Partial brief"
+notice. A digest brief that includes likely items says so; a brief with no digest carries the
+confirmed sentences. The Downloads page names unevaluated visual lenses as not analysed. The
+Transcript lists stored screens when observation notes are missing, and names
+those same unevaluated visual lenses. The
+`quotient://meetings/{id}/brief` resource still reports `withheld: true`; that MCP contract is
+unchanged.
 
 **Benchmark harness.** `.venv/bin/python scripts/bench_meeting.py <object_key> <label>` submits a file under
 `derivatives/` and writes `submitted/result/summary/graph` JSON to `.local/run/bench/`. See
 `docs/quality-ledger.md` for results.
 
-**Long recordings and sign-in.** Transcription streams in real time (about 6 minutes per segment,
-so an 84-minute recording takes 84+ minutes) and needs valid AWS credentials the whole time. An
-HTTP 401/403 re-reads the credentials once; if the sign-in has lapsed the meeting fails with
-"Sign in to AWS again, then start the analysis again." Finished segments are saved to
+**Long recordings and keys.** Transcription streams in real time (about 6 minutes per segment,
+so an 84-minute recording takes 84+ minutes) and needs a valid Fish Audio or ElevenLabs key the
+whole time. An HTTP 401/403 re-reads the credentials once; if the key is refused the meeting
+fails with "Check the key in Settings, then start the analysis again." Finished segments are saved to
 `.local/run/transcripts/` (private, keyed by owner, exact audio, model, prompt version and context
 names; pruned after 7 days or past 25 files), so starting the analysis again streams only the
 missing segments. Set `QUOTIENT_TRANSCRIPT_CACHE_DIR=off` to disable it or to a directory to enable

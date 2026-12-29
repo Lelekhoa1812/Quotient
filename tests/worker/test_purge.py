@@ -44,3 +44,49 @@ def test_a_read_drops_a_meeting_deleted_elsewhere_from_memory():
 def test_deleted_ids_reads_only_strings_from_the_document():
     assert seed.deleted_ids({"deleted": ["a", 3, "", "b"]}) == {"a", "b"}
     assert seed.deleted_ids({}) == set() and seed.deleted_ids({"deleted": "x"}) == set()
+
+
+def test_a_hung_purge_fetch_does_not_wait_forever(monkeypatch):
+    import subprocess
+    import time
+
+    def hang(*_args, **kwargs):
+        timeout = kwargs.get("timeout")
+        if timeout is None:
+            time.sleep(3)
+            raise AssertionError("purge waited out the hung aws cli")
+        time.sleep(min(float(timeout), 0.2))
+        raise subprocess.TimeoutExpired(cmd="aws", timeout=timeout)
+
+    monkeypatch.setattr(purge.subprocess, "run", hang)
+    started = time.monotonic()
+    try:
+        purge.fetch("bucket", "state/meetings.json")
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise AssertionError("hung fetch returned")
+    assert time.monotonic() - started < 1.5
+
+
+def test_a_hung_purge_store_does_not_wait_forever(monkeypatch):
+    import subprocess
+    import time
+
+    def hang(*_args, **kwargs):
+        timeout = kwargs.get("timeout")
+        if timeout is None:
+            time.sleep(3)
+            raise AssertionError("purge waited out the hung aws cli")
+        time.sleep(min(float(timeout), 0.2))
+        raise subprocess.TimeoutExpired(cmd="aws", timeout=timeout)
+
+    monkeypatch.setattr(purge.subprocess, "run", hang)
+    started = time.monotonic()
+    try:
+        purge.store("bucket", "state/meetings.json", {"version": 1, "meetings": []})
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise AssertionError("hung store returned")
+    assert time.monotonic() - started < 1.5

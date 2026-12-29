@@ -28,7 +28,7 @@ import { Progress } from "@/components/meeting/progress";
 import { Inspector } from "@/components/meeting/inspector";
 import { meetingTitle, statusLabel } from "@/lib/format";
 import { durationText, speakerName, voiceNames } from "@/lib/present";
-import { emptyGraph, firstCitation } from "@/lib/graph";
+import { emptyGraph, firstCitation, spanAt } from "@/lib/graph";
 import { hideLibrary, readLibrary } from "@/lib/library";
 import { registerTargets, topSlices, unknownVoices } from "@/lib/voices";
 import { McpDisconnected, mcp } from "@/lib/mcp/client";
@@ -106,6 +106,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
     setLibraryName({ title: row?.title ?? "", filename: row?.filename ?? "" });
   }, [meetingId]);
 
+  const [openAttempt, setOpenAttempt] = useState(0);
   useEffect(() => {
     let cancel = false;
     void (async () => {
@@ -116,15 +117,23 @@ export function Workspace({ meetingId }: { meetingId: string }) {
         setMeeting(status);
         setGraph(page);
         setLoaded(true);
+        setNotice("");
       } catch (error) {
-        if (cancel || error instanceof McpDisconnected) return;
-        setNotice("This meeting could not be opened. Check your connection and reload the page.");
+        // Bugs vs Fixes
+        // Bug: A disconnect returned without a notice, so the page stayed on "Loading the meeting…".
+        // Fix: Show the disconnect and leave a Retry that runs this load again.
+        if (cancel) return;
+        if (error instanceof McpDisconnected) {
+          setNotice("Quotient is disconnected. Check your connection and try again.");
+          return;
+        }
+        setNotice(friendlyError(error instanceof Error ? error.message : null, "This meeting could not be opened. Check your connection and reload the page."));
       }
     })();
     return () => {
       cancel = true;
     };
-  }, [meetingId]);
+  }, [meetingId, openAttempt]);
 
   // Bugs vs Fixes
   // Bug: This effect depended on all search params and the graph, so every tab change or
@@ -333,7 +342,14 @@ export function Workspace({ meetingId }: { meetingId: string }) {
   const title = digest?.title || meetingTitle(libraryName.title, libraryName.filename || meeting?.sourceName || "", meetingId);
   const speakers = new Set(graph.spans.map((span) => span.speaker_hypothesis_id).filter(Boolean)).size;
   const spokenMs = Math.max(0, ...graph.spans.map((span) => span.end_ms ?? 0));
-  const playAt = (ms: number) => seek(ms);
+  // Bugs vs Fixes
+  // Bug: Overview and Insights moments only seeked, so the cited line never opened in the evidence panel.
+  // Fix: Open the speech span that covers that time, and seek; if none covers it, seek alone.
+  const playAt = (ms: number) => {
+    const span = spanAt(graph.spans, ms);
+    if (span) onSeekSpan(span);
+    else seek(ms);
+  };
   const names = voiceNames(graph.spans, digest?.speakers ?? [], graph.identities);
   const unknown = unknownVoices(graph.spans, names);
   const identity = meeting?.identity ?? null;
@@ -374,7 +390,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
               ) : null}
               {spokenMs > 0 ? <span>{durationText(spokenMs)}</span> : null}
               {speakers >= 2 ? <span>{speakers} speakers</span> : null}
-              {modelProvider === "nim" ? <span className="q-badge" title="Analysed with NVIDIA NIM">NIM</span> : null}
+              {modelProvider && modelProvider !== "bedrock" ? <span className="q-badge" title={`Analysed with ${modelProvider}`}>{modelProvider === "nim" ? "NIM" : modelProvider === "groq" ? "Groq" : "OpenRouter"}</span> : null}
             </p>
           </div>
           {source ? (
@@ -437,15 +453,20 @@ export function Workspace({ meetingId }: { meetingId: string }) {
           </div>
           <main className="q-main">
             {notice ? <p className="q-notice" role="alert">{notice}</p> : null}
+            {!loaded && notice ? (
+              <p>
+                <button type="button" className="q-btn" onClick={() => { setNotice(""); setOpenAttempt((n) => n + 1); }}>
+                  Try again
+                </button>
+              </p>
+            ) : null}
             {!loaded && !notice ? <p className="q-muted" role="status">Loading the meeting…</p> : null}
             {loaded && view === "progress" ? (
               <Progress
                 meeting={meeting}
                 task={task}
-                onCancelTask={() => {
-                  if (taskId) fire(() => mcp.cancelTask(taskId));
-                }}
-                onCancelMeeting={() => fire(() => mcp.cancelMeeting(meetingId))}
+                onCancelTask={() => (taskId ? run(() => mcp.cancelTask(taskId)) : Promise.resolve())}
+                onCancelMeeting={() => run(() => mcp.cancelMeeting(meetingId))}
               />
             ) : null}
             {loaded && view === "overview" ? (
@@ -460,6 +481,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
                 context={meeting?.context ?? null}
                 identities={graph.identities}
                 screens={graph.screens}
+                notEvaluated={graph.not_evaluated}
                 identity={identity}
                 unknown={unknown}
                 onIdentify={setIdentifying}
@@ -474,12 +496,14 @@ export function Workspace({ meetingId }: { meetingId: string }) {
                 }}
               />
             ) : null}
-            {loaded && view === "insights" ? <Insights spans={graph.spans} claims={graph.claims} digest={digest} names={names} onPlay={playAt} /> : null}
+            {loaded && view === "insights" ? <Insights spans={graph.spans} claims={graph.claims} digest={digest} names={names} notEvaluated={graph.not_evaluated} onPlay={playAt} /> : null}
             {loaded && view === "transcript" ? (
               <Transcript
                 spans={graph.spans}
                 names={names}
                 observations={graph.observations}
+                screens={graph.screens}
+                notEvaluated={graph.not_evaluated}
                 chapters={digest?.chapters ?? []}
                 nowMs={nowMs}
                 activeId={panel.span?.id ?? null}
@@ -500,11 +524,12 @@ export function Workspace({ meetingId }: { meetingId: string }) {
                 meeting={meeting}
                 gaps={graph.gaps}
                 spans={graph.spans}
+                notEvaluated={graph.not_evaluated}
                 onSeek={onSeekClaim}
                 onSeekSpan={onSeekSpan}
               />
             ) : null}
-            {loaded && view === "exports" ? <Exports meetingId={meetingId} artifacts={graph.exports} renderedReady={meeting?.artifacts.exports === "ready"} /> : null}
+            {loaded && view === "exports" ? <Exports meetingId={meetingId} artifacts={graph.exports} renderedReady={meeting?.artifacts.exports === "ready"} notEvaluated={graph.not_evaluated} /> : null}
           </main>
         </div>
         <ConfirmDialog
@@ -562,6 +587,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
             span={panel.span}
             citation={panel.citation}
             phase={panel.phase}
+            names={names}
             onClose={() => {
               setPanel(idlePanel);
               const target = trigger.current;

@@ -62,7 +62,7 @@ export function ApiScreen({ contract }: { contract: string }) {
 
   const rows: { id: string; label: string; value: string; note?: string }[] = [
     { id: "base-https", label: "API base (HTTPS)", value: secureBase, note: "Recommended for external apps requiring TLS encryption." },
-    { id: "base-http", label: "API base (HTTP)", value: directBase, note: isLocal ? "Local development default." : "Direct ALB origin for existing integrations." },
+    { id: "base-http", label: "API base (HTTP)", value: directBase, note: isLocal ? "Local development default." : "Staging CloudFront origin." },
     { id: "header", label: "Header", value: "Authorization" },
     { id: "bearer", label: "Authorization", value: "Bearer qnt_<key_id>_<secret>", note: "The key from Settings. It does not expire." },
     { id: "on", label: "Streaming on", value: "GET /v1/jobs/{job_id}/events", note: "Set stream to true. Read progress, then one result." },

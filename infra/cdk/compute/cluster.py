@@ -5,7 +5,7 @@
 # API and Web containers run with aws-lambda-adapter.
 # The worker runs on-demand via SQS event source mapping with awslambdaric (up to 15 min).
 # The ECS cluster and task definitions are retained solely for on-demand Fargate Spot
-# fallback (RunTask) for chart sandbox and long-running batch jobs.
+# fallback (RunTask) for the chart sandbox and a configured meeting analysis.
 # Application Load Balancer and continuous ECS services are removed.
 
 from aws_cdk import (
@@ -91,7 +91,11 @@ class MeetingCompute(Construct):
             )
         )
 
-        # ECS Cluster retained at 0 cost for ephemeral RunTask (chart sandbox and long jobs)
+        # Bugs vs Fixes
+        # Bug: The cluster comment still named only the chart sandbox and a
+        # length-limited analysis.
+        # Fix: Name the configured meeting analysis and the chart sandbox.
+        # ECS Cluster retained at 0 cost for ephemeral RunTask (configured meeting analysis and chart sandbox)
         self.cluster = ecs.Cluster(
             self,
             "Cluster",
@@ -168,7 +172,7 @@ class MeetingCompute(Construct):
             essential=True,
         )
 
-        # Worker Task Definition (retained for fallback long-running batch execution via RunTask)
+        # Worker Task Definition (retained for a configured meeting analysis via RunTask)
         self.worker_task = ecs.FargateTaskDefinition(
             self,
             "WorkerTask",

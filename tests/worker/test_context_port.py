@@ -36,6 +36,23 @@ def test_prepare_context_refuses_what_it_cannot_read_or_carry(port):
             port.prepare_context("me", files)
 
 
+def test_local_prepare_context_does_not_sign_aws_when_there_is_no_s3_endpoint(tmp_path, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise AssertionError("aws presign")
+
+    monkeypatch.setattr(storage, "presign_put", boom)
+    monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "local")
+    monkeypatch.delenv("QUOTIENT_S3_ENDPOINT_URL", raising=False)
+    out = Port(None, None, None, None, tmp_path / "s.json").prepare_context("me", _files("notes.md"))
+    upload = out["uploads"][0]
+    assert upload["object_key"].startswith(f"context/{out['batch_id']}/")
+    assert upload["upload_url"].startswith(f"http://127.0.0.1:8080/local/context/{out['batch_id']}/")
+    stored = tmp_path / "notes.md"
+    stored.write_bytes(b"# notes")
+    monkeypatch.setattr(storage, "local_object_path", lambda key: stored if key == upload["object_key"] else None)
+    assert storage.head(upload["object_key"])["size"] == len(b"# notes")
+
+
 def test_without_object_storage_prepare_context_returns_none(tmp_path, monkeypatch):
     def unavailable(key, media_type):
         raise storage.StorageUnavailable("no bucket")
@@ -105,6 +122,54 @@ def test_a_context_that_could_not_be_read_says_so_on_the_row(port, monkeypatch):
     items = port.meeting(meeting, "a")["context"]["items"]
     assert [item["status"] for item in items] == ["failed", "failed"]
     assert "ran without them" in items[0]["reason"]
+
+
+def test_a_cancelled_context_load_is_not_skipped_as_unread(port, monkeypatch):
+    from errors import AnalysisCancelled
+
+    monkeypatch.setattr(port, "_analyze", lambda meeting_id: None)
+    batch = port.prepare_context("a", _files("a.md"))["batch_id"]
+    meeting = port.submit(subject="a", object_key="uploads/t/x.mp4", context_names=(), idempotency_key=None, context_batch=batch)
+    import context.loader as loader
+
+    monkeypatch.setattr(loader, "load_library", lambda *args, **kwargs: (_ for _ in ()).throw(AnalysisCancelled()))
+    with pytest.raises(AnalysisCancelled):
+        port._load_context(meeting)
+
+
+def test_a_cancelled_context_load_does_not_mark_documents_ready(port, monkeypatch):
+    from errors import AnalysisCancelled
+    from context.library import ContextDoc, ContextLibrary
+
+    monkeypatch.setattr(port, "_analyze", lambda meeting_id: None)
+    batch = port.prepare_context("a", _files("a.md"))["batch_id"]
+    meeting = port.submit(subject="a", object_key="uploads/t/x.mp4", context_names=(), idempotency_key=None, context_batch=batch)
+    import context.loader as loader
+
+    def fake(items, purpose, cache_dir=None, **kwargs):
+        port._rows[meeting]["status"] = "cancelled"
+        done = [{**items[0], "status": "ready", "chars": 12, "summary": "gist", "reason": None}]
+        return ContextLibrary([ContextDoc("c1", "a.md", "# T\n\nbody text here is long")], purpose), done
+
+    monkeypatch.setattr(loader, "load_library", fake)
+    with pytest.raises(AnalysisCancelled):
+        port._load_context(meeting)
+    assert port._rows[meeting]["context"]["items"][0]["status"] == "pending"
+
+
+def test_a_cancelled_context_load_does_not_mark_documents_unread(port, monkeypatch):
+    monkeypatch.setattr(port, "_analyze", lambda meeting_id: None)
+    batch = port.prepare_context("a", _files("a.md"))["batch_id"]
+    meeting = port.submit(subject="a", object_key="uploads/t/x.mp4", context_names=(), idempotency_key=None, context_batch=batch)
+    import context.loader as loader
+
+    def boom(*args, **kwargs):
+        port._rows[meeting]["status"] = "cancelled"
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(loader, "load_library", boom)
+    port._load_context(meeting)
+    assert port._rows[meeting]["context"]["items"][0]["status"] == "pending"
 
 
 def test_a_retry_with_the_same_key_returns_its_meeting_even_though_the_batch_is_spent(port, monkeypatch):

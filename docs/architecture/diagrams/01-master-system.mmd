@@ -29,22 +29,26 @@ flowchart TB
   end
 
   subgraph external["External services"]
-    BEDROCK_TYO["Bedrock ap-northeast-1<br/>Nova Sonic"]
-    BEDROCK_SYD["Bedrock ap-southeast-2<br/>Sol / Luna / Pegasus"]
+    NIM["NVIDIA NIM<br/>text and frames"]
+    GROQ["Groq<br/>optional text"]
+    OPENROUTER["OpenRouter<br/>optional text and frames"]
+    FISH["Fish Audio<br/>speech"]
+    ELEVEN["ElevenLabs<br/>optional speech"]
     JEV["api.typesafe.ai<br/>optional rank/sort"]
     HF["huggingface.co<br/>diarizer model fetch"]
-    S3["S3 / MinIO<br/>media + uploads"]
+    S3["S3 / MinIO<br/>media + uploads when an endpoint is set"]
   end
 
   subgraph local_state["Local / in-memory state"]
     MEET_JSON[".local/run/meetings.json<br/>QUOTIENT_ENVIRONMENT=local"]
+    DISK["Local disk<br/>uploads, context, playback"]
     MEM_ROW["In-process meeting rows<br/>non-local API process"]
     TASKS["TaskBoard<br/>mcp/tasks.py"]
     CKPT["MemoryStore checkpoints<br/>loop/store.py"]
   end
 
   subgraph cdk_staging["infra/cdk — synthesized staging"]
-    FARGATE["ECS Fargate<br/>api / web / worker"]
+    FARGATE["Lambda behind CloudFront<br/>api / web / worker"]
     DDB["DynamoDB tables<br/>jobs checkpoints audit keys"]
     SFN["MeetingMachine Step Functions<br/>workflow/machine.py"]
     COGNITO["Cognito pool<br/>auth/pool.py"]
@@ -69,16 +73,21 @@ flowchart TB
   QUALITY --> CKPT
   MCP_SRV --> TASKS
 
-  INGEST --> BEDROCK_TYO
-  INGEST --> BEDROCK_SYD
-  QUALITY --> BEDROCK_SYD
+  INGEST --> FISH
+  INGEST --> ELEVEN
+  INGEST --> NIM
+  QUALITY --> NIM
+  QUALITY --> GROQ
+  QUALITY --> OPENROUTER
   QUALITY --> REG
   REG --> PROMPTS
   REG --> SCHEMAS
   GATE_W --> JEV
   INGEST --> HF
-  INGEST --> S3
-  PORT --> S3
+  INGEST --> DISK
+  PORT --> DISK
+  INGEST -.->|"QUOTIENT_S3_ENDPOINT_URL"| S3
+  PORT -.->|"QUOTIENT_S3_ENDPOINT_URL"| S3
 
   FARGATE -.->|"deployed stack"| MCP_SRV
   DDB -.->|"env vars; partial wiring"| api_proc

@@ -7,7 +7,7 @@ flowchart TB
     Q["WorkQueue + DLQ"]
     AUTH["MeetingAuth Cognito"]
     ROLES["TaskRoles IAM"]
-    COMP["MeetingCompute ECS"]
+    COMP["MeetingCompute Lambda"]
     MACH["MeetingMachine SFN"]
     ALM["BillingAlarms"]
   end
@@ -18,11 +18,12 @@ flowchart TB
   Q --> MACH
   ROLES --> COMP
   AUTH --> COMP
-  COMP --> ALB["ALB :80"]
-  ALB --> API_SVC["service api"]
-  ALB --> WEB_SVC["service web"]
-  ALB --> MCP_PATH["/mcp SSE → api"]
-  COMP --> WORK_SVC["service worker scale 0-10"]
+  COMP --> CF["CloudFront"]
+  CF --> API_FN["Lambda api"]
+  CF --> WEB_FN["Lambda web"]
+  CF --> MCP_PATH["/mcp SSE → api"]
+  Q --> WORK_FN["Lambda worker"]
+  WORK_FN --> FARGATE["one-off Fargate task, or worker Lambda fallback"]
   MACH --> Q
 
   note1["apps/ has no STATE_MACHINE client<br/>local analysis uses Port thread"]

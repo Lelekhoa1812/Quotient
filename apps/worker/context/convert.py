@@ -18,6 +18,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -152,17 +153,32 @@ def _kill_group(process) -> None:
         pass
 
 
-def to_markdown(path: Path, *, timeout_s: float = TIMEOUT_SECONDS) -> tuple[str, bool]:
+def to_markdown(path: Path, *, timeout_s: float = TIMEOUT_SECONDS, should_stop=None) -> tuple[str, bool]:
     """(markdown, truncated). Raises ConverterUnavailable or ConversionFailed with a plain message."""
     extension = path.suffix.lower()
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     if extension in _PLAIN:
-        return clean(_read_text(path))
-    if extension == ".csv":
+        result = clean(_read_text(path))
+    elif extension == ".csv":
         table, cut = _csv_table(_read_text(path))
         markdown, truncated = clean(table)
-        return markdown, truncated or cut
-    if extension == ".json":
-        return clean(_json_block(_read_text(path)))
+        result = markdown, truncated or cut
+    elif extension == ".json":
+        result = clean(_json_block(_read_text(path)))
+    else:
+        result = None
+    if result is not None:
+        # Bugs vs Fixes
+        # Bug: Cancel can land while a plain context file is being read, and the conversion still returns.
+        # Fix: Honour the stop flag after the file text is in hand.
+        if should_stop is not None and should_stop():
+            from errors import AnalysisCancelled
+
+            raise AnalysisCancelled()
+        return result
     if extension in _ZIP_BASED:
         _zip_guard(path)
     python = _python()
@@ -181,7 +197,24 @@ def to_markdown(path: Path, *, timeout_s: float = TIMEOUT_SECONDS) -> tuple[str,
             start_new_session=True,  # its own process group, so a timeout can take down everything it started
             preexec_fn=_limits,
         )
-        _stdout, _stderr = process.communicate(timeout=timeout_s)
+        # Bugs vs Fixes
+        # Bug: A cancelled meeting waits for the converter timeout, so stop does not land until the file finishes or times out.
+        # Fix: Poll the converter and kill its process group as soon as the meeting is cancelled.
+        deadline = time.monotonic() + timeout_s
+        while True:
+            if should_stop is not None and should_stop():
+                from errors import AnalysisCancelled
+
+                _kill_group(process)
+                raise AnalysisCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(process.args, timeout_s)
+            try:
+                _stdout, _stderr = process.communicate(timeout=min(0.2, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
         completed = subprocess.CompletedProcess(process.args, process.returncode, _stdout, _stderr)
     except subprocess.TimeoutExpired as exc:
         _kill_group(process)
@@ -194,4 +227,12 @@ def to_markdown(path: Path, *, timeout_s: float = TIMEOUT_SECONDS) -> tuple[str,
     text = out.read_text(encoding="utf-8", errors="replace")
     if not text.strip():
         raise ConversionFailed("No readable text was found in this file.")
-    return clean(text)
+    result = clean(text)
+    # Bugs vs Fixes
+    # Bug: Cancel can land while a converted file is being read back, and the conversion still returns.
+    # Fix: Honour the stop flag after the converted text is in hand.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
+    return result

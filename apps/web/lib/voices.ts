@@ -160,9 +160,22 @@ function longerName(a: string, b: string): string {
  */
 export function talkTime(spans: Span[], names: Map<string, string>): TalkTimeRow[] {
   const totals = new Map<string, number>();
-  for (const span of spans) {
-    if (span.kind !== "speech" || !span.speaker_hypothesis_id || span.start_ms === null || span.end_ms === null) continue;
-    totals.set(span.speaker_hypothesis_id, (totals.get(span.speaker_hypothesis_id) ?? 0) + Math.max(0, span.end_ms - span.start_ms));
+  const reach = new Map<string, number>();
+  // Bugs vs Fixes
+  // Bug: Talk share added every speech line, so overlapping lines of one voice counted twice and Overview disagreed with Insights.
+  // Fix: Count overlapping lines of one voice once, the same union Insights already uses.
+  const speech = spans
+    .filter((span) => span.kind === "speech" && span.start_ms !== null && span.end_ms !== null)
+    .sort((left, right) => (left.start_ms ?? 0) - (right.start_ms ?? 0));
+  for (const span of speech) {
+    const id = span.speaker_hypothesis_id ?? "";
+    // Bugs vs Fixes
+    // Bug: Talk share skipped unnamed speech, so named people added to 100% of named speech only.
+    // Fix: Keep unnamed speech under an empty voice id and include it in the share total.
+    const from = Math.max(span.start_ms ?? 0, reach.get(id) ?? 0);
+    const added = Math.max(0, (span.end_ms ?? 0) - from);
+    totals.set(id, (totals.get(id) ?? 0) + added);
+    reach.set(id, Math.max(reach.get(id) ?? 0, span.end_ms ?? 0));
   }
   const sum = [...totals.values()].reduce((left, right) => left + right, 0);
   if (sum <= 0) return [];
@@ -170,7 +183,7 @@ export function talkTime(spans: Span[], names: Map<string, string>): TalkTimeRow
   // Group by canonical person identity (unifying split voice IDs or alias names)
   const clusters: { primaryId: string; voiceIds: string[]; name: string; ms: number }[] = [];
   for (const [id, ms] of totals.entries()) {
-    const rawName = names.get(id) ?? speakerName(null, id);
+    const rawName = id ? names.get(id) ?? speakerName(null, id) : "Unnamed speaker";
     let match = clusters.find((c) => samePerson(c.name, rawName));
     if (!match) {
       clusters.push({ primaryId: id, voiceIds: [id], name: rawName, ms });

@@ -15,7 +15,7 @@ def test_ffprobe_classifies_audio_and_video_dict():
     assert classify_streams([{"codec_type": "audio"}]) == "audio"
     assert classify_streams([{"codec_type": "audio"}, {"codec_type": "video"}]) == "video"
     assert model_plan("audio") == frozenset({"sonic"})
-    assert model_plan("video") == frozenset({"sonic", "pegasus"})
+    assert model_plan("video") == frozenset({"sonic"})
 
 
 def test_ffprobe_and_pcm_keep_source_clock(tmp_path):
@@ -144,6 +144,106 @@ def test_a_picture_only_file_reports_no_audio_not_unreadable(tmp_path):
     )
     with pytest.raises(NoAudioTrack):
         write_pcm(source, tmp_path / "out.pcm")
+
+
+def test_a_pcm_read_still_honours_cancel(tmp_path, monkeypatch):
+    import pytest
+    from errors import AnalysisCancelled
+    from media import proc as proc_mod
+
+    dest = tmp_path / "out.pcm"
+    dest.write_bytes(b"\x00\x00" * 8)
+    stop = {"on": False}
+
+    def fake_run(*_args, **_kwargs):
+        stop["on"] = True
+        return type("Completed", (), {"returncode": 0, "stdout": b"", "stderr": b""})()
+
+    monkeypatch.setattr(proc_mod, "run", fake_run)
+    with pytest.raises(AnalysisCancelled):
+        write_pcm(tmp_path / "tone.wav", dest, should_stop=lambda: stop["on"])
+
+
+def test_a_cancelled_pcm_extract_is_not_waited_out(tmp_path, monkeypatch):
+    import os
+    import threading
+    import time
+
+    from errors import AnalysisCancelled
+
+    fake = tmp_path / "ffmpeg"
+    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+    source = tmp_path / "tone.wav"
+    source.write_bytes(b"RIFF")
+    stop = {"on": False}
+    outcome: dict = {}
+
+    def run():
+        try:
+            write_pcm(source, tmp_path / "out.pcm", should_stop=lambda: stop["on"])
+        except AnalysisCancelled as exc:
+            outcome["exc"] = exc
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    time.sleep(0.3)
+    started = time.monotonic()
+    stop["on"] = True
+    worker.join(5)
+    assert isinstance(outcome.get("exc"), AnalysisCancelled)
+    assert time.monotonic() - started < 5
+
+
+def test_a_silence_scan_still_honours_cancel(tmp_path, monkeypatch):
+    import pytest
+    from errors import AnalysisCancelled
+    from loop import ingest as ingest_mod
+    from loop.ingest import _silence_ranges
+
+    stop = {"on": False}
+
+    def fake_run(*_args, **_kwargs):
+        stop["on"] = True
+        return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": "silence_start: 0.1\nsilence_end: 0.5\n"})()
+
+    monkeypatch.setattr(ingest_mod, "run_command", fake_run)
+    with pytest.raises(AnalysisCancelled):
+        _silence_ranges(tmp_path / "tone.wav", 1000, should_stop=lambda: stop["on"])
+
+
+def test_a_cancelled_silence_detect_is_not_waited_out(tmp_path, monkeypatch):
+    import os
+    import threading
+    import time
+
+    from errors import AnalysisCancelled
+    from loop.ingest import _silence_ranges
+
+    fake = tmp_path / "ffmpeg"
+    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+    source = tmp_path / "tone.wav"
+    source.write_bytes(b"RIFF")
+    stop = {"on": False}
+    outcome: dict = {}
+
+    def run():
+        try:
+            _silence_ranges(source, 1000, should_stop=lambda: stop["on"])
+        except AnalysisCancelled as exc:
+            outcome["exc"] = exc
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    time.sleep(0.3)
+    started = time.monotonic()
+    stop["on"] = True
+    worker.join(5)
+    assert isinstance(outcome.get("exc"), AnalysisCancelled)
+    assert time.monotonic() - started < 5
 
 
 def test_speakers_attach_by_largest_overlap_and_mark_shared_spans():

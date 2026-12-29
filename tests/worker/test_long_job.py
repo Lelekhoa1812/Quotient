@@ -1,4 +1,4 @@
-"""Long analyses leave the 15-minute Lambda for a one-off Fargate task; the Lambda falls back to itself when it can't."""
+"""A configured meeting leaves the 15-minute Lambda for a one-off Fargate task; the Lambda falls back to itself when it can't."""
 
 import sys
 import types
@@ -78,6 +78,105 @@ def test_the_handler_does_not_analyse_inline_when_the_task_started(configured, m
     assert ran == ["m2"]
 
 
+def test_the_handler_does_not_log_a_cancelled_analysis_as_completed(configured, monkeypatch, capsys):
+    class Port:
+        _rows = {"m2": {"meeting_id": "m2", "status": "cancelled"}}
+
+        def _analyze(self, meeting_id):
+            return None
+
+        def flush_storage(self):
+            return None
+
+    _fake_worker_port(monkeypatch, Port())
+    monkeypatch.setattr(lambda_runner, "start_long_job", lambda meeting_id, runner=None: False)
+    lambda_runner.handler({"Records": [{"body": '{"meeting_id": "m2"}'}]}, None)
+    err = capsys.readouterr().err
+    assert "completed analysis" not in err
+    assert "cancelled" in err
+
+
+def test_the_handler_does_not_start_fargate_until_the_meeting_row_is_visible(configured, monkeypatch):
+    started = []
+
+    class Port:
+        _rows = {}
+
+        def _sync_remote(self, meeting_id=None):
+            return None
+
+        def _analyze(self, meeting_id):
+            raise AssertionError("must not analyse a missing meeting")
+
+    _fake_worker_port(monkeypatch, Port())
+    monkeypatch.setattr(lambda_runner, "start_long_job", lambda meeting_id, runner=None: started.append(meeting_id) or True)
+    import task_runner
+
+    monkeypatch.setattr(task_runner.time, "sleep", lambda seconds: None)
+    with pytest.raises(RuntimeError, match="missing"):
+        lambda_runner.handler({"Records": [{"body": '{"meeting_id": "gone"}'}]}, None)
+    assert started == []
+
+
+def test_the_handler_starts_fargate_after_the_meeting_row_appears(configured, monkeypatch):
+    started = []
+
+    class Port:
+        def __init__(self):
+            self._rows = {}
+            self.syncs = 0
+
+        def _sync_remote(self, meeting_id=None):
+            self.syncs += 1
+            if self.syncs >= 2:
+                self._rows["late"] = {"meeting_id": "late"}
+
+        def _analyze(self, meeting_id):
+            raise AssertionError("Fargate path must not analyse inline")
+
+    port = Port()
+    _fake_worker_port(monkeypatch, port)
+
+    def start(meeting_id, runner=None):
+        assert meeting_id in port._rows
+        started.append(meeting_id)
+        return True
+
+    monkeypatch.setattr(lambda_runner, "start_long_job", start)
+    import task_runner
+
+    monkeypatch.setattr(task_runner.time, "sleep", lambda seconds: None)
+    out = lambda_runner.handler({"Records": [{"body": '{"meeting_id": "late"}'}]}, None)
+    assert out["processed"] == 1 and started == ["late"]
+
+
+def test_a_cancelled_or_failed_analysis_is_not_logged_as_completed(monkeypatch, capsys):
+    import task_runner
+
+    class Port:
+        def __init__(self, status):
+            self._rows = {"m9": {"meeting_id": "m9", "status": status}}
+
+        def _analyze(self, meeting_id):
+            return None
+
+        def flush_storage(self):
+            return None
+
+    _fake_worker_port(monkeypatch, Port("cancelled"))
+    monkeypatch.setenv("MEETING_ID", "m9")
+    assert task_runner.main() == 0
+    cancelled = capsys.readouterr().err
+    assert "completed analysis" not in cancelled
+    assert "cancelled" in cancelled
+
+    _fake_worker_port(monkeypatch, Port("failed"))
+    assert task_runner.main() == 0
+    failed = capsys.readouterr().err
+    assert "completed analysis" not in failed
+    assert "failed" in failed
+
+
 def test_the_task_runner_analyses_the_named_meeting_and_flushes(monkeypatch):
     import task_runner
 
@@ -116,6 +215,27 @@ def test_an_error_outside_the_analysis_marks_the_meeting_failed(monkeypatch):
     _fake_worker_port(monkeypatch, Port())
     monkeypatch.setenv("MEETING_ID", "m3")
     assert task_runner.main() == 1 and failed == ["m3"]
+
+
+def test_a_missing_model_outside_the_analysis_is_not_reported_as_a_generic_retry(monkeypatch):
+    import task_runner
+    from errors import NotInvocable
+
+    failed = []
+
+    class Port:
+        _rows = {"m3": {}}
+
+        def _analyze(self, meeting_id):
+            raise NotInvocable("model", "AccessDeniedException")
+
+        def _fail(self, meeting_id, message):
+            failed.append(message)
+
+    _fake_worker_port(monkeypatch, Port())
+    monkeypatch.setenv("MEETING_ID", "m3")
+    assert task_runner.main() == 1
+    assert failed == ["The analysis service did not accept this computer's key. Check the key in Settings, then start the analysis again."]
 
 
 def _fake_worker_port(monkeypatch, port):
@@ -162,6 +282,78 @@ def test_the_runner_waits_for_a_meeting_that_has_not_reached_it_yet(monkeypatch)
     port = Port()
     assert task_runner.wait_for_meeting(port, "m5", attempts=5, pause=0) is True and port.syncs == 2
     assert task_runner.wait_for_meeting(Port(), "never", attempts=3, pause=0) is False
+
+
+def test_wait_for_meeting_returns_when_a_cancelled_row_appears_during_the_pause():
+    import threading
+    import time
+
+    import task_runner
+
+    class Port:
+        def __init__(self):
+            self._rows = {}
+            self._last_remote_sync = 0.0
+
+        def _sync_remote(self, meeting_id=None):
+            return None
+
+    port = Port()
+    started = time.monotonic()
+    result = {}
+
+    def waiter():
+        result["ok"] = task_runner.wait_for_meeting(port, "m-wait", attempts=3, pause=1.0)
+        result["elapsed"] = time.monotonic() - started
+
+    thread = threading.Thread(target=waiter)
+    thread.start()
+    time.sleep(0.15)
+    port._rows["m-wait"] = {"status": "cancelled"}
+    thread.join()
+    assert result["ok"] is True
+    assert result["elapsed"] < 0.5
+
+
+def test_wait_for_meeting_syncs_a_remote_cancelled_row_without_waiting_out_the_pause():
+    import time
+
+    import task_runner
+
+    class Port:
+        def __init__(self):
+            self._rows = {}
+            self._last_remote_sync = 0.0
+            self.remote = {"m-wait": {"status": "cancelled"}}
+
+        def _sync_remote(self, meeting_id=None):
+            if meeting_id in self.remote:
+                self._rows[meeting_id] = self.remote[meeting_id]
+
+    port = Port()
+    started = time.monotonic()
+    assert task_runner.wait_for_meeting(port, "m-wait", attempts=3, pause=1.0) is True
+    assert time.monotonic() - started < 0.5
+
+
+def test_a_long_job_that_cannot_find_the_meeting_puts_it_back_on_the_queue(monkeypatch):
+    import task_runner
+
+    sent = []
+
+    class Port:
+        _rows = {}
+
+        def _analyze(self, meeting_id):
+            raise AssertionError("must not analyse a missing meeting")
+
+    _fake_worker_port(monkeypatch, Port())
+    monkeypatch.setenv("MEETING_ID", "gone")
+    monkeypatch.setenv("WORK_QUEUE_URL", "https://sqs.example/q")
+    monkeypatch.setattr(task_runner, "wait_for_meeting", lambda port, meeting_id, **kw: False)
+    monkeypatch.setattr(task_runner, "requeue_meeting", lambda meeting_id: sent.append(meeting_id))
+    assert task_runner.main() == 3
+    assert sent == ["gone"]
 
 
 def test_the_runner_does_not_pretend_a_missing_meeting_was_analysed(monkeypatch):

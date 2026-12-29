@@ -1,19 +1,21 @@
 /**
  * Motivation vs Logic
- * Motivation: The person chooses which model family runs the text analysis. The choice has to survive
- * a reload, must never name a model the server does not offer, and is fixed for each meeting when it
- * is started; a running meeting keeps what it was started with.
+ * Motivation: The person chooses which model family runs the text analysis and which service
+ * transcribes a recording. The choice has to survive a reload, must never name a model the server
+ * does not offer, and is fixed for each meeting when it is started.
  * Logic: Parse the model_options result and the saved preference defensively. Normalising drops an
  * unknown provider and unknown model ids. Storage access is wrapped, so a blocked store leaves the
- * page working on the server's default. effectiveProvider and submitModelArgs turn the choice into
- * the submit_meeting arguments, falling back to the server default when the chosen family is not set up.
+ * page working on the server's default.
  */
 
 import { unwrapTool } from "@/lib/graph";
 import { asArray, asFinite, asRecord, asString } from "@/lib/json";
-import type { ModelProvider } from "@/lib/types";
+import type { ModelProvider, SpeechProvider } from "@/lib/types";
 
 export const MODELS_STORAGE_KEY = "quotient.models.v1";
+
+export const MODEL_PROVIDERS: ModelProvider[] = ["bedrock", "nim", "groq", "openrouter"];
+export const SPEECH_PROVIDERS: SpeechProvider[] = ["sonic", "fish", "elevenlabs"];
 
 export type ModelPair = { slm: string; llm: string };
 
@@ -25,6 +27,7 @@ export type NimModel = {
   maxOutput: string;
   speed: "fast" | "slow" | null;
   notes: string;
+  provider: ModelProvider | "";
 };
 
 export type ProviderOption = {
@@ -34,33 +37,84 @@ export type ProviderOption = {
   models: ModelPair;
 };
 
+export type SpeechOption = {
+  id: SpeechProvider;
+  label: string;
+  available: boolean;
+};
+
 export type ModelOptions = {
   default: ModelProvider;
   providers: ProviderOption[];
   nimModels: NimModel[];
+  familyModels: NimModel[];
+  speech: SpeechOption[];
+  defaultSpeech: SpeechProvider;
   /** What each role is for, as helper text. */
   roles: ModelPair;
 };
 
-/** The saved choice. Overrides hold only the NIM model ids the person picked. */
-export type ModelPreference = { provider: ModelProvider; overrides: Partial<ModelPair> };
+/** The saved choice. Overrides hold only the model ids the person picked. */
+export type ModelPreference = { provider: ModelProvider; speech: SpeechProvider; overrides: Partial<ModelPair> };
 
 /** The arguments added to submit_meeting. */
-export type SubmitModelArgs = { model_provider: ModelProvider; model_overrides?: Partial<ModelPair> };
+export type SubmitModelArgs = { model_provider: ModelProvider; model_overrides?: Partial<ModelPair>; speech_provider?: SpeechProvider };
 
-const PROVIDER_LABEL: Record<ModelProvider, string> = { bedrock: "AWS Bedrock", nim: "NVIDIA NIM" };
+const PROVIDER_LABEL: Record<ModelProvider, string> = {
+  bedrock: "AWS Bedrock",
+  nim: "NVIDIA NIM",
+  groq: "Groq",
+  openrouter: "OpenRouter",
+};
+
+const SPEECH_LABEL: Record<SpeechProvider, string> = {
+  sonic: "Amazon Sonic",
+  fish: "Fish Audio",
+  elevenlabs: "ElevenLabs",
+};
 
 export function providerLabel(provider: ModelProvider): string {
   return PROVIDER_LABEL[provider];
 }
 
-/** The speed badge text for a NIM model. */
+export function speechLabel(provider: SpeechProvider): string {
+  return SPEECH_LABEL[provider];
+}
+
+/** The speed badge text for a listed model. */
 export function speedLabel(speed: "fast" | "slow"): string {
   return speed === "fast" ? "Fast" : "Slow";
 }
 
+export type ShownPin = { key: string; label: string; value: string };
+
+const SPEECH_MODEL: Record<SpeechProvider, string> = {
+  sonic: "",
+  fish: "transcribe-2-pro",
+  elevenlabs: "scribe_v2",
+};
+
+// Bugs vs Fixes
+// Bug: Unused AWS environment fields can name Sonic, Pegasus, and Claude while NIM and Fish are selected.
+// Fix: Name the transcription, frame, and reasoning models the selected free family actually runs.
+export function shownPins(provider: ModelProvider, speech: SpeechProvider, models: ModelPair): ShownPin[] {
+  const picture = provider === "openrouter"
+    ? "nvidia/nemotron-3.5-super-vl:free"
+    : "nvidia/nemotron-3.5-super-vl-120b-a12b";
+  return [
+    { key: "speech", label: "Transcription model", value: SPEECH_MODEL[speech] },
+    { key: "picture", label: "Picture model", value: picture },
+    { key: "slm", label: "Fast checking model", value: models.slm },
+    { key: "llm", label: "Reasoning model", value: models.llm },
+  ].filter((pin) => pin.value);
+}
+
 function parseProvider(value: unknown): ModelProvider | null {
-  return value === "bedrock" || value === "nim" ? value : null;
+  return value === "bedrock" || value === "nim" || value === "groq" || value === "openrouter" ? value : null;
+}
+
+function parseSpeech(value: unknown): SpeechProvider | null {
+  return value === "sonic" || value === "fish" || value === "elevenlabs" ? value : null;
 }
 
 function parsePair(value: unknown): ModelPair {
@@ -87,6 +141,7 @@ function parseNimModel(value: unknown): NimModel | null {
     maxOutput: text(record.max_output),
     speed,
     notes: asString(record.notes)?.trim() ?? "",
+    provider: parseProvider(record.provider) ?? "",
   };
 }
 
@@ -107,10 +162,22 @@ export function parseModelOptions(result: unknown): ModelOptions | null {
     });
   }
   if (providers.length === 0) return null;
+  const nimModels = asArray(body.nim_models).map(parseNimModel).filter((model): model is NimModel => model !== null);
+  const familyModels = asArray(body.family_models).map(parseNimModel).filter((model): model is NimModel => model !== null);
+  const speech: SpeechOption[] = [];
+  for (const entry of asArray(body.speech)) {
+    const row = asRecord(entry);
+    const id = parseSpeech(row?.id);
+    if (!row || !id) continue;
+    speech.push({ id, label: asString(row.label)?.trim() || speechLabel(id), available: row.available === true });
+  }
   return {
-    default: parseProvider(body.default) ?? "bedrock",
+    default: parseProvider(body.default) ?? "nim",
     providers,
-    nimModels: asArray(body.nim_models).map(parseNimModel).filter((model): model is NimModel => model !== null),
+    nimModels,
+    familyModels: familyModels.length > 0 ? familyModels : nimModels.map((model) => ({ ...model, provider: model.provider || "nim" })),
+    speech: speech.length > 0 ? speech : SPEECH_PROVIDERS.map((id) => ({ id, label: speechLabel(id), available: id === "fish" })),
+    defaultSpeech: parseSpeech(body.default_speech) ?? "fish",
     roles: parsePair(body.roles),
   };
 }
@@ -133,8 +200,7 @@ export function normalisePreference(value: unknown): ModelPreference | null {
   const record = asRecord(value);
   const provider = parseProvider(record?.provider);
   if (!record || !provider) return null;
-  // Overrides are kept even while Bedrock is chosen, so switching back to NIM restores the picks.
-  return { provider, overrides: parseOverrides(record.overrides) };
+  return { provider, speech: parseSpeech(record.speech) ?? "fish", overrides: parseOverrides(record.overrides) };
 }
 
 /** Parse the stored text. Anything that is not the saved shape is treated as nothing saved. */
@@ -147,9 +213,15 @@ export function parsePreference(raw: string | null | undefined): ModelPreference
   }
 }
 
-/** Keep only the overrides that the server offers as NIM models. */
-export function knownOverrides(overrides: Partial<ModelPair>, options: ModelOptions): Partial<ModelPair> {
-  const known = new Set(options.nimModels.map((model) => model.id));
+function modelsForFamily(options: ModelOptions, provider: ModelProvider): NimModel[] {
+  const family = options.familyModels.filter((model) => !model.provider || model.provider === provider);
+  if (family.length > 0) return family;
+  return provider === "nim" ? options.nimModels : [];
+}
+
+/** Keep only the overrides that the server offers for this family. */
+export function knownOverrides(overrides: Partial<ModelPair>, options: ModelOptions, provider: ModelProvider = "nim"): Partial<ModelPair> {
+  const known = new Set(modelsForFamily(options, provider).map((model) => model.id));
   const kept: Partial<ModelPair> = {};
   if (overrides.slm && known.has(overrides.slm)) kept.slm = overrides.slm;
   if (overrides.llm && known.has(overrides.llm)) kept.llm = overrides.llm;
@@ -161,14 +233,22 @@ export function providerModels(options: ModelOptions, provider: ModelProvider): 
   return options.providers.find((item) => item.id === provider)?.models ?? { slm: "", llm: "" };
 }
 
-/** The NIM model shown for a role: the person's pick when the server still offers it, else the provider default. */
-export function nimChoice(preference: ModelPreference | null, options: ModelOptions, role: keyof ModelPair): string {
-  const picked = knownOverrides(preference?.overrides ?? {}, options)[role];
-  return picked ?? providerModels(options, "nim")[role];
+/** The model shown for a role: the person's pick when the server still offers it, else the provider default. */
+export function nimChoice(preference: ModelPreference | null, options: ModelOptions, role: keyof ModelPair, provider: ModelProvider = "nim"): string {
+  const picked = knownOverrides(preference?.overrides ?? {}, options, provider)[role];
+  return picked ?? providerModels(options, provider)[role];
+}
+
+export function familyModels(options: ModelOptions, provider: ModelProvider): NimModel[] {
+  return modelsForFamily(options, provider);
 }
 
 function isAvailable(options: ModelOptions, provider: ModelProvider): boolean {
   return options.providers.some((item) => item.id === provider && item.available);
+}
+
+function speechAvailable(options: ModelOptions, speech: SpeechProvider): boolean {
+  return options.speech.some((item) => item.id === speech && item.available);
 }
 
 /**
@@ -181,16 +261,24 @@ export function effectiveProvider(preference: ModelPreference | null, options: M
   return isAvailable(options, wanted) ? wanted : options.default;
 }
 
+export function effectiveSpeech(preference: ModelPreference | null, options: ModelOptions | null): SpeechProvider {
+  if (!options) return preference?.speech ?? "fish";
+  const wanted = preference?.speech ?? options.defaultSpeech;
+  return speechAvailable(options, wanted) ? wanted : options.defaultSpeech;
+}
+
 /**
- * The submit_meeting arguments for the current choice. Overrides go only with NIM, and only the ids the
- * server offers. Null when there is nothing to send, so the server applies its own default.
+ * The submit_meeting arguments for the current choice. Overrides go only with a family that lists models.
+ * Null when there is nothing to send, so the server applies its own default.
  */
 export function submitModelArgs(preference: ModelPreference | null, options: ModelOptions | null): SubmitModelArgs | null {
   const provider = effectiveProvider(preference, options);
   if (!provider) return null;
-  if (provider !== "nim" || preference?.provider !== "nim") return { model_provider: provider };
-  const overrides = options ? knownOverrides(preference.overrides, options) : preference.overrides;
-  return Object.keys(overrides).length > 0 ? { model_provider: provider, model_overrides: { ...overrides } } : { model_provider: provider };
+  const speech = effectiveSpeech(preference, options);
+  const args: SubmitModelArgs = { model_provider: provider, speech_provider: speech };
+  if (provider === "bedrock" || preference?.provider !== provider) return args;
+  const overrides = options ? knownOverrides(preference.overrides, options, provider) : preference.overrides;
+  return Object.keys(overrides).length > 0 ? { ...args, model_overrides: { ...overrides } } : args;
 }
 
 type Store = Pick<Storage, "getItem" | "setItem">;

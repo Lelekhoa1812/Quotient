@@ -45,6 +45,27 @@ class PortError(Exception):
         self.message = message
 
 
+# Motivation vs Logic
+# Motivation: An upload PUT does not bind Content-Length, so submit has to judge
+# the stored object, not the declared size.
+# Logic: Use the same recording and transcript caps the worker already enforces
+# when it issues the upload URL.
+_TRANSCRIPT_SUFFIXES = (".srt", ".vtt", ".txt", ".md", ".markdown", ".text", ".log", ".docx", ".pdf", ".html", ".htm", ".rtf", ".json")
+_TRANSCRIPT_MAX_BYTES = 50 * 1024**2
+_RECORDING_MAX_BYTES = 5 * 1024**3
+
+
+def stored_upload_error(object_key: str, size: object) -> str | None:
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        return None
+    name = str(object_key).rsplit("/", 1)[-1].lower()
+    transcript = name.endswith(_TRANSCRIPT_SUFFIXES)
+    limit = _TRANSCRIPT_MAX_BYTES if transcript else _RECORDING_MAX_BYTES
+    if size <= limit:
+        return None
+    return "The transcript is larger than 50 MB." if transcript else "The recording is larger than 5 GB."
+
+
 class WorkerPort(Protocol):
     """Sync surface the MCP server calls. submit must return without a model loop.
 
@@ -65,6 +86,9 @@ class WorkerPort(Protocol):
         idempotency_key: str | None,
         context_batch: str | None = None,
         purpose: str | None = None,
+        model_provider: str | None = None,
+        model_overrides: dict | None = None,
+        speech_provider: str | None = None,
     ) -> str: ...
 
     def prepare_context(self, subject: str, files: list[dict]) -> dict | None: ...

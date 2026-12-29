@@ -1,10 +1,11 @@
 # Motivation vs Logic
-# Motivation: The API task serves MCP and runs the meeting loop. The image has
-# to contain ffmpeg, the AWS CLI, the worker tree, and contracts, laid out the
-# way the process resolves them on disk.
+# Motivation: The API Lambda serves MCP. Local analysis still runs inside the
+# API process. Staging analysis runs on the worker Lambda or a one-off Fargate
+# task. The image has to contain ffmpeg, the AWS CLI, the worker tree, and
+# contracts, laid out the way the process resolves them on disk.
 # Logic: Bookworm slim. Build with --platform linux/arm64 from the repo root
 # (`docker build -f apps/api/Dockerfile .`). The process listens on 0.0.0.0
-# because the load balancer is not on the loopback interface.
+# because CloudFront and the Lambda adapter are not on the loopback interface.
 
 FROM python:3.12-slim-bookworm
 

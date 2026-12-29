@@ -11,8 +11,8 @@
  */
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import { formatMs, quoteParts } from "@/lib/format";
-import { dimensionTitle, speakerName, stanceText } from "@/lib/present";
+import { formatMs, quoteParts, speakerText } from "@/lib/format";
+import { dimensionTitle, stanceText } from "@/lib/present";
 import type { Citation, Finding, Span } from "@/lib/types";
 
 export function Inspector({
@@ -20,12 +20,14 @@ export function Inspector({
   span,
   citation,
   phase,
+  names = new Map<string, string>(),
   onClose,
 }: {
   findings: Finding[];
   span: Span | null;
   citation: Citation | null;
   phase: "idle" | "findings" | "span";
+  names?: Map<string, string>;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -54,7 +56,10 @@ export function Inspector({
         {phase === "span" && span ? (
           <article className="q-card">
             <p className="q-meta">
-              {speakerName(span.speaker_label, span.speaker_hypothesis_id)}
+              {/* Bugs vs Fixes
+                  Bug: The panel names a line from a typed speaker_label only, so a settled identity still reads as Speaker N.
+                  Fix: Use the same names map as the transcript, then the settled display name. */}
+              {(span.speaker_hypothesis_id && names.get(span.speaker_hypothesis_id)) || speakerText(span)}
               {span.start_ms !== null ? ` · ${formatMs(span.start_ms)}` : ""}
             </p>
             <h3>What was understood</h3>

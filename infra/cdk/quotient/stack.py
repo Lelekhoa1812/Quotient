@@ -1,10 +1,11 @@
 # Motivation vs Logic
 # Motivation: Synthesize one staging stack an operator can deploy in
 # ap-southeast-2 without attaching Quotient to an Engine VPC.
-# Logic: Compose network, data, auth, IAM, Fargate, the coarse DAG, and the
-# billing alarms. Tag every resource Project=axion-meeting-staging so the
-# budgets can filter this product. Pass the state machine ARN into the tasks
-# after the machine exists. Emit identifiers only. No secret values.
+# Logic: Compose network, data, auth, IAM, Lambda behind CloudFront, retained
+# Fargate tasks, the retained state machine, and the billing alarms. Tag every
+# resource Project=axion-meeting-staging so the budgets can filter this product.
+# Pass the state machine ARN into the Lambda functions and the worker task after
+# the machine exists. Emit identifiers only. No secret values.
 
 from aws_cdk import CfnOutput, Fn, Stack, Tags
 from constructs import Construct

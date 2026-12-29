@@ -27,6 +27,14 @@ DIMENSIONS = (
     "dependency",
     "question",
 )
+_PROVIDERS = {"bedrock", "nim", "groq", "openrouter"}
+
+
+# Bugs vs Fixes
+# Bug: A stored meeting with no recorded model family is projected as NIM, so the portal names a provider the analysis never stored.
+# Fix: Keep a known family, and leave a missing or unknown value empty.
+def _recorded_provider(value):
+    return value if value in _PROVIDERS else None
 
 _DENY_KEYS = frozenset(
     {
@@ -53,6 +61,14 @@ _SECRET_MARKERS = ("AKIA", "aws_secret_access_key", "BEGIN PRIVATE")
 def project_meeting(raw: dict) -> dict:
     meeting_id = str(raw.get("meeting_id") or "")
     cleaned = _strip(raw)
+    # Bugs vs Fixes
+    # Bug: Identity fusion rewrites span voices onto the kept id, but claim, finding, gap, and digest text still name the merged-away id. The portal then shows Speaker N or a raw spk_ id for a person the meeting already named.
+    # Fix: Follow speaker_merges and identity merged lists, and rewrite those leftover ids before anyone reads the graph.
+    _remap_merged_voices(cleaned)
+    # Bugs vs Fixes
+    # Bug: After leftover ids are remapped, claim text still says "Speaker hypothesis spk_4", so a reader who never saw the analysis jargon still sees it.
+    # Fix: Drop Speaker and Speaker hypothesis before a remaining voice id. The portal then names the person.
+    _drop_speaker_prefix(cleaned)
     spans = [span for span in cleaned.get("spans") or [] if isinstance(span, dict)]
     spans_by_id = {span.get("span_id"): span for span in spans if isinstance(span.get("span_id"), str)}
     published: list[dict] = []
@@ -82,11 +98,28 @@ def project_meeting(raw: dict) -> dict:
     disagreements = [item for item in cleaned.get("disagreements") or [] if isinstance(item, dict)]
     omissions = [item for item in cleaned.get("omissions") or [] if isinstance(item, dict)]
     gaps = _gaps(cleaned.get("gaps"), spans_by_id)
+    # Bugs vs Fixes
+    # Bug: A stored meeting can leave a speech span with no claim, omission, or gap, so Evidence never lists that unchecked line.
+    # Fix: After stored gaps are copied, append one leftover gap for each speech span those records do not cover.
+    gaps = _with_leftover_speech(gaps, spans, cleaned.get("claims") or [], omissions)
     counts = _counts(review_claims)
     coverage_gap = _coverage_gap(spans, published, omissions)
     stored_status = str(cleaned.get("status") or "queued")
     status = stored_status
     not_evaluated = [name for name in cleaned.get("not_evaluated") or [] if name in DIMENSIONS]
+    # Bugs vs Fixes
+    # Bug: A stored meeting with screens still publishes cross_modal and documentary as none_in_transcript, so a reader is told the video showed nothing.
+    # Fix: When screens exist and a visual dimension has no stored finding, mark it not_evaluated before the dimension rows are built.
+    screens = _screens(cleaned.get("screens"))
+    if screens:
+        seen = {
+            raw.get("dimension")
+            for raw in cleaned.get("findings") or []
+            if isinstance(raw, dict)
+        }
+        for name in ("cross_modal", "documentary"):
+            if name not in seen and name not in not_evaluated:
+                not_evaluated.append(name)
     if stored_status == "ready" and (sum(counts.values()) > 0 or coverage_gap or gaps or not_evaluated):
         status = "needs_review"
     withheld = status != "ready"
@@ -113,7 +146,7 @@ def project_meeting(raw: dict) -> dict:
         "playback": playback,
         "spans": [_span_view(span, meeting_id, identities) for span in spans],
         "identities": identities,
-        "screens": _screens(cleaned.get("screens")),
+        "screens": screens,
         "claims": published + review_claims,
         "findings": findings,
         "synthesis": synthesis,
@@ -122,16 +155,16 @@ def project_meeting(raw: dict) -> dict:
         "omissions": omissions,
         "gaps": gaps,
         "dimensions": dimensions,
-        "raw_transcript": _raw_transcript(spans, cleaned.get("observations")),
+        "raw_transcript": _raw_transcript(spans, cleaned.get("observations"), screens),
         "charts": _charts(cleaned.get("charts")),
-        "digest": _digest(cleaned.get("digest"), spans_by_id),
+        "digest": _digest(cleaned.get("digest"), spans_by_id, published + review_claims),
         "captions": (
             f"quotient://meetings/{meeting_id}/exports/captions.vtt"
             if any(span.get("kind") == "speech" for span in spans) and not (source and source.get("timings") == "estimated")
             else None
         ),
         "source": source,
-        "model_provider": raw.get("model_provider") if raw.get("model_provider") in {"bedrock", "nim"} else "bedrock",
+        "model_provider": _recorded_provider(raw.get("model_provider")),
         "synthesis_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
         "dissent_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
     }
@@ -172,7 +205,7 @@ def project_meeting(raw: dict) -> dict:
         "updated_at": cleaned.get("updated_at") if isinstance(cleaned.get("updated_at"), str) else None,
         "source_name": _source_name(raw.get("object_key")),
         "source": source,
-        "model_provider": raw.get("model_provider") if raw.get("model_provider") in {"bedrock", "nim"} else "bedrock",
+        "model_provider": _recorded_provider(raw.get("model_provider")),
         "task_id": _task_id(raw.get("object_key")),
         "context": _context_view(raw.get("context")),
         "failure_message": _safe_failure(cleaned.get("failure_message")),
@@ -225,7 +258,7 @@ def summary(projected: dict) -> dict:
         result["task_id"] = projected["task_id"]  # additive: lets a client tie its own submission to this meeting
     if projected.get("source"):
         result["source"] = projected["source"]  # additive: transcript meetings have no recording
-    result["model_provider"] = projected.get("model_provider", "bedrock")  # additive
+    result["model_provider"] = _recorded_provider(projected.get("model_provider"))  # additive
     if projected.get("context"):
         result["context"] = projected["context"]  # additive: what reference material the analysis was given
     identity = projected.get("identity") or {}
@@ -270,7 +303,7 @@ def page_graph(graph: dict, offset: int, page_size: int) -> tuple[dict, int | No
                 "identities": graph.get("identities") or {},
                 "screens": graph.get("screens") or [],
                 "source": graph.get("source"),
-                "model_provider": graph.get("model_provider") or "bedrock",
+                "model_provider": _recorded_provider(graph.get("model_provider")),
             }
         )
     more = False
@@ -283,6 +316,36 @@ def page_graph(graph: dict, offset: int, page_size: int) -> tuple[dict, int | No
     return paged, next_offset
 
 
+def _with_leftover_speech(gaps: list[dict], spans: list[dict], claims: list, omissions: list[dict]) -> list[dict]:
+    covered = set()
+    for claim in claims:
+        if not isinstance(claim, dict):
+            continue
+        if isinstance(claim.get("span_id"), str):
+            covered.add(claim["span_id"])
+        for citation in claim.get("citations") or []:
+            if isinstance(citation, dict) and isinstance(citation.get("span_id"), str):
+                covered.add(citation["span_id"])
+    covered.update(item.get("span_id") for item in omissions if isinstance(item.get("span_id"), str))
+    for gap in gaps:
+        covered.update(gap.get("span_ids") or [])
+    leftover = [
+        span.get("span_id")
+        for span in spans
+        if span.get("kind") == "speech" and isinstance(span.get("span_id"), str) and span.get("span_id") not in covered
+    ]
+    if not leftover:
+        return gaps
+    return [
+        *gaps,
+        {
+            "gap_id": f"gap-{len(gaps) + 1}",
+            "span_ids": leftover,
+            "reason": "This part of the recording was not checked.",
+        },
+    ]
+
+
 def _gaps(value: object, spans_by_id: dict) -> list[dict]:
     if not isinstance(value, list):
         return []
@@ -293,7 +356,13 @@ def _gaps(value: object, spans_by_id: dict) -> list[dict]:
         ids = item.get("span_ids")
         valid_ids = list(dict.fromkeys(span_id for span_id in ids if isinstance(span_id, str) and span_id in spans_by_id)) if isinstance(ids, list) else []
         if valid_ids:
-            rows.append({"gap_id": f"gap-{index + 1}", "span_ids": valid_ids, "reason": item.get("reason") if isinstance(item.get("reason"), str) else ""})
+            reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
+            # Bugs vs Fixes
+            # Bug: A leftover-speech gap stores the worker sentence about claims and omissions, so Evidence shows analysis jargon.
+            # Fix: Publish a plain sentence for that leftover reason.
+            if reason == "Speech with no claim, omission, or coverage decision":
+                reason = "This part of the recording was not checked."
+            rows.append({"gap_id": f"gap-{index + 1}", "span_ids": valid_ids, "reason": reason})
     return rows
 
 
@@ -313,15 +382,37 @@ def _omissions(value: object, field: str) -> list:
     return rows
 
 
-def _raw_transcript(spans: list, observations: object) -> dict:
+def _raw_transcript(spans: list, observations: object, screens: list | None = None) -> dict:
     """Motivation vs Logic
 
-    Motivation: The portal shows the Sonic audio string and the Pegasus video
-    statements beside the synthesized span text. No model writes this object.
+    Motivation: The portal shows the audio string and what the picture showed
+    beside the synthesized span text. No model writes this object.
     Logic: Sort each source by start_ms and join the stored strings with newlines.
-    Audio is span raw_text. Video is observation statements. Span text is unused.
+    Audio is span raw_text. Video is screen titles when screens exist, otherwise
+    observation statements. Span text is unused.
     """
 
+    # Bugs vs Fixes
+    # Bug: A live Pegasus scan is not started, so a new video meeting stores screens
+    # and no observations. raw_transcript.video then stayed empty even though the
+    # picture had been read from frames.
+    # Fix: Join screen titles when screens exist. Keep observation statements only
+    # when no screens are stored.
+    picture = screens if isinstance(screens, list) and screens else None
+    if picture is not None:
+        rows = []
+        for screen in picture:
+            if not isinstance(screen, dict):
+                continue
+            title = screen.get("title")
+            text = screen.get("text")
+            statement = title.strip() if isinstance(title, str) and title.strip() else ""
+            if not statement and isinstance(text, str):
+                statement = text.strip().split("\n")[0].strip()
+            if not statement:
+                continue
+            rows.append({"statement": statement, "start_ms": screen.get("start_ms")})
+        return {"audio": _join_timed(spans, "raw_text"), "video": _join_timed(rows, "statement")}
     rows = observations if isinstance(observations, list) else []
     return {"audio": _join_timed(spans, "raw_text"), "video": _join_timed(rows, "statement")}
 
@@ -822,6 +913,94 @@ def _strip(value: object) -> object:
     return value
 
 
+_VOICE_ID = re.compile(r"\bspk_(\d+)\b", re.I)
+_VOICE_FIELDS = ("assignee", "asked_by", "decided_by", "speaker", "owner")
+
+
+def _merge_map(cleaned: dict) -> dict[str, str]:
+    merges: dict[str, str] = {}
+    raw = cleaned.get("speaker_merges")
+    if isinstance(raw, dict):
+        for other, keep in raw.items():
+            if isinstance(other, str) and isinstance(keep, str) and other and keep and other != keep:
+                merges[other] = keep
+    identities = cleaned.get("identities")
+    if isinstance(identities, dict):
+        for keep, item in identities.items():
+            if not isinstance(keep, str) or not isinstance(item, dict):
+                continue
+            for other in item.get("merged") or []:
+                if isinstance(other, str) and other and other != keep:
+                    merges.setdefault(other, keep)
+
+    def kept(voice: str) -> str:
+        seen: set[str] = set()
+        while voice in merges and voice not in seen:
+            seen.add(voice)
+            voice = merges[voice]
+        return voice
+
+    return {other: kept(other) for other in list(merges)}
+
+
+def _rewrite_voice_text(text: str, merges: dict[str, str]) -> str:
+    def repl(match: re.Match[str]) -> str:
+        kept = merges.get(f"spk_{match.group(1)}")
+        if not kept:
+            return match.group(0)
+        return ("S" + kept[1:]) if match.group(0)[0].isupper() else kept
+
+    return _VOICE_ID.sub(repl, text)
+
+
+def _remap_voice_tree(value: object, merges: dict[str, str]) -> None:
+    if isinstance(value, dict):
+        for key, item in list(value.items()):
+            if key in _VOICE_FIELDS and isinstance(item, str) and item in merges:
+                value[key] = merges[item]
+            elif key == "id" and isinstance(item, str) and item in merges:
+                value[key] = merges[item]
+            elif isinstance(item, str) and (key in _PROSE_KEYS or key == "label"):
+                value[key] = _rewrite_voice_text(item, merges)
+            else:
+                _remap_voice_tree(item, merges)
+    elif isinstance(value, list):
+        for item in value:
+            _remap_voice_tree(item, merges)
+
+
+def _remap_merged_voices(cleaned: object) -> None:
+    if not isinstance(cleaned, dict):
+        return
+    merges = _merge_map(cleaned)
+    if not merges:
+        return
+    for key in ("claims", "findings", "synthesis", "actions", "disagreements", "digest", "gaps", "omissions", "synthesis_omissions", "charts"):
+        _remap_voice_tree(cleaned.get(key), merges)
+
+
+_SPEAKER_PREFIX = re.compile(r"\bSpeaker(?:\s+hypothesis)?\s+(spk_\d+)\b", re.I)
+
+
+def _drop_speaker_prefix_tree(value: object) -> None:
+    if isinstance(value, dict):
+        for key, item in list(value.items()):
+            if isinstance(item, str) and (key in _PROSE_KEYS or key == "label"):
+                value[key] = _SPEAKER_PREFIX.sub(r"\1", item)
+            else:
+                _drop_speaker_prefix_tree(item)
+    elif isinstance(value, list):
+        for item in value:
+            _drop_speaker_prefix_tree(item)
+
+
+def _drop_speaker_prefix(cleaned: object) -> None:
+    if not isinstance(cleaned, dict):
+        return
+    for key in ("claims", "findings", "synthesis", "actions", "disagreements", "digest", "gaps", "omissions", "synthesis_omissions", "charts"):
+        _drop_speaker_prefix_tree(cleaned.get(key))
+
+
 def _ints(*values: object) -> bool:
     return all(isinstance(value, int) and not isinstance(value, bool) for value in values)
 
@@ -899,7 +1078,107 @@ def _unleak_row(row: dict, names: tuple = ()) -> bool:
     return main is None or bool(row.get(main))
 
 
-def _digest(value: object, spans_by_id: dict) -> dict | None:
+_FIGURE_NUMBER = re.compile(
+    r"\b(?:\d+(?:\.\d+)?%?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
+    r"sixty|seventy|eighty|ninety|hundred|thousand|million)\b",
+    re.I,
+)
+
+
+def _alternative_figure(text: str) -> bool:
+    """True when the claim offers two quantities as alternatives, such as one question or fifty."""
+    folded = f" {text.casefold()} "
+    return " or " in folded and len(_FIGURE_NUMBER.findall(text)) >= 2
+
+
+def _figures_from_claims(figures: list, claims: list, spans_by_id: dict, names: tuple = ()) -> list:
+    """Keep stored figures, then list a confirmed figure claim the digest omitted."""
+    kept = [row for row in figures if isinstance(row, dict)]
+    listed = {row.get("span_id") for row in kept if isinstance(row.get("span_id"), str)}
+    for claim in claims:
+        if not isinstance(claim, dict) or claim.get("kind") != "figure":
+            continue
+        # Bugs vs Fixes
+        # Bug: The walkaway fill listed likely figure claims and variant ranges, so Overview showed an example count and "one question or fifty" as key figures.
+        # Fix: Fill only a confirmed figure claim, and skip a claim whose text offers alternative quantities.
+        if claim.get("confidence") != "confirmed":
+            continue
+        citations = [item for item in claim.get("citations") or [] if isinstance(item, dict)]
+        if not citations:
+            continue
+        citation = citations[0]
+        span_id = citation.get("span_id")
+        quote = citation.get("quote")
+        what = claim.get("text")
+        if not isinstance(span_id, str) or span_id in listed or span_id not in spans_by_id:
+            continue
+        if not isinstance(quote, str) or not quote.strip() or not isinstance(what, str) or not what.strip():
+            continue
+        if _alternative_figure(what):
+            continue
+        span = spans_by_id.get(span_id) if isinstance(spans_by_id.get(span_id), dict) else {}
+        start_ms = citation.get("start_ms")
+        if not _ints(start_ms):
+            start_ms = span.get("start_ms") if isinstance(span, dict) else None
+        row = {"value": quote.strip(), "what": what.strip(), "span_id": span_id, "start_ms": start_ms}
+        if not _unleak_row(row, names):
+            continue
+        kept.append(row)
+        listed.add(span_id)
+    kept.sort(key=lambda row: (row.get("start_ms") is None, row.get("start_ms") or 0))
+    return kept
+
+
+def _summary_from_figures(summary: list, figures: list, claims: list) -> list:
+    """Name walkaway figures in the summary when the digest omitted them."""
+    rows = [row for row in summary if isinstance(row, dict)]
+    # Bugs vs Fixes
+    # Bug: The digest prompt asks the summary to name the most important figures, but a stored summary can omit every confirmed walkaway figure, so Overview never states those quantities.
+    # Fix: After figures are kept, append one summary sentence from figure labels whose value and label are absent from the summary. Cite those figure spans.
+    if not rows or len(rows) >= 6 or not figures:
+        return rows
+    blob = " ".join(str(row.get("text") or "") for row in rows).casefold()
+    missing = []
+    for figure in figures:
+        if not isinstance(figure, dict):
+            continue
+        what = figure.get("what")
+        value = figure.get("value")
+        span_id = figure.get("span_id")
+        if not isinstance(what, str) or not what.strip() or not isinstance(span_id, str):
+            continue
+        if what.casefold() in blob or (isinstance(value, str) and value.strip() and value.casefold() in blob):
+            continue
+        missing.append(figure)
+    if not missing:
+        return rows
+    claim_ids: list[str] = []
+    for figure in missing:
+        span_id = figure.get("span_id")
+        for claim in claims:
+            if not isinstance(claim, dict) or claim.get("kind") != "figure":
+                continue
+            citations = [item for item in claim.get("citations") or [] if isinstance(item, dict)]
+            if not any(item.get("span_id") == span_id for item in citations):
+                continue
+            claim_id = claim.get("claim_id")
+            if isinstance(claim_id, str) and claim_id and claim_id not in claim_ids:
+                claim_ids.append(claim_id)
+    start_ms = missing[0].get("start_ms")
+    rows.append(
+        {
+            "text": " ".join(str(figure.get("what")).strip() for figure in missing),
+            "span_ids": [figure["span_id"] for figure in missing],
+            "claim_ids": claim_ids,
+            "basis": "confirmed",
+            "start_ms": start_ms if _ints(start_ms) else None,
+        }
+    )
+    return rows
+
+
+def _digest(value: object, spans_by_id: dict, claims: list | None = None) -> dict | None:
     """Re-check the worker's grounded digest against this meeting's spans before anyone reads it.
 
     An item whose citations no longer resolve (for example after a span was removed) is dropped,
@@ -930,13 +1209,42 @@ def _digest(value: object, spans_by_id: dict) -> dict | None:
     for key in _DIGEST_LISTS:
         rows = value.get(key) if isinstance(value.get(key), list) else []
         out[key] = [row for row in (dict(item) for item in rows if isinstance(item, dict) and cited(item)) if _unleak_row(row, names)]
+    # Bugs vs Fixes
+    # Bug: A stored digest can omit key figures even when this graph already publishes a confirmed or likely figure claim, so Overview hides quantities Evidence already shows.
+    # Fix: After stored figures are rechecked, append a figure for each confirmed figure claim whose span is not already listed.
+    out["key_figures"] = _figures_from_claims(out.get("key_figures") or [], claims or [], spans_by_id, names)
+    out["summary"] = _summary_from_figures(out.get("summary") or [], out["key_figures"], claims or [])
     for row in out.get("actions") or []:
         cited_spans = [spans_by_id[i] for i in listed(row.get("span_ids")) if isinstance(i, str) and isinstance(spans_by_id.get(i), dict)]
         heard = {sp.get("speaker_hypothesis_id") for sp in cited_spans if sp.get("speaker_hypothesis_id")}
-        if row.get("assignee") and not (isinstance(row["assignee"], str) and row["assignee"] in heard):
-            promised = any(_PROMISE.search(str(sp.get("text") or sp.get("raw_text") or "")) for sp in cited_spans)
-            row["assignee"] = next(iter(heard)) if len(heard) == 1 and promised else None
+        # Bugs vs Fixes
+        # Bug: A stored owner who spoke a cited line stayed named even when several voices
+        # were cited and that owner never promised; a unique "i can" match could then
+        # name the requester.
+        # Fix: Several cited voices keep an owner only when that named voice promised.
+        # A missing owner is filled only when one voice spoke and a promise was heard.
+        promised_voices = {
+            sp.get("speaker_hypothesis_id")
+            for sp in cited_spans
+            if sp.get("speaker_hypothesis_id") and _PROMISE.search(str(sp.get("text") or sp.get("raw_text") or ""))
+        }
+        promised = any(_PROMISE.search(str(sp.get("text") or sp.get("raw_text") or "")) for sp in cited_spans)
+        assignee = row.get("assignee") if isinstance(row.get("assignee"), str) and row.get("assignee") in heard else None
+        if assignee and len(heard) > 1 and assignee not in promised_voices:
+            assignee = None
+        if assignee is None and len(heard) == 1 and promised:
+            assignee = next(iter(heard))
+        row["assignee"] = assignee
     out["decisions"] = [row for row in out.get("decisions") or [] if not _HISTORY.match(str(row.get("statement") or ""))]
+    for row in out.get("decisions") or []:
+        cited_spans = [spans_by_id[i] for i in listed(row.get("span_ids")) if isinstance(i, str) and isinstance(spans_by_id.get(i), dict)]
+        heard = {sp.get("speaker_hypothesis_id") for sp in cited_spans if sp.get("speaker_hypothesis_id")}
+        # Bugs vs Fixes
+        # Bug: A stored decided_by stayed named when several voices spoke the cited lines,
+        # including a bystander who did not decide.
+        # Fix: Keep decided_by only when one voice spoke the cited lines.
+        if len(heard) != 1:
+            row["decided_by"] = None
     # A reply citing a line that is no longer on this graph loses the reply, not the question.
     for row in out.get("open_questions") or []:
         reply = row.get("answer_span_id")

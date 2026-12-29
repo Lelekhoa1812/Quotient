@@ -98,6 +98,22 @@ def test_glm_gets_low_reasoning_effort_when_thinking_is_off():
     assert body["reasoning_effort"] == "low" and body["response_format"] == {"type": "json_object"}
 
 
+def test_a_frame_request_keeps_the_jpeg_on_nim():
+    body = build_body(
+        request(
+            input=[
+                {"role": "system", "content": [{"type": "input_text", "text": "Read the frame."}]},
+                {"role": "user", "content": [{"type": "input_image", "image_url": "data:image/jpeg;base64,abc"}]},
+            ]
+        ),
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        response_format="schema",
+    )
+    user = body["messages"][-1]
+    assert user["role"] == "user"
+    assert user["content"] == [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,abc"}}]
+
+
 def test_tools_use_the_openai_function_shape_and_drop_the_schema_format():
     tools = [{"name": "open_spans", "description": "d", "parameters": {"type": "object", "properties": {}}}]
     body = build_body(request(tools=tools), "m", response_format="schema")
@@ -113,6 +129,21 @@ def test_response_is_cleaned_of_thinking_and_fences():
 def test_tool_calls_are_parsed_with_json_arguments():
     parsed = parse_response({"choices": [{"message": {"content": None, "tool_calls": [{"function": {"name": "open_spans", "arguments": "{\"ids\": [\"a\"]}"}}]}}]})
     assert parsed["tool_calls"] == [{"name": "open_spans", "arguments": {"ids": ["a"]}}]
+
+
+def test_a_nim_429_then_success_is_retried_instead_of_exhausting(monkeypatch):
+    import pytest
+    from errors import NotInvocable
+
+    monkeypatch.setattr("bedrock.nim.COOLDOWN_DEFAULT_SECONDS", 0.01)
+    net = Script((429, b"{}"), reply('{"claims": []}'))
+    try:
+        out = NimTransport(keys=["nvapi-a"], opener=net).respond(request(fallback_models=[]))
+    except NotInvocable as exc:
+        pytest.fail(f"429 exhausted instead of retrying: {exc}")
+    assert out["output_text"] == '{"claims": []}'
+    assert len(net.seen) == 2
+    assert net.seen[0]["body"]["model"] == net.seen[1]["body"]["model"]
 
 
 def test_a_rate_limited_key_is_skipped_and_the_next_key_answers():
@@ -165,6 +196,86 @@ def test_when_nothing_answers_the_error_names_exhaustion_and_never_the_key():
     assert "nim-exhausted" in raised.value.code and "nvapi-secret-1" not in str(raised.value)
 
 
+def test_a_cancelled_nim_call_closes_the_http_call_already_in_flight(monkeypatch):
+    import socket
+    import threading
+    import time
+
+    from bedrock import nim
+    from errors import AnalysisCancelled
+
+    disconnected = threading.Event()
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def hold():
+        conn, _ = server.accept()
+        conn.settimeout(0.1)
+        idle = time.monotonic() + 0.3
+        while time.monotonic() < idle:
+            try:
+                chunk = conn.recv(65536)
+                if chunk == b"":
+                    disconnected.set()
+                    conn.close()
+                    return
+                idle = time.monotonic() + 0.3
+            except socket.timeout:
+                continue
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                if conn.recv(1) == b"":
+                    disconnected.set()
+                    break
+            except socket.timeout:
+                continue
+        conn.close()
+
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    monkeypatch.setattr(nim, "BASE_URL", f"http://127.0.0.1:{port}")
+    began = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        NimTransport(keys=["nvapi-test"]).respond(request(), should_stop=lambda: time.monotonic() - began > 0.2)
+    assert time.monotonic() - began < 1.0
+    assert disconnected.wait(1)
+    holder.join(2)
+    server.close()
+
+
+def test_a_cancelled_nim_call_does_not_wait_out_the_rate_window():
+    import time
+    from collections import deque
+
+    from errors import AnalysisCancelled
+
+    nim.reset_keys_for_tests()
+    nim._STATE.sent["nvapi-test"] = deque([time.monotonic()] * nim.PER_KEY_PER_MINUTE)
+    began = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        NimTransport(keys=["nvapi-test"], opener=lambda _request: (200, b'{"choices":[{"message":{"content":"{\\"claims\\":[]}"}}]}')).respond(
+            request(), should_stop=lambda: time.monotonic() - began > 0.2
+        )
+    assert time.monotonic() - began < 1.0
+    nim.reset_keys_for_tests()
+
+
+def test_a_nim_reply_still_honours_cancel():
+    from errors import AnalysisCancelled
+
+    stop = {"on": False}
+
+    def opener(_request):
+        stop["on"] = True
+        return 200, b'{"choices":[{"message":{"content":"{\\"claims\\":[]}"},"finish_reason":"stop"}]}'
+
+    with pytest.raises(AnalysisCancelled):
+        NimTransport(keys=["nvapi-a"], opener=opener).respond(request(), should_stop=lambda: stop["on"])
+
+
 def test_no_keys_is_a_clear_error():
     with pytest.raises(NimUnavailable):
         NimTransport(keys=[]).respond(request())
@@ -199,7 +310,7 @@ def test_overrides_only_accept_known_roles_and_proven_models():
     assert provider.clean_overrides({"slm": "poolside/laguna-xs-2.1", "llm": "evil/model", "x": "poolside/laguna-xs-2.1"}) == {"slm": "poolside/laguna-xs-2.1"}
     plans = provider.plans("nim", {"slm": "poolside/laguna-xs-2.1"})
     assert plans["slm"].model == "poolside/laguna-xs-2.1" and "poolside/laguna-xs-2.1" not in plans["slm"].fallbacks
-    assert plans["slm"].fallbacks[0] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert plans["slm"].fallbacks[0] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 
 def test_provider_names_are_normalised():
@@ -218,7 +329,7 @@ def test_reasoner_sends_nim_requests_with_the_plan(monkeypatch):
 
     reasoner = Reasoner(registry(), Fake(), plans=provider.plans("nim"))
     reasoner.complete(prompt_id="meeting.claim.v1", role="slm", payload={"span_window": [], "proper_nouns": []})
-    assert seen and seen[0]["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert seen and seen[0]["model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
     assert seen[0]["thinking"] is False and seen[0]["fallback_models"]
     assert seen[0]["max_output_tokens"] == provider.plans("nim")["slm"].max_output_tokens
 

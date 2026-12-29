@@ -1,6 +1,6 @@
 # Motivation vs Logic
-# Motivation: The staging load balancer was serving only the API, so a browser
-# request for / received Starlette's "Not Found".
+# Motivation: CloudFront routes browser requests for / to the portal Lambda.
+# The API Lambda serves /mcp, /v1, /health, /warmup, and /.well-known.
 # Logic: Production Next server on port 3000, linux/arm64, built from the
 # repo root: docker build -f apps/web/Dockerfile .
 

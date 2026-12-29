@@ -252,3 +252,87 @@ def test_parse_date_formats():
     assert parse_date("10/11/2026") == "2026-11-10"
     assert parse_date("sometime soon") is None
     assert parse_date("31 Feb 2026") is None
+
+
+def test_a_cancelled_html_transcript_is_not_waited_out(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from errors import AnalysisCancelled
+
+    fake = tmp_path / "python"
+    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("QUOTIENT_CONTEXT_PYTHON", str(fake))
+    path = write(tmp_path, "call.html", "<html><body><p>Maya: We ship in March.</p></body></html>")
+    stop = {"on": False}
+    outcome: dict = {}
+
+    def run():
+        try:
+            parse_transcript(path, should_stop=lambda: stop["on"])
+        except AnalysisCancelled as exc:
+            outcome["exc"] = exc
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    time.sleep(0.3)
+    started = time.monotonic()
+    stop["on"] = True
+    worker.join(5)
+    assert isinstance(outcome.get("exc"), AnalysisCancelled)
+    assert time.monotonic() - started < 5
+
+
+def test_a_plain_transcript_read_still_honours_cancel(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from errors import AnalysisCancelled
+
+    path = write(tmp_path, "call.txt", "Maya: We ship in March.\nJon: I can own the budget paper by Friday.\n")
+    stop = {"on": False}
+    original = Path.read_bytes
+
+    def read_and_stop(self):
+        data = original(self)
+        if self == path:
+            stop["on"] = True
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_and_stop)
+    with pytest.raises(AnalysisCancelled):
+        parse_transcript(path, should_stop=lambda: stop["on"])
+
+
+def test_a_transcript_parse_still_honours_cancel(tmp_path, monkeypatch):
+    from errors import AnalysisCancelled
+    from transcript import parse as parse_mod
+
+    path = write(tmp_path, "call.txt", "Maya: We ship in March.\nJon: I can own the budget paper by Friday.\n")
+    stop = {"on": False}
+    original = parse_mod.parse_text
+
+    def parse_and_stop(text):
+        stop["on"] = True
+        return original(text)
+
+    monkeypatch.setattr(parse_mod, "parse_text", parse_and_stop)
+    with pytest.raises(AnalysisCancelled):
+        parse_transcript(path, should_stop=lambda: stop["on"])
+
+
+def test_assemble_transcript_still_honours_cancel_after_spans(tmp_path, monkeypatch):
+    from errors import AnalysisCancelled
+    from transcript import ingest as ingest_mod
+
+    path = write(tmp_path, "call.txt", "Maya: We ship in March.\nJon: I can own the budget paper by Friday.\n")
+    stop = {"on": False}
+    original = ingest_mod.Ledger
+
+    def ledger_and_stop(*args, **kwargs):
+        stop["on"] = True
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ingest_mod, "Ledger", ledger_and_stop)
+    with pytest.raises(AnalysisCancelled):
+        assemble_transcript(path, "gap61", should_stop=lambda: stop["on"])

@@ -166,7 +166,7 @@ export function speakerName(label: string | null | undefined, hypothesisId: stri
 export function voiceNames(
   spans: { speaker_hypothesis_id: string | null; speaker_label: string | null; speaker_display?: string | null }[],
   named: { id: string; name: string; role: string | null }[] = [],
-  identities: Record<string, { name: string }> = {},
+  identities: Record<string, { name: string; merged?: string[] }> = {},
 ): Map<string, string> {
   const names = new Map<string, string>();
   const title = (name: string) => (name === name.toLowerCase() ? name.replace(/\b\p{L}/gu, (letter) => letter.toUpperCase()) : name);
@@ -175,7 +175,15 @@ export function voiceNames(
     names.set(speaker.id, speaker.role ? `${shown} (${speaker.role})` : shown);
   }
   for (const [voice, identity] of Object.entries(identities)) {
-    if (identity.name.trim()) names.set(voice, title(identity.name.trim()));
+    if (!identity.name.trim()) continue;
+    const shown = title(identity.name.trim());
+    names.set(voice, shown);
+    // Bugs vs Fixes
+    // Bug: Fusion keeps the named voice and lists the merged-away ids, but claim text still says those ids, so Evidence shows Speaker N.
+    // Fix: Give each merged-away id the kept person's name.
+    for (const other of identity.merged ?? []) {
+      if (other.trim()) names.set(other, shown);
+    }
   }
   for (const span of spans) {
     if (span.speaker_hypothesis_id && span.speaker_display?.trim()) {
@@ -197,12 +205,28 @@ export function voiceNames(
  * the transcript gave one, "the speaker" when the recording has a single voice, else "Speaker N".
  */
 export function readable(text: string, names: Map<string, string>, voices: number): string {
-  return text.replace(/\bspk_(\d+)\b/gi, (_match, digits: string) => {
+  const named = text.replace(/\bspk_(\d+)\b/gi, (_match, digits: string) => {
     const id = `spk_${digits}`;
-    const named = names.get(id);
-    if (named) return named;
+    const label = names.get(id);
+    if (label) return label;
     return voices <= 1 ? "the speaker" : `Speaker ${Number(digits) + 1}`;
   });
+  // Bugs vs Fixes
+  // Bug: After a voice id becomes a name, analysis wording still says "Speaker hypothesis Liam Le" or "Speaker Bill Kollatos".
+  // Fix: Drop that prefix once the person is named, and collapse "Speaker hypothesis Speaker N" to "Speaker N".
+  return plainSpeaker(named, names, voices);
+}
+
+function plainSpeaker(text: string, names: Map<string, string>, voices: number): string {
+  let out = text;
+  const labels = new Set(names.values());
+  if (voices <= 1) labels.add("the speaker");
+  for (const label of labels) {
+    if (!label.trim()) continue;
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`\\bSpeaker(?:\\s+hypothesis)?\\s+${escaped}(?![\\p{L}\\p{N}_])`, "giu"), label);
+  }
+  return out.replace(/\bSpeaker hypothesis (Speaker \d+)\b/gi, "$1");
 }
 
 /** Duration in ms as m:ss or h:mm:ss, or "1 min 20 s" for prose. */
@@ -227,16 +251,48 @@ export function countText(value: number): string {
 
 const SERVER_SENTENCES = new Set([
   "The analysis service did not accept this computer's sign-in. Sign in to AWS again, then start the analysis again.",
+  "The analysis service did not accept this computer's key. Check the key in Settings, then start the analysis again.",
+  "The analysis contracts are not available on this server. Please try again later.",
+  "This meeting is too large for one analysis pass. Remove some reference documents, then start the analysis again.",
+  "The analysis service is not configured correctly on this server.",
+  "The analysis service is busy. Wait a minute, then start the analysis again.",
+  "The analysis service is temporarily unavailable. Wait a few minutes, then start the analysis again.",
+  "The analysis did not finish every required pass. Start the analysis again.",
+  "The analysis opened evidence that does not belong to this meeting. Start the analysis again.",
+  "The analysis output did not match the required format. Start the analysis again.",
   "The analysis was interrupted too many times. Please upload the recording again.",
   "The recording could not be found.",
+  "The recording could not be read from storage. Please try again.",
+  "The recording could not be stored. Please try again.",
+  "Storage is not set up on this server. Please try again later.",
+  "Meeting not found.",
+  "Too many requests. Wait a minute and try again.",
   "This file is not a readable audio or video recording.",
   "This recording has no audio, so there is nothing to transcribe.",
+  "This recording is empty, so there is nothing to transcribe.",
+  "No speech could be transcribed from this recording. Check that it has clear audio and try again.",
+  "The picture analysis did not finish. Start the analysis again.",
+  "This AWS account has reached its spending cap for the analysis service. Raise the budget, or wait for it to reset, then start the analysis again.",
+  "The analysis published a claim that still needs review. Start the analysis again.",
   "The analysis service declined this recording.",
   "The analysis took too long and was stopped. Please try again.",
   "The analysis could not be completed. Please try again.",
   // Transcript files: the worker's own sentences about a file it could not read.
-  "NVIDIA NIM is not set up on this server. Choose AWS Bedrock in Settings, or add the NIM keys.",
-  "NVIDIA NIM did not answer after trying every model and key. Try again, or switch to AWS Bedrock in Settings.",
+  "NVIDIA NIM is not set up on this server. Add the NIM keys, or choose another family in Settings.",
+  "AWS Bedrock is not set up on this server. Sign in to AWS, or choose another service in Settings.",
+  "NVIDIA NIM did not answer after trying every model and key. Try again, or choose another family in Settings.",
+  "Amazon Sonic is not used on this server. Choose Fish Audio in Settings, or add its keys.",
+  "The analysis model is not available on this account. Choose another service in Settings, then start the analysis again.",
+  "The analysis model is not ready yet. Wait a few minutes, then start the analysis again.",
+  "Fish Audio is not set up on this server. Add the Fish Audio key in Settings, or choose another transcription service.",
+  "ElevenLabs is not set up on this server. Add the ElevenLabs key in Settings, or choose another transcription service.",
+  "Groq is not set up on this server. Add the Groq key in Settings, or choose another family in Settings.",
+  "OpenRouter is not set up on this server. Add the OpenRouter key in Settings, or choose another family in Settings.",
+  "The chosen analysis service has no model configured. Choose another service in Settings.",
+  "Fish Audio did not answer after trying every key. Try again, or choose another transcription service in Settings.",
+  "ElevenLabs did not answer after trying every key. Try again, or choose another transcription service in Settings.",
+  "Groq did not answer after trying every model and key. Try again, or choose another family in Settings.",
+  "OpenRouter did not answer after trying every model and key. Try again, or choose another family in Settings.",
   "This Word file could not be read. It may be damaged or password-protected.",
   "This Word file could not be read. It may be damaged.",
   "This Word file could not be read. It may be damaged or too large.",
@@ -248,6 +304,7 @@ const SERVER_SENTENCES = new Set([
   "Upload an audio or video recording, or a transcript (SRT, VTT, TXT, MD, DOCX, PDF).",
   "The transcript is larger than 50 MB.",
   "The recording is larger than 5 GB.",
+  "This file is larger than the upload limit.",
   "No readable text was found in this file.",
   "No caption cues were found in this file.",
   "No spoken or written content was found in this file.",
@@ -264,6 +321,7 @@ const KNOWN_ERRORS: [RegExp, string][] = [
   [/validationException|SchemaRejected|schema/i, "The analysis could not be completed. Please try again."],
   [/timeout|timed out/i, "The analysis took too long. Please try again."],
   [/not on disk|not found|404/i, "The recording could not be found."],
+  [/too many requests/i, "Too many requests. Wait a minute and try again."],
 ];
 
 /** User-safe sentence for a server failure; the raw text stays in logs. */

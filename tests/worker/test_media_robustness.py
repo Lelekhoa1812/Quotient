@@ -41,6 +41,64 @@ def test_diarizer_output_that_is_not_an_object_or_has_bad_rows_never_crashes(mon
     assert _run_with_output(monkeypatch, json.dumps({"turns": rows})) == [(0, 1000, "spk_0")]
 
 
+def test_a_diarizer_read_still_honours_cancel(monkeypatch):
+    from pathlib import Path
+
+    from errors import AnalysisCancelled
+
+    stop = {"on": False}
+    original = Path.read_text
+
+    def read_and_stop(self, *args, **kwargs):
+        text = original(self, *args, **kwargs)
+        if self.name == "turns.json":
+            stop["on"] = True
+        return text
+
+    monkeypatch.setattr(Path, "read_text", read_and_stop)
+    monkeypatch.setenv("HF_TOKEN", "x")
+    monkeypatch.setattr(diarize, "_python", lambda: "/bin/true")
+    monkeypatch.setattr(
+        diarize.subprocess,
+        "Popen",
+        lambda command, **kwargs: _FakeProcess(command, json.dumps({"turns": [[0, 1000, "spk_0"]]})),
+    )
+    with pytest.raises(AnalysisCancelled):
+        diarize.diarize_pcm(b"\x00\x00" * 16000, should_stop=lambda: stop["on"])
+
+
+def test_a_cancelled_diarizer_is_not_treated_as_missing_speakers(tmp_path, monkeypatch):
+    import time
+
+    from errors import AnalysisCancelled
+
+    fake = tmp_path / "python"
+    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("HF_TOKEN", "x")
+    monkeypatch.setattr(diarize, "_python", lambda: str(fake))
+    started = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        diarize.diarize_pcm(b"\x00\x00" * 16000, timeout_s=120, should_stop=lambda: True)
+    assert time.monotonic() - started < 20
+
+
+def test_a_cancelled_diarizer_does_not_wait_out_the_poll(tmp_path, monkeypatch):
+    import time
+
+    from errors import AnalysisCancelled
+
+    fake = tmp_path / "python"
+    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("HF_TOKEN", "x")
+    monkeypatch.setattr(diarize, "_python", lambda: str(fake))
+    started = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        diarize.diarize_pcm(b"\x00\x00" * 16000, timeout_s=120, should_stop=lambda: True)
+    assert time.monotonic() - started < 0.5
+
+
 def test_a_cancelled_meeting_stops_the_diarizer_and_everything_it_started(tmp_path, monkeypatch):
     import os
     import time
@@ -52,9 +110,11 @@ def test_a_cancelled_meeting_stops_the_diarizer_and_everything_it_started(tmp_pa
     monkeypatch.setenv("HF_TOKEN", "x")
     monkeypatch.setattr(diarize, "_python", lambda: str(fake))
     started = time.monotonic()
-    stops = iter([False, False, True])
-    result = diarize.diarize_pcm(b"\x00\x00" * 16000, timeout_s=120, should_stop=lambda: next(stops, True))
-    assert result is None and time.monotonic() - started < 20  # it did not run to the end of its 60 seconds
+    from errors import AnalysisCancelled
+
+    with pytest.raises(AnalysisCancelled):
+        diarize.diarize_pcm(b"\x00\x00" * 16000, timeout_s=120, should_stop=marker.is_file)
+    assert time.monotonic() - started < 20  # it did not run to the end of its 60 seconds
     time.sleep(0.3)
     with pytest.raises(ProcessLookupError):
         os.kill(int(marker.read_text()), 0)  # the background child went with it

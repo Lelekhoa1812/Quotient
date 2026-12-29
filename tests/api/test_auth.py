@@ -12,7 +12,7 @@ from quotient.auth.context import CognitoVerifier
 from quotient.app import create_app
 from quotient.worker.memory import MemoryPort
 
-from conftest import base_headers
+from conftest import base_headers, open_session, rpc
 
 
 ISSUER = "https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_test"
@@ -376,3 +376,135 @@ def test_post_mcp_accepts_application_json_or_wildcard():
 
         res_wildcard = client.post("/mcp", headers={"Accept": "*/*"}, json=init_body)
         assert res_wildcard.status_code == 200
+
+
+def test_mcp_tools_call_is_rate_limited_per_subject():
+    app = create_app(auth_bypass=True, port=MemoryPort(), environ={"QUOTIENT_RATE_LIMIT": "2"})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        body = {"name": "get_meeting", "arguments": {"meeting_id": "missing"}}
+        first = rpc(client, headers, "tools/call", body, req_id=2)
+        second = rpc(client, headers, "tools/call", body, req_id=3)
+        assert "result" in first and "result" in second
+        limited = client.post(
+            "/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": body},
+        )
+        assert limited.status_code == 429
+        assert limited.headers.get("retry-after") == "60"
+
+
+def test_mcp_resources_read_is_rate_limited_per_subject():
+    port = MemoryPort()
+    meeting_id = port.submit(
+        subject="local-dev",
+        object_key="derivatives/a.mp4",
+        context_names=(),
+        idempotency_key=None,
+    )
+    app = create_app(auth_bypass=True, port=port, environ={"QUOTIENT_RATE_LIMIT": "2"})
+    with TestClient(app) as client:
+        headers = open_session(client)
+        params = {"uri": f"quotient://meetings/{meeting_id}/graph"}
+        first = rpc(client, headers, "resources/read", params, req_id=2)
+        second = rpc(client, headers, "resources/read", params, req_id=3)
+        assert "result" in first and "result" in second
+        limited = client.post(
+            "/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": params},
+        )
+        assert limited.status_code == 429
+        assert limited.headers.get("retry-after") == "60"
+
+
+def test_a_slow_jwks_fetch_does_not_stall_health():
+    import socket
+    import threading
+
+    import uvicorn
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+    started = threading.Event()
+
+    class SlowJwks:
+        def get_signing_key_from_jwt(self, token):
+            del token
+            started.set()
+            time.sleep(1.5)
+            return SimpleNamespace(key=public_key)
+
+    app = create_app(
+        verifier=CognitoVerifier(
+            issuer=ISSUER,
+            resource_url=RESOURCE,
+            client_ids=frozenset({CLIENT_ID}),
+            jwks_client=SlowJwks(),
+        ),
+        port=MemoryPort(),
+        environ={"QUOTIENT_RESOURCE_URL": RESOURCE},
+    )
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(50):
+        if server.started:
+            break
+        time.sleep(0.05)
+    assert server.started
+    token = signed_token(private_key)
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+
+    import json
+    import urllib.request
+
+    def post_mcp():
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/mcp",
+            data=json.dumps(initialize).encode(),
+            headers={**base_headers(), "Authorization": f"Bearer {token}"},
+            method="POST",
+        )
+        urllib.request.urlopen(request, timeout=5).read()
+
+    worker = threading.Thread(target=post_mcp, daemon=True)
+    worker.start()
+    assert started.wait(2)
+    began = time.monotonic()
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as health:
+        status = health.status
+    elapsed = time.monotonic() - began
+    worker.join(3)
+    server.should_exit = True
+    thread.join(3)
+    assert status == 200
+    assert elapsed < 0.5
+
+
+def test_default_rate_limit_allows_two_reads_of_a_long_meeting():
+    # Kollab stores 2906 spans. read_graph pages 50 rows, so one open is
+    # get_meeting plus 59 pages. Two opens fill a 120-call window, so a reload
+    # in the same minute must still be allowed.
+    from quotient.limit import RateLimit
+
+    limiter = RateLimit({})
+    pages = (2906 + 49) // 50
+    needed = 2 * (1 + pages)
+    for index in range(needed):
+        assert limiter.allow("local-dev"), index
+    assert limiter.allow("local-dev")

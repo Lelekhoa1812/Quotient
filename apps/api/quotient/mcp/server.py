@@ -181,7 +181,7 @@ def mcp_routes(runtime: object) -> list:
 
 
 async def _post(request: Request, runtime: object) -> Response:
-    auth = _authorize(request, runtime)
+    auth = await _authorize(request, runtime)
     if isinstance(auth, Response):
         return auth
     origin = _origin(request, runtime)
@@ -229,6 +229,15 @@ async def _post(request: Request, runtime: object) -> Response:
         return _empty(session)
     if not session.ready and payload.get("method") != "ping":
         return _json(error(INVALID_REQUEST, "Server session is not initialized", payload.get("id")), session=session)
+    if payload.get("method") in {"tools/call", "resources/read"}:
+        # Bugs vs Fixes
+        # Bug: resources/read can return a whole meeting graph, and that path skipped the per-subject ceiling that tools/call already has.
+        # Fix: count resources/read in the same minute window, and answer 429 with Retry-After when the ceiling is hit.
+        limiter = getattr(runtime, "rate", None)
+        if limiter is not None and not limiter.allow(session.auth.subject):
+            limited = _json(error(INVALID_REQUEST, "Too many requests.", payload.get("id")), status=429, session=session)
+            limited.headers["Retry-After"] = "60"
+            return limited
     await asyncio.sleep(0)
     try:
         message = await _dispatch(payload, session, runtime)
@@ -242,7 +251,7 @@ async def _post(request: Request, runtime: object) -> Response:
 
 
 async def _get(request: Request, runtime: object) -> Response:
-    auth = _authorize(request, runtime)
+    auth = await _authorize(request, runtime)
     if isinstance(auth, Response):
         return auth
     origin = _origin(request, runtime)
@@ -288,7 +297,7 @@ async def _get(request: Request, runtime: object) -> Response:
 
 
 async def _delete(request: Request, runtime: object) -> Response:
-    auth = _authorize(request, runtime)
+    auth = await _authorize(request, runtime)
     if isinstance(auth, Response):
         return auth
     session = _session(request, runtime, auth)
@@ -597,7 +606,7 @@ _PORTAL_CLIENT = "quotient-portal"
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
-def _authorize(request: Request, runtime: object) -> AuthContext | Response:
+async def _authorize(request: Request, runtime: object) -> AuthContext | Response:
     settings = runtime.settings  # type: ignore[attr-defined]
     if settings.auth_bypass:
         return local_context()
@@ -618,7 +627,10 @@ def _authorize(request: Request, runtime: object) -> AuthContext | Response:
                 scopes=frozenset({settings.oauth_scope}),
             )
         return _unauthorized(settings, error_code=None)
-    context = runtime.verifier.verify(token)  # type: ignore[attr-defined]
+    # Bugs vs Fixes
+    # Bug: key-set lookup runs on the request loop, so one slow identity provider stalls every other request.
+    # Fix: verify the token on a worker thread and keep the loop free for health and other calls.
+    context = await asyncio.to_thread(runtime.verifier.verify, token)  # type: ignore[attr-defined]
     if context is None:
         return _unauthorized(settings, error_code="invalid_token")
     if not context.allows(settings.oauth_scope):

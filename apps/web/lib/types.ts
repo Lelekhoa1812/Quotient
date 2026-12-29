@@ -226,7 +226,10 @@ export type VideoObservation = {
 export type TranscriptGap = { id: string; spanIds: string[]; reason: string };
 
 /** Which model family ran the text analysis. */
-export type ModelProvider = "bedrock" | "nim";
+export type ModelProvider = "bedrock" | "nim" | "groq" | "openrouter";
+
+/** Which service transcribed a recording. */
+export type SpeechProvider = "sonic" | "fish" | "elevenlabs";
 
 /** What a meeting was made from when it is a transcript; null for a recording. */
 export type MeetingSource = {

@@ -472,6 +472,23 @@ def fuse_identities_model(
                         if (keep, other) not in merges_list:
                             merges_list.append((keep, other))
         except Exception as exc:
+            from errors import AnalysisCancelled
+
+            # Bugs vs Fixes
+            # Bug: A cancelled identity fusion is treated as a model miss, so projection still finishes the meeting.
+            # Fix: Let AnalysisCancelled leave the fusion path unchanged.
+            if isinstance(exc, AnalysisCancelled):
+                raise
+            from errors import NotInvocable
+            from bedrock.chat import ChatUnavailable
+            from bedrock.nim import NimUnavailable
+            from bedrock.wire import BedrockUnavailable
+
+            # Bugs vs Fixes
+            # Bug: Missing identity-model access is treated as a fusion miss, so projection still finishes the meeting.
+            # Fix: Let NotInvocable, ChatUnavailable, NimUnavailable, and BedrockUnavailable leave the fusion path unchanged.
+            if isinstance(exc, (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable)):
+                raise
             import sys
             print(f"identity model fusion fallback: {type(exc).__name__}", file=sys.stderr, flush=True)
 

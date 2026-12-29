@@ -1,9 +1,10 @@
 # Motivation vs Logic
 # Motivation: Split data-plane credentials so the chart sandbox cannot call
 # Bedrock or write outside its prefix, and so model invokes stay on the locked
-# profiles. The meeting loop still runs inside the API process, so the API
-# role needs those same invokes or every recording fails at the first model call.
-# Logic: Three ECS task roles. Tokyo InvokeModel and
+# profiles. Local analysis still runs inside the API process. Staging analysis
+# runs on the worker Lambda or a one-off Fargate task, so the worker role needs
+# those same invokes or every recording fails at the first model call.
+# Logic: Three roles assumed by Lambda and the retained Fargate tasks. Tokyo InvokeModel and
 # InvokeModelWithBidirectionalStream exist only on
 # amazon.nova-2-5-sonic. Sydney InvokeModel and InvokeModelWithResponseStream
 # cover the Pegasus profile, the Haiku profile, the Haiku fallback, and the

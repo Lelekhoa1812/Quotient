@@ -44,6 +44,7 @@ function counts(topic: Topic): string {
   if (topic.counts.open) parts.push(`${topic.counts.open} open`);
   if (topic.counts.actions) parts.push(plural(topic.counts.actions, "action"));
   if (topic.counts.ideas) parts.push(plural(topic.counts.ideas, "idea"));
+  if (topic.counts.figures) parts.push(plural(topic.counts.figures, "figure"));
   return parts.join(" · ");
 }
 
@@ -54,6 +55,7 @@ export function Storyline({
   onSetAll,
   onPlay,
   t,
+  unevaluated,
 }: {
   topics: Topic[];
   open: Set<number>;
@@ -62,6 +64,8 @@ export function Storyline({
   onPlay: (ms: number) => void;
   /** Replaces speaker ids in model text with the names the reader sees. */
   t: (value: string) => string;
+  /** Lenses the analysis did not finish; named so screens shown are not read as a finished visual check. */
+  unevaluated?: string;
 }) {
   const screens = topics.reduce((sum, topic) => sum + topic.counts.screens, 0);
   const allOpen = topics.every((topic) => open.has(topic.index));
@@ -76,6 +80,7 @@ export function Storyline({
           {allOpen ? "Collapse all" : "Expand all"}
         </button>
       </div>
+      {unevaluated ? <p className="q-faint">{unevaluated}</p> : null}
       <ol className="q-story-topics">
         {topics.map((topic) => {
           const isOpen = open.has(topic.index);

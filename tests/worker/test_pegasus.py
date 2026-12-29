@@ -72,6 +72,101 @@ def test_length_continuation_discards_the_partial_object():
     assert all(note.can_support_claim is False for note in result.notes)
 
 
+def test_a_length_continuation_past_the_ceiling_marks_the_scan_incomplete():
+    class AlwaysLength:
+        def invoke(self, *, model_id, region, body):
+            del model_id, region, body
+            return {"finishReason": "length", "message": '{"observations": ['}
+
+    client = PegasusClient(registry(), AlwaysLength(), continuation_ceiling=1)
+    parts = pack_scenes([(0, 5000)])
+    result = client.analyze(parts, lambda part: "s3://axion-meeting-staging-media/part0.mp4", "m")
+    assert result.incomplete is True
+    assert result.observations == []
+
+
+def test_cancelling_stops_remaining_pegasus_windows(monkeypatch):
+    from errors import AnalysisCancelled
+    from pegasus.parts import Part
+
+    monkeypatch.setenv("QUOTIENT_WORKERS", "1")
+    calls = {"n": 0}
+
+    class CountingTransport:
+        def invoke(self, *, model_id, region, body):
+            del model_id, region, body
+            calls["n"] += 1
+            return {"finishReason": "stop", "message": json.dumps({"observations": [], "notes": []})}
+
+    client = PegasusClient(registry(), CountingTransport())
+    parts = [Part(0, 0, 5000), Part(1, 5000, 10000)]
+    with pytest.raises(AnalysisCancelled):
+        client.analyze(
+            parts,
+            lambda part: "s3://axion-meeting-staging-media/part.mp4",
+            "m",
+            should_stop=lambda: calls["n"] >= 1,
+        )
+    assert calls["n"] == 1
+
+
+def test_a_pegasus_window_still_honours_cancel(monkeypatch):
+    from errors import AnalysisCancelled
+    from pegasus.parts import Part
+
+    monkeypatch.setenv("QUOTIENT_WORKERS", "1")
+    calls = {"n": 0}
+
+    class CountingTransport:
+        def invoke(self, *, model_id, region, body):
+            del model_id, region, body
+            calls["n"] += 1
+            return {
+                "finishReason": "stop",
+                "message": json.dumps(
+                    {"observations": [{"statement": "A slide is shown.", "start_ms": 0, "end_ms": 1000}], "notes": []}
+                ),
+            }
+
+    client = PegasusClient(registry(), CountingTransport())
+    with pytest.raises(AnalysisCancelled):
+        client.analyze(
+            [Part(0, 0, 5000)],
+            lambda part: "s3://axion-meeting-staging-media/part.mp4",
+            "m",
+            should_stop=lambda: calls["n"] >= 1,
+        )
+    assert calls["n"] == 1
+
+
+def test_cancelling_does_not_wait_for_the_pegasus_call_already_in_flight(monkeypatch):
+    import time
+
+    from errors import AnalysisCancelled
+    from pegasus.parts import Part
+
+    monkeypatch.setenv("QUOTIENT_WORKERS", "1")
+    started = {"at": 0.0}
+
+    class SlowTransport:
+        def invoke(self, *, model_id, region, body):
+            del model_id, region, body
+            started["at"] = time.monotonic()
+            time.sleep(2)
+            return {"finishReason": "stop", "message": json.dumps({"observations": [], "notes": []})}
+
+    client = PegasusClient(registry(), SlowTransport())
+    began = time.monotonic()
+    with pytest.raises(AnalysisCancelled):
+        client.analyze(
+            [Part(0, 0, 5000)],
+            lambda part: "s3://axion-meeting-staging-media/part.mp4",
+            "m",
+            should_stop=lambda: started["at"] > 0 and time.monotonic() - started["at"] > 0.2,
+        )
+    assert time.monotonic() - began < 1.0
+
+
 def test_output_budget_stays_inside_the_vendor_card_and_times_must_sit_inside_the_part():
     minute = 60_000
     assert pegasus_output_tokens(5_000) == 512
@@ -88,5 +183,23 @@ def test_output_budget_stays_inside_the_vendor_card_and_times_must_sit_inside_th
         classify_observations(
             {"observations": [{"statement": "late", "start_ms": 0, "end_ms": 5000}]},
             part,
+            "m",
+        )
+
+
+def test_missing_pegasus_access_is_not_stored_as_a_failed_window():
+    from errors import NotInvocable
+    from pegasus.parts import Part
+
+    class Denied:
+        def invoke(self, *, model_id, region, body):
+            del model_id, region, body
+            raise NotInvocable(PEGASUS_MODEL, "AccessDeniedException")
+
+    client = PegasusClient(registry(), Denied())
+    with pytest.raises(NotInvocable):
+        client.analyze(
+            [Part(0, 0, 5000)],
+            lambda part: "s3://axion-meeting-staging-media/part.mp4",
             "m",
         )

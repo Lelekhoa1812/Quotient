@@ -124,11 +124,11 @@ def docx_text(path: Path) -> str:
     return "\n".join(lines)
 
 
-def pdf_text(path: Path) -> str:
+def pdf_text(path: Path, should_stop=None) -> str:
     try:
         from pypdf import PdfReader
     except ImportError:
-        return _converted(path)
+        return _converted(path, should_stop=should_stop)
     try:
         reader = PdfReader(str(path))
         if reader.is_encrypted:
@@ -138,12 +138,20 @@ def pdf_text(path: Path) -> str:
                 raise TranscriptError("This PDF is password-protected.") from exc
         pages = []
         for index, page in enumerate(reader.pages):
+            if should_stop is not None and should_stop():
+                from errors import AnalysisCancelled
+
+                raise AnalysisCancelled()
             if index >= MAX_PDF_PAGES:
                 break
             pages.append(page.extract_text() or "")
     except TranscriptError:
         raise
     except Exception as exc:  # noqa: BLE001 - any parser failure is one unreadable file
+        from errors import AnalysisCancelled
+
+        if isinstance(exc, AnalysisCancelled):
+            raise
         raise TranscriptError("This PDF could not be read. It may be damaged.") from exc
     text = "\n".join(pages)
     if not text.strip():
@@ -151,28 +159,41 @@ def pdf_text(path: Path) -> str:
     return text
 
 
-def _converted(path: Path) -> str:
+def _converted(path: Path, should_stop=None) -> str:
     from context.convert import ConversionFailed, ConverterUnavailable, to_markdown
 
     try:
-        return to_markdown(path)[0]
+        return to_markdown(path, should_stop=should_stop)[0]
     except (ConversionFailed, ConverterUnavailable) as exc:
         raise TranscriptError(str(exc)) from exc
 
 
-def file_text(path: Path) -> str:
+def file_text(path: Path, should_stop=None) -> str:
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     extension = path.suffix.lower()
     if extension == ".docx":
-        return docx_text(path)
-    if extension == ".pdf":
-        return pdf_text(path)
-    if extension in {".html", ".htm"}:
-        return _converted(path)
-    if extension == ".rtf":
-        return _rtf_text(read_text(path))
-    if extension == ".json":
-        return _json_text(read_text(path))
-    return read_text(path)
+        text = docx_text(path)
+    elif extension == ".pdf":
+        text = pdf_text(path, should_stop=should_stop)
+    elif extension in {".html", ".htm"}:
+        text = _converted(path, should_stop=should_stop)
+    elif extension == ".rtf":
+        text = _rtf_text(read_text(path))
+    elif extension == ".json":
+        text = _json_text(read_text(path))
+    else:
+        text = read_text(path)
+    # Bugs vs Fixes
+    # Bug: Cancel can land while a transcript file is being read, and the parser still continues.
+    # Fix: Honour the stop flag after the file text is in hand.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
+    return text
 
 
 def _rtf_text(raw: str) -> str:
@@ -612,12 +633,15 @@ def place_in_time(utterances: list[Utterance], timed: bool) -> bool:
     return True
 
 
-def parse_transcript(path: Path) -> Transcript:
+def parse_transcript(path: Path, should_stop=None) -> Transcript:
     """Read any supported file into a Transcript. Raises TranscriptError with a plain message."""
     extension = path.suffix.lower()
     if extension not in TRANSCRIPT_EXTENSIONS:
         raise TranscriptError("This file type is not supported as a transcript.")
-    text = file_text(path)
+    # Bugs vs Fixes
+    # Bug: A cancelled meeting keeps converting an HTML transcript until the converter timeout.
+    # Fix: Pass the stop flag into the converter so cancel kills that process group.
+    text = file_text(path, should_stop=should_stop)
     truncated = len(text) > MAX_CHARS
     text = text[:MAX_CHARS]
     if not text.strip():
@@ -632,6 +656,13 @@ def parse_transcript(path: Path) -> Transcript:
     else:
         utterances, title, date_text, _speakers = parse_text(text)
         fmt = extension.lstrip(".") or "text"
+    # Bugs vs Fixes
+    # Bug: Cancel can land while a transcript is being parsed, and the parser still returns the finished lines.
+    # Fix: Honour the stop flag after the lines are parsed.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     utterances = [u for u in utterances if u.text.strip()]
     if not any(not u.heading for u in utterances):
         raise TranscriptError("No spoken or written content was found in this file.")
@@ -646,4 +677,11 @@ def parse_transcript(path: Path) -> Transcript:
     for u in pieces:
         if u.speaker and u.speaker not in seen:
             seen.append(u.speaker)
+    # Bugs vs Fixes
+    # Bug: Cancel can land while long lines are split or timed, and the parser still returns the finished transcript.
+    # Fix: Honour the stop flag before the transcript is returned.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     return Transcript(pieces, timed, fmt, title=title, date_text=date_text, speakers=seen, truncated=truncated)

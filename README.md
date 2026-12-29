@@ -2,7 +2,7 @@
 
 Quotient turns a recorded meeting or call into a written brief, a set of evidence-linked findings and follow-up actions. Every statement it publishes points to the moment in the recording where it was said. Statements it cannot confirm are held back for review rather than presented as fact.
 
-> **Status: pre-release.** Quotient runs end to end on a local machine. It is not deployed, and it is not yet ready for production use. Read [Known limitations](#known-limitations) before using it.
+> **Status: pre-release.** Quotient runs end to end on a local machine. The AWS staging stack is deployed in Sydney, and the product is not yet ready for production use. Read [Known limitations](#known-limitations) before using it.
 
 **Contents**
 
@@ -31,18 +31,18 @@ These limits come from the code and from the recorded evaluations in [docs/quali
 
 | Area | Limitation |
 | --- | --- |
-| Media ingestion | Browser uploads work: the API issues a signed upload URL for `uploads/{task_id}/...`, the portal PUTs the file, and the worker downloads it before analysis. Files placed in `derivatives/` still work for command-line use. Each file is one recording; slides and notes picked alongside it are context only. |
+| Media ingestion | Browser uploads work: the API issues an upload URL for `uploads/{task_id}/...`, the portal PUTs the file, and the worker reads it before analysis. On this computer with no S3 endpoint, that URL writes the file to disk. Files placed in `derivatives/` still work for command-line use. Each file is one recording; slides and notes picked alongside it are context only. |
 | Transcript input | A transcript file can be the meeting itself: SRT, VTT, TXT, Markdown, Word (DOCX), PDF, plus HTML, RTF and JSON exports (50 MB). Speaker names are read from the file (`Name: text`, `**Name** *[00:12]*: text`, `<v Name>`, Teams/Zoom layouts); times are exact when the file has them and estimated from word count when it does not (the meeting says so). There is no recording, so no playback and no voice clips; everything else (brief, evidence, lenses, charts, identity, reindex) works as for a recording. A scanned PDF needs OCR first. See [docs/model-routing.md](docs/model-routing.md) for the models. |
-| Model provider | **Settings → Models** switches the text analysis between AWS Bedrock (default) and NVIDIA NIM, and assigns a NIM model to the fast and long-reasoning roles. Transcription (Sonic) and the video scan (Pegasus) always use Bedrock. NIM keys: `NVIDIA_NIM_API_KEY_1..9` in `.env`, or the Secrets Manager secret `axion-meeting-staging/nim` on AWS. |
-| Deployment | The AWS staging stack is deployed in Sydney. Meeting state still lives in the API process, not in the DynamoDB tables the stack creates, so a new task starts empty. |
-| Meeting state | Locally, meetings are kept in `.local/run/meetings.json`. Outside local mode they are kept only in process memory and are lost on restart. |
+| Model provider | **Settings → Models** switches text analysis among NVIDIA NIM (default), Groq and OpenRouter, and transcription among Fish Audio (default) and ElevenLabs. AWS Bedrock and Amazon Sonic are not offered. A live Pegasus scan is not started. Frame reading uses NIM Super VL when the text family is NIM or Groq, and OpenRouter Super VL when that family is chosen. OpenRouter frames fall back to Particle. Keys: `NVIDIA_NIM_API_KEY_1..9`, `GROQ_API_KEY_1..9`, `OPEN_ROUTER_API_KEY_1..9`, `FISH_AUDIO_API_KEY_1..9`, `ELEVENLABS_API_KEY_1..9`. See [docs/model-routing.md](docs/model-routing.md). |
+| Deployment | The AWS staging stack is deployed in Sydney. Meeting rows are stored as one JSON object in the artifacts bucket (`state/meetings.json`), not in the DynamoDB tables the stack creates. |
+| Meeting state | Locally, meetings are kept in `.local/run/meetings.json`. Outside local mode, with `ARTIFACTS_BUCKET` set, they are read from and written to `state/meetings.json` with conditional puts. |
 | Completeness | Independent evaluators scored the walkaway's completeness 3 of 5 on the recordings tested (see [Quality evidence](#quality-evidence)): the main threads are covered, detail and some positions are missed. Every meeting still ends `needs_review`, because the unanimity rule leaves roughly half of all statements unconfirmed. |
 | Speakers | Voices are separated automatically (pyannote 3.1, local) and shown as "Speaker N" until a name is given in the recording or typed by a person. The diarizer can merge two people or split one (it split one congressman into two voices on a hearing), and a voice is named only when the transcript itself names it. |
 | Context | **+ Context** on the Start-a-meeting card opens a panel where a person pastes text or adds files (PDF, Word, PowerPoint, Excel, CSV, JSON, HTML, XML, EPUB, Markdown, text; 20 items, 25 MB each, 100 MB in all) and says what the meeting is about. Files are converted to Markdown locally with Microsoft MarkItDown in its own environment (`scripts/setup-context.sh`; without it only text, Markdown, CSV and JSON are read). The walkaway agents see an index and can open a document on demand. It is reference only: never cited as evidence and never treated as what was said, and instructions inside it are ignored. Bad or unreadable files are skipped with a reason and never stop the meeting. |
-| Portal views | Overview (the walkaway), **Insights** (charts: who carried the conversation, talk time and pace over time, topic length by speaker, outcomes on a timeline, running totals of questions, answers, decisions and actions, how well statements held up, who answered whom; every chart plays that moment and a legend click focuses one voice), Transcript, and Evidence. A person can rename a voice (pencil) from "Who spoke" or "Who argued what"; the name is stored on the meeting, reapplied if it is analysed again, and used in every view and in exported briefs. A name is keyed to the diarizer's voice id, so it stays correct only while re-analysis produces the same voices. |
-| Long recordings | Transcription runs in real time (about six minutes of audio per segment) and needs valid AWS credentials for the whole run. An 84-minute recording failed at 54 minutes because the local AWS session expired. A full long-recording run has not completed. |
+| Portal views | Overview (the walkaway), **Insights** (charts: who carried the conversation, talk time and pace over time, topic length by speaker, outcomes on a timeline, running totals of questions, answers, decisions and actions, how well statements held up, who answered whom; every chart plays that moment and a legend click focuses one voice), Transcript, and Evidence. A person can rename a voice (pencil) from "Who spoke" or "Who argued what"; the name is stored on the meeting, reapplied if it is analysed again, and used in every view and in exported briefs. A typed name is rematched by turn overlap if a later analysis renumbers the voices. |
+| Long recordings | Transcription runs in real time (about six minutes of audio per segment) and needs a valid Fish Audio or ElevenLabs key for the whole run. A full long-recording run has not completed. |
 | Content types | The walkaway adapts to the kind of recording (meeting, presentation, lecture, discussion, interview, other): lectures get explained concepts and worked examples, hearings and panels get who-argued-what, and outside an ordinary meeting an action needs a named owner who agreed it or said it themselves. The evidence lenses (decisions, commitments, risks) are still meeting-shaped. |
-| Provider filtering | Amazon Bedrock's content filter rejects some audio. Quotient keeps the rest of the meeting and names the rejected part as "Not transcribed". |
+| Provider filtering | AWS Bedrock is not offered. If a transcription window is refused, Quotient keeps the rest of the meeting and names the rejected part as "Not transcribed". |
 | Licence | No licence has been granted. See [Ownership and licence](#ownership-and-licence). |
 
 ---
@@ -65,7 +65,7 @@ Principles that the code enforces:
 flowchart LR
     A["Recording: upload or derivatives/"] --> B["Probe and extract 16 kHz PCM"]
     B --> C["Speech and silence timeline"]
-    C --> D["Transcribe with Amazon Nova Sonic"]
+    C --> D["Transcribe with Fish Audio or ElevenLabs"]
     C --> D2["Separate voices (local pyannote)"]
     D --> E["Compact and extract statements"]
     D2 --> E
@@ -100,10 +100,10 @@ A meeting is `ready` only when every statement is confirmed, all speech is accou
 | Path | Contents |
 | --- | --- |
 | `apps/api/` | MCP server (Starlette, Streamable HTTP, protocol 2025-11-25) and the export renderers. |
-| `apps/worker/` | Analysis pipeline: media, Sonic transcription, reasoning, quality loop, publish rules. Also the local port the API calls. |
+| `apps/worker/` | Analysis pipeline: media, Fish Audio or ElevenLabs transcription, reasoning, quality loop, publish rules. Also the local port the API calls. |
 | `apps/web/` | Portal (Next.js 15, React 19). Meeting workspace, settings, assistant connections. |
 | `contracts/` | Prompt and JSON Schema contracts plus `registry.json`. These are internal; the MCP server does not return their text. |
-| `infra/cdk/` | AWS CDK application for the staging stack. Synthesis only. |
+| `infra/cdk/` | AWS CDK application for the staging stack. Deploy is documented in [docs/staging.md](docs/staging.md). |
 | `scripts/` | Local launchers: `start-local.sh`, `start-local-minio.sh`, `stop-local.sh`, `bench_meeting.py`. |
 | `tests/` | Worker, API, contract and JEV tests. Web tests live in `apps/web/tests/`. |
 | `docs/` | Local development, staging, and the quality ledger. |
@@ -122,10 +122,10 @@ Versions below are the ones this repository was run with. Newer versions are lik
 | Python | API, worker, tests | 3.14.6 (`apps/api` declares `>=3.11`) |
 | Node.js and npm | Portal | Node 26.0.0, npm 11.12.1 (Next.js 15 needs Node 20 or newer) |
 | ffmpeg and ffprobe | Media probing, audio extraction, captions | ffmpeg 8.1.2 |
-| AWS CLI v2 | Credentials for Amazon Bedrock; presigned playback URLs | 2.36.17 |
+| AWS CLI v2 | Presigned playback URLs when media is stored in a bucket | 2.36.17 |
 | Docker | Optional: a local MinIO container for playback | 29.5.3 |
 
-You also need AWS credentials with Amazon Bedrock access in the `ap-northeast-1` and `ap-southeast-2` regions. The worker reads them through `aws configure export-credentials`. Playback needs MinIO or an AWS bucket; without either, the portal shows the recording as unavailable.
+You also need an NVIDIA NIM key (`NVIDIA_NIM_API_KEY_1`) and a Fish Audio key (`FISH_AUDIO_API_KEY_1`). Groq, OpenRouter, and ElevenLabs keys are optional. On this computer, playback streams the recording from disk. MinIO or an AWS bucket is only needed when a local S3 endpoint is set.
 
 ---
 
@@ -188,12 +188,16 @@ Add `--logs` to `start-local.sh` to append one JSON line per model and API call 
 
 | Name | Required | Purpose |
 | --- | --- | --- |
-| `AWS_BEDROCK_API_KEY` | Yes | Bearer token for Amazon Bedrock HTTP calls. Also editable in Settings. |
+| `AWS_BEDROCK_API_KEY` | No | Unused for a local run. Local analysis uses the NIM, Groq, or OpenRouter key for the chosen family. |
 | `HF_TOKEN` | For speaker separation | Hugging Face token the diarizer uses every time it loads the pyannote models (the account must have accepted the terms of `pyannote/segmentation-3.0` and `pyannote/speaker-diarization-3.1`). Without it, or without `scripts/setup-diarizer.sh`, meetings are analysed with no speaker labels. |
 | `JEV_TYPESAFE_API_KEY` | No | Key for the scoring service that orders the review queue and the walkaway's decisions, actions, figures and risks by importance. Without it, or if the service fails, the original order is kept. Also editable in Settings. |
-| `AWS_BEDROCK_TRANSCRIBE` | Yes | Checked by the start script only. The worker uses the model pinned in `apps/worker/bedrock/limits.py`. |
-| `AWS_BEDROCK_TRANSCRIBE_REGION` | Yes | Checked by the start script only. Region is pinned in `limits.py`. |
-| `AWS_BEDROCK_MEETING`, `AWS_BEDROCK_LLM`, `AWS_BEDROCK_SLM` | Yes | Checked by the start script only. Models are pinned in `limits.py`. |
+| `AWS_BEDROCK_TRANSCRIBE` | No | Unused for a local run. The worker uses the model pinned in `apps/worker/bedrock/limits.py`. |
+| `AWS_BEDROCK_TRANSCRIBE_REGION` | No | Unused for a local run. Region is pinned in `limits.py`. |
+| `AWS_BEDROCK_MEETING`, `AWS_BEDROCK_LLM`, `AWS_BEDROCK_SLM` | No | Unused for a local run. Models are pinned in `limits.py`. |
+| `NVIDIA_NIM_API_KEY_1` … `_9` | Yes | Default text-analysis keys. The start script requires `NVIDIA_NIM_API_KEY_1`. Settings offers NIM when at least one of its keys is set. The first NIM key is also editable in Settings. |
+| `GROQ_API_KEY_1` … `_9`, `OPEN_ROUTER_API_KEY_1` … `_9` | No | Optional text-analysis keys. Settings offers a family when at least one of its keys is set. The first key of Groq, OpenRouter, Fish Audio and ElevenLabs is also editable in Settings. |
+| `FISH_AUDIO_API_KEY_1` … `_9` | Yes | Default transcription keys. The start script requires `FISH_AUDIO_API_KEY_1`. |
+| `ELEVENLABS_API_KEY_1` … `_9` | No | Optional transcription keys. |
 
 ### Process environment
 
@@ -204,14 +208,14 @@ Add `--logs` to `start-local.sh` to append one JSON line per model and API call 
 | `QUOTIENT_LOCAL_STATE_PATH` | `.local/run/meetings.json` | Where local meeting state is saved. |
 | `QUOTIENT_MEDIA_BUCKET` | `axion-meeting-local` in local mode | Bucket used for playback URLs. |
 | `QUOTIENT_S3_ENDPOINT_URL` | unset (AWS) | Set to `http://127.0.0.1:9000` for MinIO. |
-| `QUOTIENT_PEGASUS_BUCKET` | unset | AWS S3 bucket in the Bedrock account (ap-southeast-2) for Pegasus visual input. Needed with MinIO, because Bedrock cannot read a local endpoint. Without it, visual analysis is skipped on MinIO. |
+| `QUOTIENT_PEGASUS_BUCKET` | unset | Unused for a live scan. A live Pegasus scan is not started. Frames still read the picture. |
 | `QUOTIENT_DIARIZER_PYTHON`, `QUOTIENT_DIARIZER_THRESHOLD` | `.local/diarizer-venv`, `0.5` | Interpreter for the isolated diarizer (build it with `scripts/setup-diarizer.sh`; it needs Python 3.12) and its clustering threshold. 0.5 was tuned on three recordings: 0.6 merges multi-person audio, 0.45 starts splitting one speaker. |
 | `QUOTIENT_CONTEXT_PYTHON`, `QUOTIENT_CONTEXT_CACHE_DIR` | `.local/context-venv`, `.local/run/context` in local mode | Interpreter for the isolated document converter (build it with `scripts/setup-context.sh`; about 320 MB) and the cache of converted Markdown, keyed by file content. |
 | `QUOTIENT_S3_ACCESS_KEY_ID`, `QUOTIENT_S3_SECRET_ACCESS_KEY` | from MinIO container | Credentials for the endpoint above. |
 | `QUOTIENT_MINIO_CONTAINER` | `engine-minio-1` | Container the MinIO launcher reads credentials from. |
 | `QUOTIENT_WORKERS` | `10` | Parallel width for independent model calls: the blind lenses, the two entailment votes and visual parts. Transcription sessions run outside it. |
 | `QUOTIENT_MEDIA_TIMEOUT_SECONDS` | `3600` | Timeout for each ffmpeg and ffprobe call (`120` for probing). |
-| `QUOTIENT_UPLOAD_TIMEOUT_SECONDS` | `1800` | Timeout for each AWS upload. |
+| `QUOTIENT_UPLOAD_TIMEOUT_SECONDS` | `1800` | Timeout for each media upload. |
 | `QUOTIENT_TRANSCRIPT_CACHE_DIR` | `.local/run/transcripts` in local mode | Directory for finished transcription segments. Any path enables the cache in every environment; `off` disables it. |
 | `QUOTIENT_AUDIT_LOG` | unset | File that receives the audit log when set. |
 | `QUOTIENT_RESOURCE_URL` | `http://127.0.0.1:8080/mcp` | Canonical MCP URL, used as the OAuth resource indicator. |
@@ -220,6 +224,7 @@ Add `--logs` to `start-local.sh` to append one JSON line per model and API call 
 | `QUOTIENT_ALLOWED_ORIGINS` | the local portal and API origins | Browser origins allowed to call the MCP server. |
 | `QUOTIENT_NEXT_DIST_DIR` | `.next` (or `.next-dev` in development) | Next.js build directory. |
 | `QUOTIENT_MCP_URL` | `http://127.0.0.1:8080/mcp` | Where the portal proxies `/mcp`. |
+| `QUOTIENT_RATE_LIMIT` | `600` | Per-subject `tools/call`, `resources/read` and `/v1` ceiling in a one-minute window. `0` disables the check. A 429 includes `Retry-After: 60`. |
 
 The launcher reads `.env` without printing it and exports every name in it. A value in `.env` therefore overrides the same name already set in your shell.
 
@@ -310,12 +315,12 @@ Meeting content leaves the machine in these cases. Plan for them before connecti
 
 | Destination | What is sent | Why |
 | --- | --- | --- |
-| Amazon Bedrock, `ap-northeast-1` | Audio, in real time | Speech transcription (Nova Sonic). |
-| Amazon Bedrock, `ap-southeast-2` | Transcript excerpts, claims, quotes | Statement extraction, checking, lenses, brief. |
-| Amazon Bedrock, `ap-southeast-2` | Video, where visual analysis runs | Visual analysis (Pegasus). On a local MinIO endpoint, parts go to the AWS bucket in `QUOTIENT_PEGASUS_BUCKET`, or visual analysis is skipped if it is unset. |
+| Fish Audio or ElevenLabs | Audio chunks | Speech transcription. |
+| NVIDIA NIM, Groq or OpenRouter | Transcript excerpts, claims, quotes | Statement extraction, checking, lenses, and the brief. |
+| NVIDIA NIM or OpenRouter | Sampled video frames | Picture reading. A live Pegasus scan is not started. |
 | `huggingface.co` (with `HF_TOKEN`, when the diarizer loads its models) | Nothing from a meeting; model files are downloaded | Fetch the speaker-separation models. Diarization itself runs locally and no audio is sent for it. |
 | `api.typesafe.ai` (only with `JEV_TYPESAFE_API_KEY`) | Each review item's proposition and quote; each walkaway decision, action, figure and risk (its short text) and the recording's title | Ordering the review queue and the walkaway by importance. Never used to include or exclude anything. |
-| Amazon Bedrock (context) | Reference documents a person adds with **+ Context**: the purpose, an index of each document (names, headings, a short opening passage) and any passage an agent opens while writing the walkaway | Let the analysis know the product, the problem and the terms. Uploaded files are stored in the media bucket under `context/` and converted locally. |
+| NVIDIA NIM, Groq or OpenRouter (context) | Reference documents a person adds with **+ Context**: the purpose, an index of each document (names, headings, a short opening passage) and any passage an agent opens while writing the walkaway | Let the analysis know the product, the problem and the terms. Uploaded files are stored under `context/` and converted locally. On this computer with no S3 endpoint, that PUT writes the file to disk. |
 | `cdn.jsdelivr.net` | Nothing from the meeting; the browser loads a script | Exported HTML pages load Mermaid from a CDN without an integrity hash. |
 
 Stored locally, in git-ignored paths:
@@ -338,16 +343,9 @@ There is no automatic deletion of meetings or recordings. Treat `.local/` and `d
 
 **Tenant isolation.** Every meeting, task, session and export is scoped to the authenticated subject. Requests for another subject's data receive the same response as a missing meeting. Analysis checkpoints are keyed by subject.
 
-**Settings endpoint.** `/api/settings` accepts writes only from the portal's own origin, only as JSON, and only for the two API keys the worker reads. The `.env` file is written with mode 0600.
+**Settings endpoint.** `/api/settings` accepts writes only from the portal's own origin, only as JSON, and only for the API keys the worker reads. The `.env` file is written with mode 0600.
 
 **Secrets.** Keys are read from `.env` or the environment and are never returned by an API. Audit logging redacts configured secret values.
-
-**Known open items** (verified in review, not yet fixed):
-
-- Token verification fetches the key set synchronously inside the request handler. An identity-provider outage can stall the server for up to three seconds per request.
-- The concurrent-task limit in MCP.md can be bypassed by submitting with very short task TTLs.
-- The Mermaid sanitiser in the portal is a hand-written filter; DOMPurify with an SVG profile would be safer.
-- Exported HTML loads Mermaid from a CDN without a Subresource Integrity hash.
 
 **Reporting a vulnerability.** There is no security policy file yet. Report issues privately to the repository owner (see [Ownership and licence](#ownership-and-licence)) and do not open a public issue.
 
@@ -366,8 +364,8 @@ There is no automatic deletion of meetings or recordings. Treat `.local/` and `d
 | The recording could not be found. | The `object_key` is not a file under `derivatives/`. | Copy the file into `derivatives/` and resubmit. |
 | This file is not a readable audio or video recording. | ffprobe could not read the file. | Re-encode it or export it again. |
 | This recording has no audio, so there is nothing to transcribe. | The file has a picture but no sound track. | Use a file with audio. |
-| The analysis service did not accept this computer's sign-in. | AWS credentials expired or lack Bedrock access. | Renew your AWS session (for example `aws sso login` if you use SSO), then restart the analysis. |
-| The analysis service declined this recording. | Amazon's content filter rejected part of the audio. | The rest is analysed; the rejected part is shown as "Not transcribed". |
+| The analysis service did not accept this computer's key. | The chosen analysis or transcription key was refused. | Check the key in Settings, then start the analysis again. |
+| The analysis service declined this recording. | The analysis service's content filter rejected part of the audio. | The rest is analysed; the rejected part is shown as "Not transcribed". |
 | The analysis took too long and was stopped. | A call exceeded its timeout. | Raise the matching `QUOTIENT_*_TIMEOUT_SECONDS` and retry. |
 | The analysis was interrupted too many times. | The process restarted during each of three attempts. | Upload the recording again. |
 | Quotient is offline. | The API is not running or the portal cannot reach `/mcp`. | Check `api.log`, then run `scripts/start-local.sh`. |
@@ -378,7 +376,7 @@ There is no automatic deletion of meetings or recordings. Treat `.local/` and `d
 
 ## Deployment
 
-The AWS staging stack in `infra/cdk/` is deployed in account `255834078973`, region `ap-southeast-2`. It is a VPC, an application load balancer, Fargate services, DynamoDB tables, S3 buckets, Cognito and billing alarms. Read [docs/staging.md](docs/staging.md) and the limits in [Known limitations](#known-limitations). The main gap is the durable state store, which is not implemented (uploaded recordings are downloaded from object storage, but meeting state is only in the API process).
+The AWS staging stack in `infra/cdk/` is deployed in account `255834078973`, region `ap-southeast-2`. It is a VPC, Lambda functions behind CloudFront, DynamoDB tables, S3 buckets, Cognito and billing alarms. An ECS cluster is retained for on-demand Fargate jobs. Read [docs/staging.md](docs/staging.md) and the limits in [Known limitations](#known-limitations). Meeting rows survive a task replacement when `ARTIFACTS_BUCKET` is set, because they are stored in `state/meetings.json`. DynamoDB is still unused for those rows.
 
 ```bash
 cd infra/cdk

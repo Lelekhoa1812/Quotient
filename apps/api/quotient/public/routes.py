@@ -12,6 +12,7 @@ stream false answers 404 on that route. MCP routes are not part of this module.
 from __future__ import annotations
 
 import hashlib
+import os
 import hmac
 import json
 from collections.abc import AsyncIterator
@@ -180,6 +181,95 @@ def public_routes(runtime: object) -> list:
     async def job_analysis(request: Request) -> Response:
         return await _product(request, runtime, "analysis")
 
+    async def local_media(request: Request) -> Response:
+        # Bugs vs Fixes
+        # Bug: Local playback asked AWS to sign the recording, so an expired session left the player loading even though the file was on disk.
+        # Fix: Stream the derivatives file from this computer when the environment is local and the peer is loopback.
+        if os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() != "local":
+            return Response(status_code=404)
+        host = request.client.host if request.client else ""
+        if host not in _LOOPBACK:
+            return Response(status_code=404)
+        finder = getattr(runtime.port, "local_media_path", None)  # type: ignore[attr-defined]
+        path = finder(request.path_params["meeting_id"]) if callable(finder) else None
+        if path is None:
+            return Response(status_code=404)
+        from starlette.responses import FileResponse
+
+        return FileResponse(path, media_type="video/mp4")
+
+    def _local_upload_cors(response: Response, origin: str) -> Response:
+        if origin in {"http://127.0.0.1:3000", "http://localhost:3000"}:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Methods"] = "PUT, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            response.headers["Vary"] = "Origin"
+        return response
+
+    async def local_upload(request: Request) -> Response:
+        # Bugs vs Fixes
+        # Bug: Local portal upload required an AWS signed PUT, so Start analysis failed without AWS.
+        # Fix: Accept the browser PUT on loopback and write the file under the local upload directory.
+        if os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() != "local":
+            return Response(status_code=404)
+        host = request.client.host if request.client else ""
+        if host not in _LOOPBACK:
+            return Response(status_code=404)
+        origin = request.headers.get("origin") or ""
+        if request.method == "OPTIONS":
+            return _local_upload_cors(Response(status_code=204), origin)
+        opener = getattr(runtime.port, "open_local_upload", None)  # type: ignore[attr-defined]
+        path = opener(request.path_params["task_id"], request.path_params["filename"]) if callable(opener) else None
+        if path is None:
+            return Response(status_code=404)
+        written = 0
+        limit = 5 * 1024**3
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as handle:
+            async for chunk in request.stream():
+                written += len(chunk)
+                if written > limit:
+                    handle.close()
+                    path.unlink(missing_ok=True)
+                    return Response(status_code=413)
+                handle.write(chunk)
+        if written == 0:
+            path.unlink(missing_ok=True)
+            return Response(status_code=400)
+        return _local_upload_cors(Response(status_code=200), origin)
+
+    async def local_context(request: Request) -> Response:
+        # Bugs vs Fixes
+        # Bug: Local context upload required an AWS signed PUT, so adding a reference file failed without AWS.
+        # Fix: Accept the browser PUT on loopback and write the file under the local context directory.
+        if os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() != "local":
+            return Response(status_code=404)
+        host = request.client.host if request.client else ""
+        if host not in _LOOPBACK:
+            return Response(status_code=404)
+        origin = request.headers.get("origin") or ""
+        if request.method == "OPTIONS":
+            return _local_upload_cors(Response(status_code=204), origin)
+        opener = getattr(runtime.port, "open_local_context", None)  # type: ignore[attr-defined]
+        path = opener(request.path_params["batch_id"], request.path_params["filename"]) if callable(opener) else None
+        if path is None:
+            return Response(status_code=404)
+        written = 0
+        limit = 25 * 1024**2
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as handle:
+            async for chunk in request.stream():
+                written += len(chunk)
+                if written > limit:
+                    handle.close()
+                    path.unlink(missing_ok=True)
+                    return Response(status_code=413)
+                handle.write(chunk)
+        if written == 0:
+            path.unlink(missing_ok=True)
+            return Response(status_code=400)
+        return _local_upload_cors(Response(status_code=200), origin)
+
     return [
         Route("/v1/keys", endpoint=keys_collection, methods=["GET", "POST", "OPTIONS"]),
         Route("/v1/keys/revoke", endpoint=keys_revoke, methods=["POST", "OPTIONS"]),
@@ -190,6 +280,9 @@ def public_routes(runtime: object) -> list:
         Route("/v1/jobs/{job_id}/graph", endpoint=job_graph, methods=["GET", "OPTIONS"]),
         Route("/v1/jobs/{job_id}/transcript", endpoint=job_transcript, methods=["GET", "OPTIONS"]),
         Route("/v1/jobs/{job_id}/analysis", endpoint=job_analysis, methods=["GET", "OPTIONS"]),
+        Route("/local/media/{meeting_id}", endpoint=local_media, methods=["GET", "HEAD"]),
+        Route("/local/upload/{task_id}/{filename}", endpoint=local_upload, methods=["PUT", "OPTIONS"]),
+        Route("/local/context/{batch_id}/{filename}", endpoint=local_context, methods=["PUT", "OPTIONS"]),
     ]
 
 
@@ -230,6 +323,11 @@ def _auth(request: Request, runtime: object) -> tuple[str, str] | Response:
     verified = runtime.directory.verify(token)  # type: ignore[attr-defined]
     if verified is None:
         return _error(401, "unauthorized")
+    limiter = getattr(runtime, "rate", None)
+    if limiter is not None and not limiter.allow(verified[1]):
+        response = _error(429, "Too many requests.")
+        response.headers["Retry-After"] = "60"
+        return response
     return verified
 
 
@@ -293,7 +391,7 @@ def _json(body: dict, status: int = 200) -> JSONResponse:
 
 
 def _cors(response: Response) -> Response:
-    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Origin"] = "null"
     response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
     response.headers["Access-Control-Max-Age"] = "600"

@@ -75,12 +75,26 @@ export type Bucket = { startMs: number; endMs: number; ms: number; words: number
 
 const MAX_BUCKETS = 1000;
 
+function unionClips(clips: { start: number; end: number }[]): number {
+  const ordered = clips.slice().sort((left, right) => left.start - right.start);
+  let total = 0;
+  let reach = -Infinity;
+  for (const clip of ordered) {
+    const from = Math.max(clip.start, reach);
+    if (clip.end > from) total += clip.end - from;
+    reach = Math.max(reach, clip.end);
+  }
+  return total;
+}
+
 /** Talk time and words per bucket; a span crossing a boundary is shared out by overlap. */
 export function buckets(spans: Span[], bucketMs: number, durationMs: number): Bucket[] {
   if (!(bucketMs > 0) || !Number.isFinite(durationMs) || !(durationMs > 0)) return [];
   // A corrupt span end (one huge number) must not ask for an enormous array and blank the whole tab.
   const count = Math.min(MAX_BUCKETS, Math.max(1, Math.ceil(durationMs / bucketMs)));
   const out: Bucket[] = Array.from({ length: count }, (_, index) => ({ startMs: index * bucketMs, endMs: Math.min(durationMs, (index + 1) * bucketMs), ms: 0, words: 0, byVoice: {} }));
+  const all: { start: number; end: number }[][] = Array.from({ length: count }, () => []);
+  const voices: Record<string, { start: number; end: number }[]>[] = Array.from({ length: count }, () => ({}));
   for (const span of speechSpans(spans)) {
     const start = span.start_ms ?? 0;
     const end = span.end_ms ?? 0;
@@ -89,12 +103,22 @@ export function buckets(spans: Span[], bucketMs: number, durationMs: number): Bu
     for (let index = Math.max(0, Math.floor(start / bucketMs)); index <= Math.min(count - 1, Math.floor((end - 1) / bucketMs)); index += 1) {
       const overlap = Math.min(end, (index + 1) * bucketMs) - Math.max(start, index * bucketMs);
       if (overlap <= 0) continue;
-      const bucket = out[index];
-      bucket.ms += overlap;
-      bucket.words += (words * overlap) / length;
-      const id = span.speaker_hypothesis_id;
-      if (id) bucket.byVoice[id] = (bucket.byVoice[id] ?? 0) + overlap;
+      const clip = { start: Math.max(start, index * bucketMs), end: Math.min(end, (index + 1) * bucketMs) };
+      all[index].push(clip);
+      const id = span.speaker_hypothesis_id ?? "";
+      // Bugs vs Fixes
+      // Bug: Unnamed speech counted toward stretch talk time but not toward any voice, so Most heard read as a dash.
+      // Fix: Keep unnamed speech under an empty voice id, which Insights labels Unnamed speaker.
+      voices[index][id] = [...(voices[index][id] ?? []), clip];
+      out[index].words += (words * overlap) / length;
     }
+  }
+  // Bugs vs Fixes
+  // Bug: Stretch talk time added every overlapping line, so a two-minute stretch could read longer than two minutes.
+  // Fix: Union overlapping speech inside the stretch, the same rule speech-per-minute already uses.
+  for (let index = 0; index < count; index += 1) {
+    out[index].ms = unionClips(all[index]);
+    for (const [id, clips] of Object.entries(voices[index])) out[index].byVoice[id] = unionClips(clips);
   }
   return out;
 }
@@ -111,9 +135,20 @@ export function topicMix(chapters: Digest["chapters"], spans: Span[]): TopicMix[
   const speech = speechSpans(spans);
   return chapters.map((chapter) => {
     const byVoice: Record<string, number> = {};
-    for (const span of speech) {
-      const overlap = Math.min(span.end_ms ?? 0, chapter.endMs) - Math.max(span.start_ms ?? 0, chapter.startMs);
-      if (overlap > 0 && span.speaker_hypothesis_id) byVoice[span.speaker_hypothesis_id] = (byVoice[span.speaker_hypothesis_id] ?? 0) + overlap;
+    const reach: Record<string, number> = {};
+    // Bugs vs Fixes
+    // Bug: Topic mix added every overlapping speech line, so one voice could read longer than the topic itself.
+    // Fix: Count overlapping lines of one voice once inside the topic, the same union talk share already uses.
+    const inTopic = speech
+      .filter((span) => Math.min(span.end_ms ?? 0, chapter.endMs) > Math.max(span.start_ms ?? 0, chapter.startMs))
+      .sort((left, right) => (left.start_ms ?? 0) - (right.start_ms ?? 0));
+    for (const span of inTopic) {
+      const id = span.speaker_hypothesis_id ?? "";
+      const start = Math.max(span.start_ms ?? 0, chapter.startMs);
+      const end = Math.min(span.end_ms ?? 0, chapter.endMs);
+      const from = Math.max(start, reach[id] ?? chapter.startMs);
+      if (end > from) byVoice[id] = (byVoice[id] ?? 0) + (end - from);
+      reach[id] = Math.max(reach[id] ?? chapter.startMs, end);
     }
     return { title: chapter.title, startMs: chapter.startMs, endMs: chapter.endMs, ms: Math.max(0, chapter.endMs - chapter.startMs), byVoice };
   });
@@ -124,8 +159,10 @@ export function handoffs(spans: Span[]): { from: string; to: string; count: numb
   const counts = new Map<string, number>();
   let last: { id: string; end: number } | null = null;
   for (const span of speechSpans(spans)) {
-    const id = span.speaker_hypothesis_id;
-    if (!id) continue;
+    const id = span.speaker_hypothesis_id ?? "";
+    // Bugs vs Fixes
+    // Bug: Hand-offs skipped unnamed speech, so Who answered whom dropped those turns and could count a named-to-named exchange across an unnamed line.
+    // Fix: Keep unnamed speech under an empty voice id, which Insights labels Unnamed speaker.
     const start = span.start_ms ?? 0;
     if (last && last.id !== id && start - last.end <= 15_000) {
       const key = `${last.id}\u0000${id}`;
@@ -237,7 +274,10 @@ export type Kpi = { key: string; label: string; value: string; note?: string };
 
 export function kpis(spans: Span[], digest: Digest | null, claims: Claim[], voices: Voice[]): Kpi[] {
   const speech = speechSpans(spans);
-  const durationMs = Math.max(0, ...speech.map((span) => span.end_ms ?? 0));
+  // Bugs vs Fixes
+  // Bug: Length used the last speech end, so a recording that finished in silence read shorter than the meeting header.
+  // Fix: Length uses the last span end, the same clock the header already shows.
+  const durationMs = Math.max(0, ...spans.map((span) => span.end_ms ?? 0).filter((end) => Number.isFinite(end)));
   const talkMs = unionMs(speech);
   const words = speech.reduce((sum, span) => sum + wordCount(span.text || span.raw_text), 0);
   const out: Kpi[] = [];
@@ -262,6 +302,24 @@ export function unionMs(spans: Span[]): number {
     end = Math.max(end, to);
   }
   return total;
+}
+
+export function chartLegend(voices: Voice[], rows: { byVoice: Record<string, number> }[]): { key: string; name: string }[] {
+  const items = voices.map((voice) => ({ key: voice.id, name: voice.name }));
+  // Bugs vs Fixes
+  // Bug: The busy-chart legend listed only named voices, so unnamed speech drawn in grey had no name.
+  // Fix: Append Unnamed speaker when any stretch contains unnamed speech, without adding a fourth named person.
+  if (rows.some((row) => (row.byVoice[""] ?? 0) > 0)) items.push({ key: "unnamed", name: "Unnamed speaker" });
+  return items;
+}
+
+export function insightsFoot(voiceCount: number, unnamed: boolean, speechMs: number): string {
+  const voices = `${voiceCount} ${voiceCount === 1 ? "voice" : "voices"}`;
+  // Bugs vs Fixes
+  // Bug: The Insights footer counted only named voices, so charts that now include unnamed speech still claimed they were computed from named voices alone.
+  // Fix: Name unnamed speech in the footer when the charts include it, without raising the speaker count.
+  const from = unnamed ? `${voices}, unnamed speech, and` : `${voices} and`;
+  return `Computed from ${from} ${minutes(speechMs)} of transcribed speech. Speakers are identified automatically; rename them on the Overview and the charts follow.`;
 }
 
 export function minutes(ms: number): string {

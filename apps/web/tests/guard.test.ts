@@ -27,8 +27,16 @@ test("a cross-site simple request (text/plain, foreign origin) is refused; the p
 
 test("only the settings the worker reads are writable", async () => {
   const { SETTINGS, isEditableKey } = await import("@/lib/settings");
-  assert.deepEqual(SETTINGS.filter((field) => field.editable).map((field) => field.key).sort(), ["AWS_BEDROCK_API_KEY", "JEV_TYPESAFE_API_KEY"]);
+  assert.deepEqual(SETTINGS.filter((field) => field.editable).map((field) => field.key).sort(), ["ELEVENLABS_API_KEY_1", "FISH_AUDIO_API_KEY_1", "GROQ_API_KEY_1", "JEV_TYPESAFE_API_KEY", "NVIDIA_NIM_API_KEY_1", "OPEN_ROUTER_API_KEY_1"]);
+  assert.equal(SETTINGS.find((field) => field.key === "NVIDIA_NIM_API_KEY_1")?.label, "NVIDIA NIM key");
   assert.equal(isEditableKey("AWS_BEDROCK_LLM"), false);
-  assert.equal(isEditableKey("AWS_BEDROCK_API_KEY"), true);
+  assert.equal(isEditableKey("AWS_BEDROCK_API_KEY"), false);
+  assert.equal(isEditableKey("NVIDIA_NIM_API_KEY_1"), true);
   assert.equal(isEditableKey("PATH"), false);
+});
+
+test("settings catalog does not keep Sonic, Pegasus, or Claude release pins", async () => {
+  const { SETTINGS } = await import("@/lib/settings");
+  assert.equal(SETTINGS.some((field) => field.key.startsWith("AWS_BEDROCK_")), false);
+  assert.equal(SETTINGS.some((field) => field.group === "Models"), false);
 });

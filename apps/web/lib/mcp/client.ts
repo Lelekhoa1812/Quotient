@@ -8,7 +8,7 @@
  * failures set an explicit disconnected phase without throwing away the UI.
  */
 
-import { emptyGraph, mergeGraph, parseGraph, parseMeetingId, parseMeetingStatus, unwrapTool } from "@/lib/graph";
+import { emptyGraph, mergeGraph, parseGraph, parseMeetingId, parseMeetingStatus, toolBody, toolErrorText } from "@/lib/graph";
 import { apiMcpUrl } from "@/lib/origin";
 import { asArray, asFinite, asRecord, asString } from "@/lib/json";
 import { meetingIdFromUri, readLibrary, upsertLibrary } from "@/lib/library";
@@ -198,6 +198,16 @@ async function post(payload: unknown, timeoutMs: number): Promise<Response> {
       await new Promise((res) => setTimeout(res, 1200));
       response = await attempt();
     }
+    // Bugs vs Fixes
+    // Bug: A 429 from the per-subject minute limit was treated as a meeting-open
+    // failure, even though the same call succeeds after Retry-After.
+    // Fix: Wait the advertised delay once, capped at 60 seconds, then retry.
+    if (response.status === 429) {
+      const header = response.headers.get("retry-after") ?? "";
+      const seconds = /^\d+$/.test(header) ? Number(header) : 60;
+      await new Promise((res) => setTimeout(res, Math.min(60, Math.max(0, seconds)) * 1000));
+      response = await attempt();
+    }
     const sid = response.headers.get("mcp-session-id");
     if (sid) sessionId = sid;
     return response;
@@ -267,6 +277,9 @@ async function request(method: string, params: unknown, timeoutMs = 45000): Prom
   const response = await post({ jsonrpc: "2.0", id, method, params }, timeoutMs);
   if (isDown(response.status)) {
     throw new McpDisconnected(`Quotient MCP is disconnected (${response.status})`);
+  }
+  if (response.status === 429) {
+    throw new Error("Too many requests.");
   }
   const type = response.headers.get("content-type") ?? "";
   if (!type.includes("text/event-stream")) {
@@ -436,17 +449,14 @@ async function callTool(name: string, args: Record<string, unknown>, timeoutMs =
 async function callWrite(name: string, args: Record<string, unknown>): Promise<void> {
   const result = asRecord(await callTool(name, args));
   if (result?.isError !== true) return;
-  const text = asArray(result.content)
-    .map((block) => asString(asRecord(block)?.text)?.trim())
-    .find((line) => Boolean(line));
-  throw new Error(text || "The change was not saved.");
+  throw new Error(toolErrorText(result) || "The change was not saved.");
 }
 
 /**
  * Motivation vs Logic
  * Motivation: Reference material has to reach the analysis before the meeting starts, and one bad
  * file must not stop a meeting.
- * Logic: prepare_context returns a signed target per file. Upload two at a time, each retried once.
+ * Logic: prepare_context returns an upload target per file. Upload two at a time, each retried once.
  * A failed item is marked and skipped. Returns the batch id when at least one upload landed.
  * A prepare_context failure throws ContextPrepareError and nothing is uploaded.
  */
@@ -613,14 +623,14 @@ export const mcp = {
   },
   /** The models the server offers and which family it uses by default. Read-only. */
   async modelOptions(): Promise<ModelOptions | null> {
-    return parseModelOptions(await callTool("model_options", {}));
+    return parseModelOptions(toolBody(await callTool("model_options", {})));
   },
   /**
    * Starts a meeting. `models` is fixed here: the meeting keeps the family it was started with.
    * Bugs vs Fixes
    * Bug: The upload waited inside a task. On AWS the next request reached another Lambda instance, which knew
    * nothing of that task, so the file never uploaded ("Needs a file") and the meeting never started.
-   * Fix: Ask for a signed target (no task), upload the file, then start the meeting with the stored key. The
+   * Fix: Ask for an upload target (no task), upload the file, then start the meeting with the stored key. The
    * meeting is stored by the server, so the page follows it by its id and no task has to survive.
    */
   async submitMeeting(
@@ -697,7 +707,7 @@ export const mcp = {
   },
   async getMeeting(meetingId: string): Promise<MeetingStatus> {
     const result = await callTool("get_meeting", { meeting_id: meetingId });
-    return parseMeetingStatus(result, meetingId);
+    return parseMeetingStatus(toolBody(result), meetingId);
   },
   async readGraph(meetingId: string): Promise<GraphPage> {
     let cursor: string | undefined;
@@ -706,7 +716,7 @@ export const mcp = {
       const args: Record<string, unknown> = { meeting_id: meetingId };
       if (cursor) args.cursor = cursor;
       const result = await callTool("read_graph", args);
-      const parsed = parseGraph(unwrapTool(result), meetingId);
+      const parsed = parseGraph(toolBody(result), meetingId);
       merged = mergeGraph(merged, parsed);
       if (!parsed.next_cursor || parsed.next_cursor === cursor) break;
       cursor = parsed.next_cursor;
@@ -715,14 +725,14 @@ export const mcp = {
   },
   async readSpan(meetingId: string, spanId: string) {
     const result = await callTool("read_span", { meeting_id: meetingId, span_id: spanId });
-    const unwrapped = unwrapTool(result);
+    const unwrapped = toolBody(result);
     const record = asRecord(unwrapped);
     const raw = record?.spans ?? record?.span ?? record;
     const page = parseGraph({ spans: Array.isArray(raw) ? raw : raw ? [raw] : [] }, meetingId);
     return page.spans.find((span) => span.id === spanId) ?? page.spans[0] ?? null;
   },
   async acceptAction(meetingId: string, actionId: string): Promise<void> {
-    await callTool("accept_action", { meeting_id: meetingId, action_id: actionId });
+    await callWrite("accept_action", { meeting_id: meetingId, action_id: actionId });
   },
   async reviseSpeaker(meetingId: string, spanId: string, scope: "span" | "hypothesis", displayName: string): Promise<void> {
     await callWrite("revise_speaker", {
@@ -745,13 +755,13 @@ export const mcp = {
     await callWrite("reindex_meeting", { meeting_id: meetingId });
   },
   async reviseText(meetingId: string, spanId: string, text: string): Promise<void> {
-    await callTool("revise_text", { meeting_id: meetingId, span_id: spanId, text });
+    await callWrite("revise_text", { meeting_id: meetingId, span_id: spanId, text });
   },
   async renameMeeting(meetingId: string, title: string): Promise<void> {
-    await callTool("rename_meeting", { meeting_id: meetingId, title });
+    await callWrite("rename_meeting", { meeting_id: meetingId, title });
   },
   async cancelMeeting(meetingId: string): Promise<void> {
-    await callTool("cancel_meeting", { meeting_id: meetingId });
+    await callWrite("cancel_meeting", { meeting_id: meetingId });
   },
   /**
    * Motivation vs Logic

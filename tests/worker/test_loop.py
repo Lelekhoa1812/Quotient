@@ -6,7 +6,7 @@ from bedrock.turn import ModelTurn, ToolCall
 from graph.claim import finalize_claim
 from graph.lenses import run_lenses
 from graph.span import Span
-from graph.state import Claim
+from graph.state import Claim, Finding
 from loop.quality import Budget, Ledger, _actions, _contest, run
 from loop.store import MemoryStore
 from media.compact import IndexedSpan
@@ -691,6 +691,23 @@ def test_a_lens_that_opens_a_span_first_still_returns_its_findings():
     assert fill["claims"]  # the original input travels with the fill request
 
 
+def test_a_lens_that_opens_another_meetings_span_fails_closed():
+    import pytest
+
+    from bedrock.turn import ToolCall
+    from errors import SchemaRejected
+    from graph.lenses import run_lenses
+    from loop.quality import Budget, _BudgetModel
+
+    span = _span("s1", "secret from another meeting", 0, 1000)
+    span.meeting_id = "other"
+    model, _ = _tool_then_answer([ToolCall("open_span", {"span_id": "s1"})], {"result": "none_in_transcript"})
+    claim = Claim(id="c1", meeting_id="m", kind="commitment", proposition="p", paraphrase="p", quote="q", status="supported")
+    wrapped = _BudgetModel(model, Budget(), registry(), spans=[span], meeting_id="m")
+    with pytest.raises(SchemaRejected, match="meeting_id"):
+        run_lenses(wrapped, registry(), [claim])
+
+
 def test_a_lens_whose_tool_call_cannot_be_answered_is_not_evaluated_not_empty():
     from bedrock.turn import ToolCall
     from graph.lenses import run_lenses
@@ -745,6 +762,20 @@ def test_lens_payload_shows_the_span_each_claim_cites_and_claim_ids_resolve_to_s
     assert set(result["dimensions"].values()) == {"none_in_transcript"}  # answered, not "not evaluated"
     fill = [p for p in seen if "tool_results" in p][0]
     assert fill["tool_results"][0]["span_id"] == "s1"
+
+
+def test_a_cancelled_walkaway_is_not_skipped_as_a_missing_digest():
+    import pytest
+    from errors import AnalysisCancelled
+    from loop.quality import _digest
+
+    ledger = Ledger(meeting_id="m", duration_ms=1000, kind="audio", spans=[_span("s1", "please ship the notes today", 0, 1000)])
+
+    def call(*_args, **_kwargs):
+        raise AnalysisCancelled()
+
+    with pytest.raises(AnalysisCancelled):
+        _digest(ledger, call, [], [])
 
 
 def test_a_cancelled_meeting_stops_spending_model_calls():
@@ -817,6 +848,25 @@ def test_a_failed_auditor_call_does_not_skip_the_supplement():
     assert len(supplement_calls) == 1 and len(omissions) == 1
 
 
+def test_leftover_speech_is_a_gap_not_a_fabricated_omission():
+    from loop.quality import _coverage
+
+    spans = [_span("s1", "we will ship on Friday", 0, 1000)]
+    ledger = SimpleNamespace(spans=spans, meeting_id="m", duration_ms=1000)
+
+    def call(prompt_id, payload):
+        if prompt_id == "meeting.coverage.v1":
+            return ModelTurn(output={"uncovered_span_ids": ["s1"]}, tool_calls=[])
+        return None
+
+    omissions, gaps = [], []
+    _coverage(ledger, call, [], gaps, omissions)
+    assert omissions == []
+    assert len(gaps) == 1
+    assert gaps[0].span_ids == ["s1"]
+    assert "filler" not in gaps[0].reason.lower()
+
+
 def test_a_contradiction_that_actually_agrees_with_the_claim_is_dropped():
     from loop.quality import _verified_contradiction
 
@@ -883,3 +933,776 @@ def test_a_neutral_counter_quote_is_not_a_contradiction():
     assert _verified_contradiction(ledger, verdict("entails"), claim) is None
     assert _verified_contradiction(ledger, verdict("contradicts"), claim) == "technically feasible to connect networks together"
     assert _verified_contradiction(ledger, verdict("contradicts"), Claim(id="d", meeting_id="m", kind="x", proposition="p", paraphrase="p", quote="q", contradicting_quote="words that are nowhere in the recording")) is None
+
+
+def test_missing_model_access_is_not_skipped_as_a_missing_digest():
+    import pytest
+    from errors import NotInvocable
+    from support import dimensions
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="commitment",
+        proposition="Ship the notes today.",
+        paraphrase="Ship the notes today.",
+        quote="please ship the notes today",
+        status="supported",
+        span_id="s1",
+    )
+    finding = Finding(id="f1", dimension="commitment", stance="supports", claim_ids=["c1"], text="Ship the notes today.")
+
+    class Denied:
+        def complete(self, **_):
+            raise NotInvocable("model", "AccessDeniedException")
+
+    with pytest.raises(NotInvocable):
+        run(
+            ledger,
+            Denied(),
+            registry(),
+            MemoryStore(),
+            "denied",
+            existing_claims=[claim],
+            existing_findings=[finding],
+            existing_synthesis=[],
+            existing_dimensions=dimensions(),
+        )
+
+
+def test_a_missing_chat_key_is_not_skipped_as_a_missing_digest():
+    import pytest
+    from bedrock.chat import ChatUnavailable
+    from support import dimensions
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="commitment",
+        proposition="Ship the notes today.",
+        paraphrase="Ship the notes today.",
+        quote="please ship the notes today",
+        status="supported",
+        span_id="s1",
+    )
+    finding = Finding(id="f1", dimension="commitment", stance="supports", claim_ids=["c1"], text="Ship the notes today.")
+
+    class Missing:
+        def complete(self, **_):
+            raise ChatUnavailable("No Groq key is configured.")
+
+    with pytest.raises(ChatUnavailable):
+        run(
+            ledger,
+            Missing(),
+            registry(),
+            MemoryStore(),
+            "groq-missing",
+            existing_claims=[claim],
+            existing_findings=[finding],
+            existing_synthesis=[],
+            existing_dimensions=dimensions(),
+        )
+
+
+def test_a_missing_nim_key_is_not_skipped_as_a_missing_digest():
+    import pytest
+    from bedrock.nim import NimUnavailable
+    from support import dimensions
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="commitment",
+        proposition="Ship the notes today.",
+        paraphrase="Ship the notes today.",
+        quote="please ship the notes today",
+        status="supported",
+        span_id="s1",
+    )
+    finding = Finding(id="f1", dimension="commitment", stance="supports", claim_ids=["c1"], text="Ship the notes today.")
+
+    class Missing:
+        def complete(self, **_):
+            raise NimUnavailable("No NVIDIA NIM key is configured.")
+
+    with pytest.raises(NimUnavailable):
+        run(
+            ledger,
+            Missing(),
+            registry(),
+            MemoryStore(),
+            "nim-missing",
+            existing_claims=[claim],
+            existing_findings=[finding],
+            existing_synthesis=[],
+            existing_dimensions=dimensions(),
+        )
+
+
+def test_a_missing_bedrock_key_is_not_skipped_as_a_missing_digest():
+    import pytest
+    from bedrock.wire import BedrockUnavailable
+    from support import dimensions
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="commitment",
+        proposition="Ship the notes today.",
+        paraphrase="Ship the notes today.",
+        quote="please ship the notes today",
+        status="supported",
+        span_id="s1",
+    )
+    finding = Finding(id="f1", dimension="commitment", stance="supports", claim_ids=["c1"], text="Ship the notes today.")
+
+    class Missing:
+        def complete(self, **_):
+            raise BedrockUnavailable("Bedrock API key is not configured")
+
+    with pytest.raises(BedrockUnavailable):
+        run(
+            ledger,
+            Missing(),
+            registry(),
+            MemoryStore(),
+            "bedrock-missing",
+            existing_claims=[claim],
+            existing_findings=[finding],
+            existing_synthesis=[],
+            existing_dimensions=dimensions(),
+        )
+
+
+def test_missing_model_access_fails_a_fresh_quality_run():
+    import pytest
+    from errors import NotInvocable
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+
+    class Denied:
+        def complete(self, **_):
+            raise NotInvocable("model", "AccessDeniedException")
+
+    with pytest.raises(NotInvocable):
+        run(ledger, Denied(), registry(), MemoryStore(), "denied-fresh")
+
+
+def test_a_cancelled_quality_run_does_not_start_the_next_stage():
+    import pytest
+    from errors import AnalysisCancelled
+
+    stopped = {"now": False}
+    stages = []
+
+    class Model:
+        def complete(self, **_):
+            stopped["now"] = True
+            return ModelTurn(output={"items": []})
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+    with pytest.raises(AnalysisCancelled):
+        run(
+            ledger,
+            Model(),
+            registry(),
+            MemoryStore(),
+            "cancel-stage",
+            should_stop=lambda: stopped["now"],
+            stage_callback=stages.append,
+        )
+    assert "Checking transcript coverage" not in stages
+
+
+def test_a_cached_quality_result_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+
+    class Model:
+        should_stop = None
+
+        def complete(self, **_):
+            raise AssertionError("a cached quality result must not call the model")
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+    store = MemoryStore()
+    store.put("cached-cancel", {"cached": True})
+    model = Model()
+    stopped = {"now": False}
+    result = run(
+        ledger,
+        model,
+        registry(),
+        store,
+        "cached-cancel",
+        should_stop=lambda: stopped["now"],
+    )
+    assert result == {"cached": True}
+    assert model.should_stop is not None
+    stopped["now"] = True
+    with pytest.raises(AnalysisCancelled):
+        run(
+            ledger,
+            model,
+            registry(),
+            store,
+            "cached-cancel",
+            should_stop=lambda: stopped["now"],
+        )
+
+
+def test_a_quality_cache_lookup_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+
+    class Model:
+        should_stop = None
+
+        def complete(self, **_):
+            raise AssertionError("a cached quality result must not call the model")
+
+    class StoppingStore(MemoryStore):
+        def __init__(self, stop):
+            super().__init__()
+            self.stop = stop
+
+        def get(self, key):
+            value = super().get(key)
+            self.stop["now"] = True
+            return value
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+    )
+    stopped = {"now": False}
+    store = StoppingStore(stopped)
+    store.put("cached-cancel", {"cached": True})
+    with pytest.raises(AnalysisCancelled):
+        run(
+            ledger,
+            Model(),
+            registry(),
+            store,
+            "cached-cancel",
+            should_stop=lambda: stopped["now"],
+        )
+
+
+def test_a_quality_call_still_honours_cancel(monkeypatch):
+    import pytest
+    from errors import AnalysisCancelled
+    from loop import quality as quality_mod
+    from media.compact import IndexedSpan
+    from registry.ids import COMPACTION
+
+    applied = {"n": 0}
+    original = quality_mod.apply_omissions
+
+    def spy(index, omit):
+        applied["n"] += 1
+        return original(index, omit)
+
+    monkeypatch.setattr(quality_mod, "apply_omissions", spy)
+    stopped = {"now": False}
+
+    class Model:
+        def complete(self, *, prompt_id, role, payload, **_):
+            del role, payload
+            stopped["now"] = True
+            if prompt_id == COMPACTION:
+                return ModelTurn(output={"omit_ids": ["s1"]})
+            return ModelTurn(output={})
+
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=1000,
+        kind="audio",
+        spans=[_span("s1", "please ship the notes today", 0, 1000)],
+        index=[IndexedSpan(id="s1", kind="speech", start_ms=0, end_ms=1000, overlap=False)],
+    )
+    with pytest.raises(AnalysisCancelled):
+        run(
+            ledger,
+            Model(),
+            registry(),
+            MemoryStore(),
+            "cancel-call",
+            should_stop=lambda: stopped["now"],
+        )
+    assert applied["n"] == 0
+
+
+def test_a_lens_call_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from loop.quality import Budget, _BudgetModel
+    from registry.ids import lens_id
+
+    stopped = {"now": False}
+
+    class Model:
+        def complete(self, **_):
+            stopped["now"] = True
+            return ModelTurn(output={"result": "none_in_transcript"})
+
+    wrapped = _BudgetModel(Model(), Budget(should_stop=lambda: stopped["now"]), registry())
+    with pytest.raises(AnalysisCancelled):
+        wrapped.complete(prompt_id=lens_id("decision"), role="slm", payload={})
+
+
+def test_a_chart_turn_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from graph.span import Span
+    from loop.quality import _chart
+
+    span = Span(id="s1", meeting_id="m", kind="speech", start_ms=0, end_ms=1000, raw_text="hi", text="hi", speaker_hypothesis_id="spk_0")
+    ledger = SimpleNamespace(cells={}, spans=[span])
+    stopped = {"now": False}
+
+    def call(prompt_id, payload):
+        stopped["now"] = True
+        return SimpleNamespace(output={"aggregation": "count", "subject": "spans", "ids": ["s1"]})
+
+    with pytest.raises(AnalysisCancelled):
+        _chart(ledger, call, should_stop=lambda: stopped["now"])
+
+
+def test_synthesis_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from graph.state import Finding
+    from loop.quality import _synthesize
+
+    finding = Finding(id="f1", dimension="decision", stance="supports", claim_ids=["c1"], text="They agreed to ship.")
+    stopped = {"now": False}
+
+    def call(prompt_id, payload):
+        stopped["now"] = True
+        if "dissent" in prompt_id:
+            return None
+        return SimpleNamespace(output={"sentences": [{"text": "They agreed to ship.", "finding_ids": ["f1"]}]})
+
+    with pytest.raises(AnalysisCancelled):
+        _synthesize(call, [finding], should_stop=lambda: stopped["now"])
+
+
+def test_claim_extraction_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from loop.quality import _extract
+
+    span = _span("s1", "We ship Friday.", 0, 1000)
+    ledger = SimpleNamespace(spans=[span], meeting_id="m", duration_ms=1000)
+    claims, gaps = [], []
+    stopped = {"now": False}
+
+    def call(prompt_id, payload):
+        stopped["now"] = True
+        return SimpleNamespace(output={"claims": [], "gaps": [{"span_ids": ["s1"], "reason": "no claim"}]}, tool_calls=[])
+
+    with pytest.raises(AnalysisCancelled):
+        _extract(ledger, call, claims, gaps, should_stop=lambda: stopped["now"])
+
+
+def test_cross_modal_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from loop.quality import _cross
+    from pegasus.client import Observation
+
+    span = _span("s1", "The total is ten.", 0, 2000)
+    obs = Observation(id="o1", statement="The slide shows twenty.", start_ms=0, end_ms=2000)
+    ledger = SimpleNamespace(spans=[span], observations=[obs])
+    disagreements = []
+    stopped = {"now": False}
+
+    def call(prompt_id, payload):
+        stopped["now"] = True
+        return SimpleNamespace(output={"relation": "disagreement", "sonic_span_id": "s1", "observation_id": "o1", "statement": "Speech says ten; the slide shows twenty."})
+
+    with pytest.raises(AnalysisCancelled):
+        _cross(ledger, call, disagreements, should_stop=lambda: stopped["now"])
+
+
+def test_action_grounding_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from graph.state import Claim, Finding
+    from loop.quality import _actions
+
+    span = _span("s1", "Ada will send the notes", 0, 1000)
+    span.speaker_hypothesis_id = "h1"
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="commitment",
+        proposition="Send the notes",
+        paraphrase="Send the notes",
+        quote="Ada will send the notes",
+        span_id="s1",
+        status="supported",
+    )
+    finding = Finding(
+        id="f1",
+        dimension="commitment",
+        stance="supports",
+        claim_ids=["c1"],
+        text="Ada will send the notes",
+        action_drafts=[{
+            "statement": "Send the notes",
+            "owner_span_id": "s1",
+            "agreement_span_id": "s1",
+            "due_kind": "none",
+            "claim_ids": ["c1"],
+            "origin": "model",
+            "acceptance": "proposed",
+        }],
+    )
+    ledger = SimpleNamespace(spans=[span], anchor_date=None, previous_actions=[])
+    with pytest.raises(AnalysisCancelled):
+        _actions(ledger, registry(), [finding], [claim], should_stop=lambda: True)
+
+
+def test_claim_contest_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from loop.quality import _contest
+
+    span = _span("s1", "The budget is capped at $800.", 0, 1000)
+    ledger = Ledger(meeting_id="m", duration_ms=1000, kind="audio", spans=[span])
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="figure",
+        proposition="The budget is capped at $800.",
+        paraphrase="The budget cap is eight hundred dollars.",
+        quote="The budget is capped at $800.",
+        source_span_ids=["s1"],
+    )
+    stopped = {"now": False}
+    responses = [
+        SimpleNamespace(output={}, tool_calls=[ToolCall("open_span", {"span_id": "s1"})]),
+        SimpleNamespace(output={"searched_ids": ["s1"], "contradicting_quote": None}, tool_calls=[]),
+    ]
+
+    def call(prompt_id, payload):
+        if prompt_id == "meeting.counterevidence.v1":
+            turn = responses.pop(0)
+            if not responses:
+                stopped["now"] = True
+            return turn
+        stopped["now"] = True
+        return SimpleNamespace(output={"label": "entails"}, tool_calls=[])
+
+    with pytest.raises(AnalysisCancelled):
+        _contest(ledger, call, claim, should_stop=lambda: stopped["now"])
+
+
+def test_coverage_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from loop.quality import _coverage
+
+    spans = [_span("s1", "we will ship on Friday", 0, 1000)]
+    ledger = SimpleNamespace(spans=spans, meeting_id="m", duration_ms=1000)
+    stopped = {"now": False}
+    seen = []
+
+    def call(prompt_id, payload):
+        seen.append(prompt_id)
+        if prompt_id == "meeting.coverage.v1":
+            stopped["now"] = True
+            return ModelTurn(output={"uncovered_span_ids": ["s1"]}, tool_calls=[])
+        return ModelTurn(output={"items": [{"span_id": "s1", "outcome": "omission", "reason": "aside"}]}, tool_calls=[])
+
+    with pytest.raises(AnalysisCancelled):
+        _coverage(ledger, call, [], [], [], should_stop=lambda: stopped["now"])
+    assert seen == ["meeting.coverage.v1"]
+
+
+def test_decision_status_still_honours_cancel():
+    import pytest
+    from pathlib import Path
+
+    from errors import AnalysisCancelled
+    from loop.quality import _apply_decisions
+
+    schema = json.loads(
+        (Path(__file__).resolve().parents[2] / "contracts/schemas/meeting.lens_decision.v1.json").read_text()
+    )
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="decision",
+        proposition="The team adopted the plan.",
+        paraphrase="The plan was adopted.",
+        quote="adopted the plan",
+        status="supported",
+        span_id="s1",
+    )
+    finding = Finding(
+        id="f-dec",
+        dimension="decision",
+        stance="supports",
+        claim_ids=["c1"],
+        text="aligned",
+        decision_status="aligned",
+    )
+    registry_with_schema = SimpleNamespace(schema=lambda _id: schema)
+    with pytest.raises(AnalysisCancelled):
+        _apply_decisions(registry_with_schema, [claim], [finding], should_stop=lambda: True)
+    assert claim.decision_status is None
+    assert claim.status == "supported"
+
+
+def test_lens_merge_still_honours_cancel():
+    import pytest
+    from errors import AnalysisCancelled
+    from graph.lenses import run_lenses
+
+    stopped = {"now": False}
+
+    class Turn:
+        def __init__(self, output):
+            self._output = output
+            self.tool_calls = []
+
+        @property
+        def output(self):
+            stopped["now"] = True
+            return self._output
+
+    class Model:
+        should_stop = staticmethod(lambda: stopped["now"])
+
+        def complete(self, *, prompt_id, role, payload, max_output_tokens=None):
+            if prompt_id == lens_id("decision"):
+                return Turn(
+                    {
+                        "result": "findings",
+                        "findings": [
+                            {
+                                "id": "f-dec",
+                                "stance": "supports",
+                                "claim_ids": ["c1"],
+                                "text": "aligned",
+                                "decision_status": "aligned",
+                            }
+                        ],
+                    }
+                )
+            return Turn({"result": "none_in_transcript"})
+
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="decision",
+        proposition="The team adopted the plan.",
+        paraphrase="The plan was adopted.",
+        quote="adopted the plan",
+        status="supported",
+        span_id="s1",
+    )
+    with pytest.raises(AnalysisCancelled):
+        run_lenses(Model(), registry(), [claim])
+
+
+def test_digest_still_honours_cancel_after_grounding():
+    import pytest
+    from errors import AnalysisCancelled
+    from loop.quality import _digest
+
+    spans = [_span("s1", "We pick about a thousand orders a day.", 0, 4000)]
+    ledger = SimpleNamespace(spans=spans, meeting_id="m", duration_ms=4000)
+    stopped = {"now": False}
+    seen = []
+    minimal = {
+        "content_type": "meeting",
+        "title": "T",
+        "summary": [{"text": "Orders are picked daily.", "span_ids": ["s1"], "claim_ids": []}],
+    }
+
+    class Turn:
+        tool_calls = []
+
+        @property
+        def output(self):
+            stopped["now"] = True
+            return minimal
+
+    def call(route, payload):
+        seen.append(route)
+        return Turn()
+
+    with pytest.raises(AnalysisCancelled):
+        _digest(ledger, call, [], [], should_stop=lambda: stopped["now"])
+    assert seen == ["meeting.digest.v1"]
+
+
+def test_visual_lenses_cannot_claim_nothing_shown_when_screens_exist():
+    from pegasus.client import Screen
+
+    model = Scripted()
+    model.push("meeting.compaction.v1", {"omit_ids": ["sil", "ov"]})
+    model.push(
+        "meeting.claim.v1",
+        {
+            "claims": [
+                {
+                    "id": "c1",
+                    "kind": "commitment",
+                    "proposition": "The team will ship the notes.",
+                    "paraphrase": "Shipping the notes is planned.",
+                    "quote": "ship the notes",
+                    "span_ids": ["s1"],
+                    "decision_status": None,
+                }
+            ],
+            "gaps": [],
+        },
+    )
+    model.push("meeting.counterevidence.v1", {}, [ToolCall("open_span", {"span_id": "s1"})])
+    model.push("meeting.counterevidence.v1", {"searched_ids": ["s1"], "contradicting_quote": None})
+    model.push("meeting.entailment.v1", {"label": "entails"})
+    model.push("meeting.entailment_luna.v1", {"label": "entails"})
+    model.push("meeting.coverage.v1", {"uncovered_span_ids": ["s2"]})
+    model.push(
+        "meeting.supplement.v1",
+        {"items": [{"span_id": "s2", "outcome": "omission", "reason": "closing courtesy"}]},
+    )
+    for dimension in LENS_ORDER:
+        if dimension == "commitment":
+            model.push(
+                lens_id(dimension),
+                {
+                    "result": "findings",
+                    "findings": [
+                        {
+                            "id": "f1",
+                            "stance": "supports",
+                            "claim_ids": ["c1"],
+                            "text": "Commitment to ship notes",
+                        }
+                    ],
+                },
+            )
+        else:
+            model.push(lens_id(dimension), {"result": "none_in_transcript"})
+    model.push(
+        "meeting.synthesis.v1",
+        {"sentences": [{"text": "Shipping the notes is planned.", "finding_ids": ["f1"]}]},
+    )
+    model.push("meeting.dissent.v1", {"dropped_ids": [], "softened_ids": []})
+    model.push("meeting.chart.v1", {"aggregation": "count", "cells": [], "span_ids": ["s1"]})
+    ledger = Ledger(
+        meeting_id="m",
+        duration_ms=2000,
+        kind="video",
+        spans=[
+            _span("s1", "please ship the notes today", 0, 1000),
+            _span("s2", "thanks everyone", 1000, 1500),
+        ],
+        index=[
+            IndexedSpan("sil", "silence", 1500, 1800),
+            IndexedSpan("ov", "overlap", 0, 200, overlap=True),
+            IndexedSpan("sp", "speech", 0, 1500),
+        ],
+        screens=[
+            Screen(
+                id="scr-1",
+                kind="slide",
+                title="Roadmap",
+                text="Ship the notes this week",
+                details="",
+                start_ms=0,
+                end_ms=1500,
+            )
+        ],
+    )
+    result = run(ledger, model, registry(), MemoryStore(), "job-screens")
+    assert result.dimensions["commitment"] != "none_in_transcript"
+    assert result.dimensions["cross_modal"] == "not_evaluated"
+    assert result.dimensions["documentary"] == "not_evaluated"
+    assert result.status == "needs_review"
+
+
+def test_visual_lenses_receive_stored_screens():
+    from pegasus.client import Screen
+
+    model = Scripted()
+    for dimension in LENS_ORDER:
+        model.push(lens_id(dimension), {"result": "none_in_transcript"})
+    claim = Claim(
+        id="c1",
+        meeting_id="m",
+        kind="decision",
+        proposition="The team adopted the plan.",
+        paraphrase="The plan was adopted.",
+        quote="adopted the plan",
+        status="supported",
+        span_id="s1",
+    )
+    screens = [
+        Screen(
+            id="scr-1",
+            kind="slide",
+            title="Roadmap",
+            text="Ship the notes this week",
+            details="",
+            start_ms=0,
+            end_ms=1500,
+        )
+    ]
+    run_lenses(model, registry(), [claim], screens=screens)
+    visual = {lens_id("cross_modal"), lens_id("documentary")}
+    for call in model.calls:
+        payload = call["payload"]
+        if call["prompt_id"] in visual:
+            assert payload["screens"][0]["title"] == "Roadmap"
+            assert "Ship the notes this week" in payload["screens"][0]["text"]
+        else:
+            assert "screens" not in payload

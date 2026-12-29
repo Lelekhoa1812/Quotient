@@ -139,7 +139,7 @@ export function McpScreen({ contract, cloudfrontMcpUrl }: { contract: string; cl
       id: "http-mcp",
       label: "HTTP MCP",
       value: directMcpUrl,
-      note: isLocal ? "Local default." : "Direct ALB endpoint.",
+      note: isLocal ? "Local default." : "Staging CloudFront origin.",
       copyValue: directMcpUrl,
     },
     {

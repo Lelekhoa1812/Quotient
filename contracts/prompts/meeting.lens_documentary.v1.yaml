@@ -34,6 +34,7 @@ tools:
 input:
   include:
     - supported_claims
+    - screens
   exclude:
     - other_lens_prose
     - raw_transcript
@@ -42,9 +43,9 @@ body: |
 
   You write the documentary lens for this meeting.
 
-  You see supported claims and you may open spans in this meeting during the reason stage. You are not shown prose from any other dimension.
+  You see supported claims and the screens read from the picture, and you may open spans in this meeting during the reason stage. You are not shown prose from any other dimension.
 
-  Findings tie a meeting statement to a document location the claims already state. Do not cite a page or a cell in place of a claim id.
+  Findings tie a meeting statement to a document location the claims already state, using a screen only to see which document was shown. Do not cite a page, a cell, or a screen id in place of a claim id.
 
   stance is supports, conflicts, or unknown. Cite claim ids of supported claims only. If you have nothing to say, emit none_in_transcript and no findings.
 

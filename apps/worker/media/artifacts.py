@@ -58,7 +58,7 @@ class ArtifactCache:
         ]
         return cls(artifact_dir(scope), primary, fallback_keys=tuple(fallbacks))
 
-    def get(self):
+    def get(self, should_stop=None):
         if self.path is None:
             return None
         candidates = [self.path, *self.fallback_paths]
@@ -66,6 +66,13 @@ class ArtifactCache:
             try:
                 data = json.loads(candidate.read_text(encoding="utf-8"))
                 if data is not None:
+                    # Bugs vs Fixes
+                    # Bug: Cancel can land while the artifact file is read, and the saved value is still returned.
+                    # Fix: Honour the stop flag after the read and before the cached value leaves this function.
+                    if should_stop is not None and should_stop():
+                        from errors import AnalysisCancelled
+
+                        raise AnalysisCancelled()
                     if candidate != self.path and not self.path.exists():
                         try:
                             self.put(data)
@@ -74,6 +81,10 @@ class ArtifactCache:
                     return data
             except (OSError, ValueError):
                 continue
+        if should_stop is not None and should_stop():
+            from errors import AnalysisCancelled
+
+            raise AnalysisCancelled()
         return None
 
     def put(self, value) -> None:

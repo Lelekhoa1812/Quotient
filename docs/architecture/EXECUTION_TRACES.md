@@ -10,7 +10,7 @@ Diagram cross-refs: [ARCHITECTURE.md](./ARCHITECTURE.md) (`D07` sequence, `D03` 
 
 | Step | Location | Behavior |
 | --- | --- | --- |
-| 1 | `scripts/start-local.sh` | Load `.env`, require Bedrock env names, set `QUOTIENT_ENVIRONMENT=local`, `QUOTIENT_AUTH_BYPASS=1`, `PYTHONPATH=apps/api:apps/worker` |
+| 1 | `scripts/start-local.sh` | Load `.env`, require `NVIDIA_NIM_API_KEY_1` and `FISH_AUDIO_API_KEY_1`, set `QUOTIENT_ENVIRONMENT=local`, `QUOTIENT_AUTH_BYPASS=1`, `PYTHONPATH=apps/api:apps/worker` |
 | 2 | Same | `uvicorn quotient.app:create_app` on `127.0.0.1:8080` |
 | 3 | Same | `next dev` on `127.0.0.1:3000` |
 | 4 | `apps/api/quotient/app.py` | `create_app` → `load_worker_port()` → `Port` from `apps/worker/quotient/port.py` |
@@ -31,8 +31,8 @@ Diagram cross-refs: [ARCHITECTURE.md](./ARCHITECTURE.md) (`D07` sequence, `D03` 
 | 3 | `mcp/server.py` `_tools_call` | Routes to `_submit` |
 | 4 | `mcp/jobs.py` `run_submit` | `port.submit(...)` sync; asyncio poll `port.meeting` every 0.25s |
 | 5 | `quotient/port.py` `submit` | Row `queued`; may return existing id for `(subject, idempotency_key)` |
-| 6 | Elicitation | Task `input_required`; portal PUT to signed URL (`upload.ts`) |
-| 7 | `Port.submit` continue | Download from `uploads/{task_id}/...` if needed (`storage.download`) |
+| 6 | Elicitation | Task `input_required`; portal PUT to the upload URL (`upload.ts`). On this computer with no S3 endpoint, that PUT writes the file to disk. With MinIO or AWS, it is a short-lived signed PUT. |
+| 7 | `Port.submit` continue | Read `uploads/{task_id}/...` if needed (`storage.download`). Local disk mode reads the file on this computer. |
 | 8 | `Port._analyze` | Daemon thread `quotient-analysis`; status `working` |
 | 9 | `_run_meeting` | `assemble` → context → identity → `run_quality` → `_project` |
 | 10 | `run_submit` | On `ready` or `needs_review`, task `completed` with meeting id |
@@ -49,7 +49,7 @@ Diagram cross-refs: [ARCHITECTURE.md](./ARCHITECTURE.md) (`D07` sequence, `D03` 
 | Step | Location | Behavior |
 | --- | --- | --- |
 | 1 | Partner `tools/call` | `object_key: derivatives/...`, `upload_complete: true` |
-| 2 | `loop/ingest.resolve_object` | Path must be under `derivatives/` relative to repo |
+| 2 | `loop/ingest.open_source` | Path must be under `derivatives/` relative to repo. The file is read from local disk when it is there. Otherwise it is copied from MinIO or AWS object storage. |
 | 3 | Continue as T2 from `assemble` | No elicitation if upload already complete |
 
 **Failures:** missing file → port error surfaced to task/client.
@@ -86,14 +86,14 @@ Diagram cross-refs: [ARCHITECTURE.md](./ARCHITECTURE.md) (`D07` sequence, `D03` 
 | Step | Location | Behavior |
 | --- | --- | --- |
 | 1 | `probe` + `model_plan` | Audio vs video plan |
-| 2 | PCM + silence + optional S3 derivative clip | |
-| 3 | Video: parallel Sonic, Pegasus, diarize, frames | Audio: Sonic + diarize only |
-| 4 | `SonicClient.transcribe` | Real-time stream; cache under `QUOTIENT_TRANSCRIPT_CACHE_DIR` |
-| 5 | `PegasusClient.analyze` | Skipped if MinIO without `QUOTIENT_PEGASUS_BUCKET` |
+| 2 | PCM + silence. With no S3 endpoint, playback streams the recording from local disk. With MinIO, a playback copy is stored at `derivatives/<meeting_id>-0.mp4`. | |
+| 3 | Video: parallel Fish Audio or ElevenLabs, diarize, frames | Audio: Fish Audio or ElevenLabs + diarize only |
+| 4 | `FishClient.transcribe` or `ElevenClient.transcribe` | Chunked ASR; cache under `QUOTIENT_TRANSCRIPT_CACHE_DIR`. Sonic is refused. |
+| 5 | `run_pegasus` | A live Pegasus scan is not started. A saved scan can still be restored. Frames still read the picture. |
 | 6 | `diarize_pcm` | Local pyannote; HF model download only |
-| 7 | `resolve_visual` + `attach_speakers` | Ledger populated |
+| 7 | `FrameReader.read_frames` then `resolve_visual` + `attach_speakers` | Ledger populated |
 
-**Failures:** IAM expiry mid-transcribe; content filter → `untranscribed` spans; ffmpeg errors from probe/pcm.
+**Failures:** refused Fish or ElevenLabs key; content filter → `untranscribed` spans; ffmpeg errors from probe/pcm.
 
 ---
 
@@ -145,12 +145,13 @@ Diagram cross-refs: [ARCHITECTURE.md](./ARCHITECTURE.md) (`D07` sequence, `D03` 
 
 ---
 
-## Trace T10 — Staging ECS (documented gap)
+## Trace T10 — Staging Lambda
 
 | Step | Evidence | Behavior |
 | --- | --- | --- |
-| 1 | `infra/cdk/compute/cluster.py` | ALB routes `/mcp` (SSE) and `/v1` to API task |
-| 2 | README Known limitations | Meeting state in API process, not DynamoDB |
-| 3 | Grep `STATE_MACHINE` in `apps/` | **No matches** — SFN not driven by application code in this repo |
+| 1 | `infra/cdk/compute/cluster.py` | CloudFront routes `/mcp` (SSE) and `/v1` to the API Lambda |
+| 2 | README Known limitations | Local meetings live in `.local/run/meetings.json`. Staging rows live in `state/meetings.json`. DynamoDB is unused for those rows. |
+| 3 | `apps/worker/lambda_runner.py` | SQS invokes `lambda_runner.handler`. A configured meeting is handed to a one-off Fargate task. If that task cannot start, the worker Lambda runs `port._analyze`. |
+| 4 | Grep `STATE_MACHINE` in `apps/` | **No matches** — SFN not driven by application code in this repo |
 
-Treat staging as **deployed infrastructure** with **local-equivalent analysis threading** only where operator runs the same Python images; durable state and queue-orchestrated worker path are **not** verified in `apps/`.
+Staging is deployed Lambda behind CloudFront. Local analysis still runs in the API process. Staging analysis uses the queue worker path in `apps/`.

@@ -82,6 +82,28 @@ test("register targets list each detected person once and never the voice itself
   assert.deepEqual(registerTargets(names, "spk_1").map((item) => item.name), ["Maddy"]);
 });
 
+test("talkTime keeps unnamed speech", () => {
+  const spans = [span("spk_0", 0, 12), span(null, 12, 20)];
+  const names = new Map([["spk_0", "Priya"]]);
+  const rows = talkTime(spans, names);
+  assert.equal(rows.find((row) => row.name === "Priya")?.share, 12 / 20);
+  assert.equal(rows.find((row) => row.name === "Unnamed speaker")?.share, 8 / 20);
+});
+
+test("talkTime counts overlapping lines of one voice once", () => {
+  const spans = [
+    span("spk_0", 0, 10),
+    span("spk_0", 5, 12),
+    span("spk_1", 12, 20),
+  ];
+  const names = new Map([["spk_0", "Priya"], ["spk_1", "Lee"]]);
+  const rows = talkTime(spans, names);
+  assert.equal(rows[0].name, "Priya");
+  assert.equal(rows[0].share, 12 / 20);
+  assert.equal(rows[1].name, "Lee");
+  assert.equal(rows[1].share, 8 / 20);
+});
+
 test("talkTime groups split voice IDs with identical or alias names into a single bar", () => {
   const spans = [
     span("spk_5", 0, 32),   // 32 seconds

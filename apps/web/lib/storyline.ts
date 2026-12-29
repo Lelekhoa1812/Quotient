@@ -22,7 +22,7 @@ export type Topic = {
   index: number;
   chapter: Chapter;
   rows: StoryRow[];
-  counts: { screens: number; answered: number; open: number; actions: number; ideas: number };
+  counts: { screens: number; answered: number; open: number; actions: number; ideas: number; figures: number };
 };
 
 /** A screen that appears this close before a boundary belongs to the topic that is starting (the chapter strip lags the picture). */
@@ -52,7 +52,7 @@ export function buildStoryline(digest: Digest, cards: ScreenCard[]): Topic[] {
     index,
     chapter,
     rows: [],
-    counts: { screens: 0, answered: 0, open: 0, actions: 0, ideas: 0 },
+    counts: { screens: 0, answered: 0, open: 0, actions: 0, ideas: 0, figures: 0 },
   }));
   if (topics.length === 0) return topics;
   const put = (index: number | null, row: StoryRow) => {
@@ -87,7 +87,14 @@ export function buildStoryline(digest: Digest, cards: ScreenCard[]): Topic[] {
     put(index, { kind: "idea", ms: concept.startMs ?? 0, concept });
     if (index !== null) topics[index].counts.ideas += 1;
   }
-  for (const figure of digest.figures) put(topicIndex(digest.chapters, figure.startMs), { kind: "figure", ms: figure.startMs ?? 0, figure });
+  for (const figure of digest.figures) {
+    const index = topicIndex(digest.chapters, figure.startMs);
+    put(index, { kind: "figure", ms: figure.startMs ?? 0, figure });
+    // Bugs vs Fixes
+    // Bug: A topic header counted screens, answers, actions and ideas, but not figures, so a collapsed topic hid quantities the walkaway already listed.
+    // Fix: Count each figure that lands in the topic, and let the header print that tally.
+    if (index !== null) topics[index].counts.figures += 1;
+  }
   if (digest.diagram) put(topicIndex(digest.chapters, digest.diagram.startMs), { kind: "diagram", ms: digest.diagram.startMs ?? 0, diagram: digest.diagram });
   for (const action of digest.actions) {
     const index = topicIndex(digest.chapters, action.startMs);

@@ -91,16 +91,24 @@ def _voice_map(transcript: Transcript) -> tuple[dict[str, str], dict[str, str]]:
     return voices, names
 
 
-def assemble_transcript(path: Path, meeting_id: str, *, progress_callback=None) -> tuple[Ledger, TranscriptInfo]:
+def assemble_transcript(path: Path, meeting_id: str, *, progress_callback=None, should_stop=None) -> tuple[Ledger, TranscriptInfo]:
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     if progress_callback:
         progress_callback("Reading the transcript")
-    transcript = parse_transcript(path)
+    transcript = parse_transcript(path, should_stop=should_stop)
     voices, names = _voice_map(transcript)
 
     spans: list[Span] = []
     turns: list[tuple[int, int, str]] = []
     words = 0
     for index, utterance in enumerate(transcript.utterances):
+        if should_stop is not None and should_stop():
+            from errors import AnalysisCancelled
+
+            raise AnalysisCancelled()
         start = int(utterance.start_ms or 0)
         end = max(int(utterance.end_ms or 0), start + 1)
         voice = voices.get(utterance.speaker) if utterance.speaker else None
@@ -119,6 +127,13 @@ def assemble_transcript(path: Path, meeting_id: str, *, progress_callback=None) 
         )
         if voice:
             turns.append((start, end, voice))
+    # Bugs vs Fixes
+    # Bug: Cancel can land after the last transcript line is built, and assemble still returns a finished ledger.
+    # Fix: Honour the stop flag after the spans are built.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     if not spans:
         raise TranscriptError("No content was found in this file.")
     duration = max(span.end_ms for span in spans)
@@ -142,4 +157,11 @@ def assemble_transcript(path: Path, meeting_id: str, *, progress_callback=None) 
         words=words,
         truncated=transcript.truncated,
     )
+    # Bugs vs Fixes
+    # Bug: Cancel can land while the transcript ledger is being built, and assemble still returns it.
+    # Fix: Honour the stop flag before the ledger is returned.
+    if should_stop is not None and should_stop():
+        from errors import AnalysisCancelled
+
+        raise AnalysisCancelled()
     return ledger, info

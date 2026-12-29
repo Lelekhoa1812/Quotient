@@ -42,7 +42,7 @@ def test_graph_route_returns_spans_speakers_screens_and_times():
             "/v1/jobs",
             headers={"Authorization": f"Bearer {token}"},
             json={
-                "media": {"object_key": "uploads/demo/call.mp4"},
+                "media": {"object_key": "derivatives/demo-call.mp4"},
                 "outputs": {"transcript": True},
                 "stream": False,
             },
@@ -105,3 +105,53 @@ def test_graph_route_returns_spans_speakers_screens_and_times():
         assert "https://" not in encoded
         assert "playback" not in body
         assert "url" not in body
+
+
+def test_graph_of_a_finished_job_says_the_graph_is_gone_when_the_meeting_is_gone():
+    app, port = _stack()
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post(
+            "/v1/jobs",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "media": {"object_key": "derivatives/demo-call.mp4"},
+                "outputs": {"transcript": True},
+                "stream": False,
+            },
+        )
+        job_id = created.json()["job_id"]
+        submitted = remote.post(
+            f"/v1/jobs/{job_id}/submit",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"upload_complete": True},
+        )
+        meeting_id = submitted.json()["meeting_id"]
+        port.settle(
+            meeting_id,
+            status="ready",
+            prompt_release="meeting.digest.v1",
+            graph={
+                "spans": [
+                    {
+                        "span_id": "s1",
+                        "kind": "speech",
+                        "raw_text": "We will ship on Friday.",
+                        "text": "We will ship on Friday.",
+                        "start_ms": 0,
+                        "end_ms": 1200,
+                    }
+                ]
+            },
+        )
+        primed = remote.get(f"/v1/jobs/{job_id}/graph", headers={"Authorization": f"Bearer {token}"})
+        assert primed.status_code == 200
+        port._rows.pop(meeting_id)
+        missing_meeting = remote.get(f"/v1/jobs/{job_id}/graph", headers={"Authorization": f"Bearer {token}"})
+        assert missing_meeting.status_code == 404
+        assert missing_meeting.json()["error"] == "The graph is no longer on this server."
+        still = remote.get(f"/v1/jobs/{job_id}", headers={"Authorization": f"Bearer {token}"})
+        assert still.status_code == 200
+        unknown = remote.get("/v1/jobs/does-not-exist/graph", headers={"Authorization": f"Bearer {token}"})
+        assert unknown.status_code == 404
+        assert unknown.json()["error"] == "Job not found."

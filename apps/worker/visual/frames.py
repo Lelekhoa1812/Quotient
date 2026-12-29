@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import re
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import tempfile
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from errors import NotInvocable, SchemaRejected
+from errors import AnalysisCancelled, NotInvocable, SchemaRejected
 from loop.pool import map_ordered
 from pegasus.client import SCREEN_KINDS, Screen, Sighting
 from registry.check import validate_json
@@ -46,13 +47,15 @@ def frame_times(duration_ms: int, interval_ms: int = FRAME_INTERVAL_MS, limit: i
     return [min(last, start + interval // 2) for start in range(0, duration_ms, interval)], interval
 
 
-def extract_frame(path: Path, at_ms: int, dest: Path) -> Path:
+def extract_frame(path: Path, at_ms: int, dest: Path, should_stop=None) -> Path:
     # Bugs vs Fixes
     # Bug: ffmpeg 8 will not write one jpeg unless -update 1 is set, and a
     # limited-range picture is rejected by the mjpeg encoder. Every later
     # frame of a normal recording was skipped.
     # Fix: Ask for a single image and convert to full-range jpeg before encode.
-    subprocess.run(
+    from media.proc import run
+
+    run(
         [
             "ffmpeg", "-v", "error", "-y", "-ss", f"{at_ms / 1000:.3f}", "-i", str(path),
             "-frames:v", "1", "-update", "1",
@@ -63,15 +66,21 @@ def extract_frame(path: Path, at_ms: int, dest: Path) -> Path:
         capture_output=True,
         stdin=subprocess.DEVNULL,
         timeout=FRAME_TIMEOUT_SECONDS,
+        should_stop=should_stop,
     )
     if not dest.is_file() or dest.stat().st_size == 0:
         raise subprocess.CalledProcessError(1, "ffmpeg", stderr=b"frame extract wrote no image")
+    # Bugs vs Fixes
+    # Bug: Cancel can land after the jpeg is written, and that frame path is still returned.
+    # Fix: Honour the stop flag before the extracted frame leaves this function.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return dest
 
 
-def _request(prompt, schema: dict, image: bytes, model: str, region: str, cap: int) -> dict:
+def _request(prompt, schema: dict, image: bytes, model: str, region: str, cap: int, fallback: str | None = None) -> dict:
     encoded = base64.b64encode(image).decode("ascii")
-    return {
+    body = {
         "model": model,
         "region": region,
         "max_output_tokens": cap,
@@ -81,6 +90,12 @@ def _request(prompt, schema: dict, image: bytes, model: str, region: str, cap: i
         ],
         "text": {"format": {"type": "json_schema", "name": "meeting_frame_v1", "schema": schema, "strict": True}},
     }
+    # Bugs vs Fixes
+    # Bug: A frame request named only the primary vision model, so NIM never tried the vision fallback before FrameReader switched models.
+    # Fix: Send the vision fallback with the frame request.
+    if fallback:
+        body["fallback_models"] = [fallback]
+    return body
 
 
 _URL = re.compile(r"https?://\S+|\b[\w.-]+\.(?:com|au|net|org|io)(?:/\S*)?", re.I)
@@ -123,12 +138,25 @@ def _quality(reading: dict) -> tuple[int, int]:
     return (-len(_UNREADABLE.findall(text)), len(text))
 
 
-def merge_readings(readings: list[tuple[int, dict]], interval_ms: int, duration_ms: int, meeting_id: str) -> tuple[list[Screen], list[Sighting]]:
+def merge_readings(
+    readings: list[tuple[int, dict]],
+    interval_ms: int,
+    duration_ms: int,
+    meeting_id: str,
+    should_stop=None,
+) -> tuple[list[Screen], list[Sighting]]:
     """readings: (frame time ms, validated frame object) in time order."""
+    # Bugs vs Fixes
+    # Bug: Cancel can land while cached or live frame readings are merged, and the screens are still built and returned.
+    # Fix: Honour the stop flag before each reading is merged.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     half = interval_ms // 2
     screens: list[dict] = []
     sightings: list[Sighting] = []
     for at, reading in readings:
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         start, end = max(0, at - half), min(duration_ms, at + half)
         shown = reading["screen"]
         if shown["shown"] and (shown["text"].strip() or shown["details"].strip() or shown["title"].strip()):
@@ -167,6 +195,11 @@ def merge_readings(readings: list[tuple[int, dict]], interval_ms: int, duration_
         )
         for index, item in enumerate(screens)
     ]
+    # Bugs vs Fixes
+    # Bug: Cancel can land while the merged screens are being built, and those screens are still returned.
+    # Fix: Honour the stop flag before the merged screens leave this function.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return rows, sightings
 
 
@@ -179,7 +212,7 @@ class FrameReader:
     def read(self, path: Path, duration_ms: int, meeting_id: str, should_stop=None) -> tuple[list[Screen], list[Sighting], int]:
         """Returns screens, sightings and how many frames could not be read."""
         readings, interval, failed = self.read_frames(path, duration_ms, should_stop)
-        screens, sightings = merge_readings(readings, interval, duration_ms, meeting_id)
+        screens, sightings = merge_readings(readings, interval, duration_ms, meeting_id, should_stop=should_stop)
         return screens, sightings, failed
 
     def read_frames(self, path: Path, duration_ms: int, should_stop=None) -> tuple[list[tuple[int, dict]], int, int]:
@@ -190,29 +223,69 @@ class FrameReader:
         schema = self.registry.schema_for(FRAME)
         with tempfile.TemporaryDirectory(prefix="quotient-frames-") as scratch:
             def one(at: int):
+                # Bugs vs Fixes
+                # Bug: Cancel marks the remaining frames unread and lets the meeting continue, and the vision call already in flight ignores the stop flag.
+                # Fix: Raise AnalysisCancelled on stop, and pass that flag into respond when the transport accepts it.
                 if should_stop is not None and should_stop():
-                    return at, None
+                    raise AnalysisCancelled()
                 try:
-                    image = extract_frame(path, at, Path(scratch) / f"f{at}.jpg").read_bytes()
-                    request = _request(prompt, schema, image, self.model, self.region, self.cap)
+                    image = extract_frame(path, at, Path(scratch) / f"f{at}.jpg", should_stop=should_stop).read_bytes()
+                    # Bugs vs Fixes
+                    # Bug: Cancel can land while the sampled jpeg is read, and the vision call still starts.
+                    # Fix: Stop after that read if the meeting is already cancelled.
+                    if should_stop is not None and should_stop():
+                        raise AnalysisCancelled()
+                    request = _request(prompt, schema, image, self.model, self.region, self.cap, self.fallback)
 
-                    def ask():
+                    def ask(body):
+                        parameters = inspect.signature(self.transport.respond).parameters
+                        if should_stop is not None and (
+                            "should_stop" in parameters
+                            or any(item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values())
+                        ):
+                            return self.transport.respond(body, should_stop=should_stop)
+                        return self.transport.respond(body)
+
+                    def read():
                         try:
-                            return self.transport.respond(request)
+                            return ask(request)
                         except NotInvocable:
                             if not self.fallback:
                                 raise
-                            return self.transport.respond({**request, "model": self.fallback})
+                            return ask({**request, "model": self.fallback})
 
                     try:
-                        response = ask()
+                        response = read()
                     except TimeoutError:
-                        response = ask()  # one model read can time out on a busy host; a second try is cheap
+                        response = read()  # one model read can time out on a busy host; a second try is cheap
                     return at, validate_json(response.get("output_text", ""), schema)
-                except (SchemaRejected, NotInvocable, RuntimeError, TimeoutError, OSError, subprocess.SubprocessError) as exc:
-                    print(f"frame {at} skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
+                except AnalysisCancelled:
+                    raise
+                except NotInvocable:
+                    # Bugs vs Fixes
+                    # Bug: Missing vision-model access is treated as an unread frame, so the meeting keeps analysing without names.
+                    # Fix: Let NotInvocable leave the frame reader unchanged.
+                    raise
+                except Exception as skipped:
+                    from bedrock.chat import ChatUnavailable
+                    from bedrock.nim import NimUnavailable
+                    from bedrock.wire import BedrockUnavailable
+
+                    # Bugs vs Fixes
+                    # Bug: A missing OpenRouter, NIM, or Bedrock key is a RuntimeError, so a frame was skipped and the meeting kept analysing.
+                    # Fix: Let ChatUnavailable, NimUnavailable, and BedrockUnavailable leave the frame reader unchanged.
+                    if isinstance(skipped, (ChatUnavailable, NimUnavailable, BedrockUnavailable)):
+                        raise
+                    if not isinstance(skipped, (SchemaRejected, RuntimeError, TimeoutError, OSError, subprocess.SubprocessError)):
+                        raise
+                    print(f"frame {at} skipped: {type(skipped).__name__}", file=sys.stderr, flush=True)
                     return at, None
 
-            results = map_ordered(one, times)
+            results = map_ordered(one, times, should_stop=should_stop)
         readings = [(at, data) for at, data in results if data is not None]
+        # Bugs vs Fixes
+        # Bug: Cancel can land after the last frame is read, and those readings are still returned.
+        # Fix: Honour the stop flag before the frame scan returns.
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         return readings, interval, len(results) - len(readings)

@@ -168,6 +168,60 @@ def test_similar_names_cross_voice_merging():
     assert ("spk_3", "spk_7") in merges_out or ("spk_7", "spk_3") in merges_out
 
 
+def test_a_cancelled_identity_fusion_is_not_treated_as_a_model_miss():
+    import pytest
+    from errors import AnalysisCancelled
+    from identity.resolve import fuse_identities_model
+
+    class Stopped:
+        def complete(self, **kwargs):
+            del kwargs
+            raise AnalysisCancelled()
+
+    intervals = turns((0, 50, "spk_0"), (60, 90, "spk_1"))
+    spans = [
+        {"speaker_hypothesis_id": "spk_0", "text": "hello this is bill from engineering"},
+        {"speaker_hypothesis_id": "spk_1", "text": "thanks bill this is liam"},
+    ]
+    sightings = [S("a", "Bill Kollatos", True, 0, 50_000)]
+    with pytest.raises(AnalysisCancelled):
+        fuse_identities_model(
+            spans,
+            sightings,
+            intervals,
+            locked_names={"spk_1": "Liam Le"},
+            reasoner=Stopped(),
+            registry=object(),
+        )
+
+
+def test_missing_identity_model_access_is_not_treated_as_a_model_miss():
+    import pytest
+    from errors import NotInvocable
+    from identity.resolve import fuse_identities_model
+
+    class Denied:
+        def complete(self, **kwargs):
+            del kwargs
+            raise NotInvocable("model", "AccessDeniedException")
+
+    intervals = turns((0, 50, "spk_0"), (60, 90, "spk_1"))
+    spans = [
+        {"speaker_hypothesis_id": "spk_0", "text": "hello this is bill from engineering"},
+        {"speaker_hypothesis_id": "spk_1", "text": "thanks bill this is liam"},
+    ]
+    sightings = [S("a", "Bill Kollatos", True, 0, 50_000)]
+    with pytest.raises(NotInvocable):
+        fuse_identities_model(
+            spans,
+            sightings,
+            intervals,
+            locked_names={"spk_1": "Liam Le"},
+            reasoner=Denied(),
+            registry=object(),
+        )
+
+
 def test_fuse_identities_model_fallback():
     from identity.resolve import fuse_identities_model
     intervals = turns((0, 50, "spk_0"), (60, 90, "spk_1"))

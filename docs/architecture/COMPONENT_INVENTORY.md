@@ -77,7 +77,7 @@ Legend: **Implemented** = invoked in normal local path; **Partial** = exists but
 | --- | --- | --- | --- | --- |
 | Probe / plan | `apps/worker/media/probe.py` | `probe`, `classify_file`, `model_plan` | D03 | Implemented |
 | PCM extract | `apps/worker/media/pcm.py` | `write_pcm` | D03 | Implemented |
-| Storage / S3 | `apps/worker/media/storage.py` | `download`, presign helpers | D01, D03 | Implemented |
+| Storage | `apps/worker/media/storage.py` | `download`, `local_disk_mode`, `local_object_path`, presign helpers | D01, D03 | Implemented |
 | Diarization | `apps/worker/media/diarize.py` | `diarize_pcm`, `attach_speakers` | D03 | Implemented |
 | Artifact cache | `apps/worker/media/artifacts.py` | `ArtifactCache` | D03 | Implemented |
 | Compaction index | `apps/worker/media/compact.py` | `IndexedSpan`, `apply_omissions` | D03 | Implemented |
@@ -93,12 +93,19 @@ Legend: **Implemented** = invoked in normal local path; **Partial** = exists but
 | Validation | `apps/worker/registry/check.py` | `validate_json` | D09 | Implemented |
 | Route ids | `apps/worker/registry/ids.py` | `SONIC`, `CLAIM`, lens constants | D09 | Implemented |
 | Reasoner | `apps/worker/bedrock/reason.py` | `Reasoner.complete` | D03, D09 | Implemented |
-| Transport | `apps/worker/bedrock/wire.py` | `Transport`, `_SonicSession` | D03 | Implemented |
+| NIM transport | `apps/worker/bedrock/nim.py` | `NimTransport` | D03 | Implemented |
+| Groq transport | `apps/worker/bedrock/groq.py` | `GroqTransport` | D03 | Implemented |
+| OpenRouter transport | `apps/worker/bedrock/openrouter.py` | `OpenRouterTransport` | D03 | Implemented |
+| Chat transport | `apps/worker/bedrock/chat.py` | `ChatTransport` | D03 | Implemented |
+| Bedrock transport | `apps/worker/bedrock/wire.py` | `Transport`, `_SonicSession` | D03 | Partial (Bedrock is not offered) |
 | Limits / pins | `apps/worker/bedrock/limits.py` | model ids, regions | D03 | Implemented |
-| Sonic client | `apps/worker/sonic/client.py` | `SonicClient.transcribe` | D03 | Implemented |
-| Sonic cache | `apps/worker/sonic/cache.py` | `TranscriptCache` | D03 | Implemented |
-| Pegasus client | `apps/worker/pegasus/client.py` | `PegasusClient.analyze` | D03 | Implemented |
-| Pegasus windows | `apps/worker/pegasus/parts.py` | `window_parts` | D03 | Implemented |
+| Fish client | `apps/worker/sonic/fish.py` | `FishClient.transcribe` | D03 | Implemented |
+| ElevenLabs client | `apps/worker/sonic/eleven.py` | `ElevenClient.transcribe` | D03 | Implemented |
+| Speech dispatch | `apps/worker/sonic/speech.py` | `transcribe_chunks` | D03 | Implemented |
+| Sonic client | `apps/worker/sonic/client.py` | `SonicClient.transcribe` | D03 | Partial (Sonic is not offered) |
+| Transcript cache | `apps/worker/sonic/cache.py` | `TranscriptCache` | D03 | Implemented |
+| Pegasus client | `apps/worker/pegasus/client.py` | `PegasusClient.analyze` | D03 | Partial (a live scan is not started) |
+| Pegasus windows | `apps/worker/pegasus/parts.py` | `window_parts` | D03 | Partial (a live scan is not started) |
 | JEV sort/rank | `apps/worker/jev/sort.py`, `rank.py`, `client.py` | `apply_order`, `rank_digest` | D03 | Optional |
 | Portal charts | `apps/worker/chart/sandbox.py` | `portal_charts`, `render_svg` | D03, D11 | Implemented |
 | Errors | `apps/worker/errors.py` | `SchemaRejected`, `NoSpeech`, … | D03 | Implemented |
@@ -133,7 +140,7 @@ Legend: **Implemented** = invoked in normal local path; **Partial** = exists but
 | VPC | `infra/cdk/network/vpc.py` | `MeetingVpc` | D10 | CDK-only |
 | Buckets | `infra/cdk/storage/buckets.py` | `MeetingBuckets` | D10 | CDK-only |
 | Tables | `infra/cdk/storage/tables.py` | `MeetingTables` | D10 | CDK-only |
-| ECS cluster | `infra/cdk/compute/cluster.py` | `MeetingCompute` | D10 | CDK-only |
+| Lambda compute | `infra/cdk/compute/cluster.py` | `MeetingCompute` | D10 | CDK-only |
 | Cognito | `infra/cdk/auth/pool.py` | `MeetingAuth` | D10 | CDK-only |
 | Work queue | `infra/cdk/workflow/queue.py` | `WorkQueue` | D10 | CDK-only |
 | State machine | `infra/cdk/workflow/machine.py` | `MeetingMachine` | D10 | CDK-only (no `apps/` consumer) |

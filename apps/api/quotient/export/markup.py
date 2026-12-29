@@ -13,8 +13,11 @@ from quotient.export.diagram import layout, svg_for
 
 _FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([^`~\n]*)$")
 _INLINE = re.compile(r"(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)")
-_MERMAID = """<script type="module">
-import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.esm.min.mjs";
+# Bugs vs Fixes
+# Bug: the downloaded brief loads Mermaid from a CDN with no integrity check, so a replaced file would run in the reader's browser.
+# Fix: load the pinned UMD build with Subresource Integrity and anonymous CORS.
+_MERMAID = """<script src="https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js" integrity="sha384-1ggI9FC3CkghppRD/XCR4aD+jp4DxwXlJIW0wxhyTLNKuiZEW3c4BwcjKXl0iVAJ" crossorigin="anonymous"></script>
+<script>
 mermaid.initialize({ startOnLoad: true, securityLevel: "strict", theme: "neutral" });
 </script>
 """

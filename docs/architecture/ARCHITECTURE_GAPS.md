@@ -6,13 +6,14 @@ Items where documentation, infrastructure, or expectations diverge from **verifi
 
 | Source | Claim |
 | --- | --- |
-| `README.md` Known limitations | Meeting state in API process memory; DynamoDB tables from stack not used for meetings |
-| `apps/worker/quotient/port.py` | Persists to `.local/run/meetings.json` only in local mode with file locking |
+| `README.md` Known limitations | Locally, meetings are kept in `.local/run/meetings.json`. Outside local mode, with `ARTIFACTS_BUCKET` set, they are read from and written to `state/meetings.json`. DynamoDB tables from the stack are not used for meetings. |
+| `apps/worker/quotient/port.py` | Local mode persists to `.local/run/meetings.json` with file locking. Non-local mode with `ARTIFACTS_BUCKET` reads and writes `state/meetings.json` |
+| `apps/api/quotient/seed.py` | Conditional S3 puts use If-Match / If-None-Match |
 | `apps/api/quotient/worker/memory.py` | Non-local fallback can degrade to in-memory `MemoryPort` if worker load fails |
 
-**Gap:** No repository implementation found that writes full meeting ledgers to `axion-meeting-staging-*` DynamoDB tables for live meetings.
+**Gap:** Meeting ledgers are stored as one S3 JSON object, not in the `axion-meeting-staging-*` DynamoDB tables.
 
-**Impact:** ECS API task restart loses in-memory rows; README aligns with code.
+**Impact:** A lost conditional put is retried after re-merge. DynamoDB remains unused for live meeting rows.
 
 ---
 
@@ -21,40 +22,39 @@ Items where documentation, infrastructure, or expectations diverge from **verifi
 | Source | Claim |
 | --- | --- |
 | `infra/cdk/workflow/machine.py` | SQS token stages: media → sonic∥pegasus → ten council stages → exports |
-| `infra/cdk/quotient/stack.py` | `STATE_MACHINE_ARN` on API and worker containers |
+| `infra/cdk/quotient/stack.py` | `STATE_MACHINE_ARN` on the API Lambda, worker Lambda, and worker task |
 | `apps/**` grep `STATE_MACHINE` | **No references** |
+| `infra/cdk/compute/cluster.py` | SQS invokes `lambda_runner.handler` |
 
-**Gap:** CDK defines a distributed workflow; the **implemented** analysis path is `Port._analyze` → `loop/quality.run` in a daemon thread (local: same process as API).
+**Gap:** CDK defines a distributed workflow. Local analysis is `Port._analyze` → `loop/quality.run` in the API process. Staging SQS invokes `lambda_runner.handler`, which starts a one-off Fargate task or runs `port._analyze` in the worker Lambda.
 
-**Status:** SFN is **CDK-only** relative to `apps/` at documentation time. Whether staging worker image uses queue/SFN is **not evidenced** in application source (may exist only in unreleased operator wiring).
+**Status:** SFN is **CDK-only** relative to `apps/`. Application source starts analysis from the queue through `lambda_runner.handler`. It does not start the state machine.
 
 ---
 
-## G3 — Separate ECS worker service vs in-process worker
+## G3 — Staging Lambda worker vs in-process worker
 
 | Source | Claim |
 | --- | --- |
 | `scripts/start-local.sh` comment | Worker in-process via `load_worker_port` |
-| `infra/cdk/compute/cluster.py` | Distinct `worker` service scaled on queue depth |
+| `infra/cdk/compute/cluster.py` | Lambda worker fed by the SQS work queue; one-off Fargate when the long-job task is configured |
 
-**Gap:** Two deployment models in repo; only in-process `WorkerPort` is fully traced in Python. Fargate worker entrypoint not documented in this pack (search: no second `__main__` for worker service in `apps/worker`).
+**Gap:** Local analysis stays in-process. Staging SQS invokes `lambda_runner.handler`, which waits for the stored meeting row. It starts a one-off Fargate task running `apps/worker/task_runner.py` when the long-job task is configured. Otherwise it runs `port._analyze` in the worker Lambda.
 
-**Action for operators:** Confirm container command in CDK task definition (`cluster.py` worker container) when documenting runtime staging behavior.
+**Action for operators:** Confirm the worker image still starts `lambda_runner.handler`, that the Fargate override still runs `task_runner.py`, and that a missing long-job task still runs analysis in the worker Lambda.
 
 ---
 
 ## G4 — `docs/staging.md` vs CDK template
 
-Subagent/CDK review noted drift:
-
-| Topic | Older doc risk | Template evidence (`infra/cdk/`) |
+| Topic | Current staging doc | Template evidence (`infra/cdk/`) |
 | --- | --- | --- |
-| API autoscaling max | May say 2 | Pinned max 1 (comment: single task holds meeting state) |
-| DynamoDB table count | May say 3 | Four tables including `keys` |
-| ECR repos | May say 2 | api, web, worker |
-| Log groups | May omit web | Includes web log group |
+| Compute | Lambda behind CloudFront | Lambda api, web, and worker; no API autoscaling max |
+| DynamoDB table count | Four tables including `keys` | Four tables including `keys` |
+| ECR repos | api, web, worker | api, web, worker |
+| Log groups | api, web, worker, sandbox, states | Five log groups including web |
 
-**Gap:** Human staging doc may be stale; prefer CDK source and [diagrams/10-infra-staging.mmd](./diagrams/10-infra-staging.mmd).
+**Status:** `docs/staging.md` matches the CDK table, repository, and log-group counts. Prefer CDK source and [diagrams/10-infra-staging.mmd](./diagrams/10-infra-staging.mmd) if the human doc drifts again. Remaining staging auth drift is G7.
 
 ---
 
@@ -65,7 +65,7 @@ Subagent/CDK review noted drift:
 | `mcp/tasks.py` `TaskBoard` | In-memory per API process |
 | `public/jobs.py` `JobBoard` | File or Dynamo + S3 when env tables set |
 
-**Gap:** Two job systems; MCP concurrent limit (`MAX_CONCURRENT=8`) documented bypass with short TTLs in README security section — not fixed in code at doc time.
+**Gap:** Two job systems. A running MCP task is kept past its TTL; a finished task is dropped once that TTL has passed.
 
 ---
 
@@ -85,10 +85,10 @@ Subagent/CDK review noted drift:
 | Source | Behavior |
 | --- | --- |
 | `infra/cdk/auth/pool.py` | Callbacks `http://localhost:3000` |
-| `infra/cdk/compute/cluster.py` | ALB HTTP port 80, no ACM in template |
+| `infra/cdk/compute/cluster.py` | CloudFront HTTPS in front of Lambda Function URLs |
 | `MCP.md` / README | Production auth expectations |
 
-**Gap:** Staging template is HTTP + localhost-oriented Cognito; not production-hardened as-is.
+**Gap:** Staging TLS is CloudFront HTTPS. Cognito callbacks stay localhost-oriented; not production-hardened as-is.
 
 ---
 
@@ -107,25 +107,26 @@ Subagent/CDK review noted drift:
 
 | Item | Value |
 | --- | --- |
-| `graphify-out/GRAPH_REPORT.md` | Built commit `1b50ce87` |
-| Git HEAD at doc time | `648c9ed` |
+| `graphify-out/GRAPH_REPORT.md` | Rebuilt 2026-12-29 |
+| Git HEAD at doc time | `d09cd2a` |
 
-**Gap:** Graph-assisted discovery may miss edits after `1b50ce87`. Run `graphify update .` after substantive changes.
+**Gap:** Graph-assisted discovery may miss later edits. Run `graphify update .` after substantive changes.
 
 ---
 
-## G10 — Orphan / unused worker modules
+## G10 — Worker idle modules
 
 | Path | Note |
 | --- | --- |
-| `apps/worker/idle.py` | Present; primary idle handling also in `media/idle.py` — relationship not fully traced in this pass |
+| `apps/worker/idle.py` | Worker image default command in `apps/worker/Dockerfile`. It stays up and does not read SQS. |
+| `apps/worker/media/idle.py` | Visual-idle span helpers. `tests/worker/test_media.py` imports `idle_spans`. No `apps/` production caller of `idle_spans` or `frame_metrics` was found. |
 
-**Status:** Listed for future graphify path audit; not claimed as dead code.
+**Status:** These modules are unrelated. `idle.py` is the image keep-alive. `media/idle.py` is visual-idle detection, currently unused on the traced analysis path.
 
 ---
 
 ## Validation limitations
 
-- No live staging ECS or Bedrock calls were made during architecture documentation.
+- No live staging Lambda or Bedrock calls were made during architecture documentation.
 - Test suites (`tests/`) prove contracts offline with fake transports; they do not prove staging wiring.
 - Mermaid diagrams validated syntactically via `@mermaid-js/mermaid-cli`; semantic accuracy depends on source citations in [COMPONENT_INVENTORY.md](./COMPONENT_INVENTORY.md).

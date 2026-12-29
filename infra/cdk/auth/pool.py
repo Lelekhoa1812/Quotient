@@ -3,10 +3,9 @@
 # MCP resource. Partner material stays in Secrets Manager, not DynamoDB.
 # Logic: A confidential-free public client uses the authorization-code grant,
 # which forces PKCE for clients without a secret. The resource server scope
-# is quotient/mcp. The RFC 8707 resource indicator is the MCP URL on the ALB,
-# passed to the task as MCP_RESOURCE_URL by the compute construct. Hosted UI
-# domain prefix is the staging prefix. Callback is localhost because this
-# pass has no ACM hostname.
+# is quotient/mcp. The RFC 8707 resource indicator is the CloudFront MCP URL,
+# passed as MCP_RESOURCE_URL by the compute construct. Hosted UI
+# domain prefix is the staging prefix. Callbacks include localhost.
 
 import os
 from aws_cdk import Duration, RemovalPolicy, aws_cognito as cognito, aws_secretsmanager as secretsmanager

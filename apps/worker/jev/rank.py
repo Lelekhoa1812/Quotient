@@ -10,6 +10,9 @@
 
 from __future__ import annotations
 
+import inspect
+
+from errors import AnalysisCancelled
 from jev.client import MODEL, Client, JevFailed
 
 CRITERIA = [
@@ -23,7 +26,10 @@ QUESTION = "How important is this point for someone who did not attend and needs
 _SECTIONS = {"decisions": "statement", "actions": "task", "key_figures": "what", "risks": "risk"}
 
 
-def rank_digest(digest: dict | None, *, client=None, env=None) -> dict | None:
+def rank_digest(digest: dict | None, *, client=None, env=None, should_stop=None) -> dict | None:
+    # Bugs vs Fixes
+    # Bug: A cancelled walkaway rank is treated as a Jev miss, so the quality loop still keeps the original digest order.
+    # Fix: Let AnalysisCancelled leave the rank unchanged.
     if not isinstance(digest, dict):
         return digest
     if client is None:
@@ -35,14 +41,23 @@ def rank_digest(digest: dict | None, *, client=None, env=None) -> dict | None:
         rows = digest.get(section) or []
         if len(rows) < 3:
             continue
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         try:
-            digest[section] = _ordered(client, state, rows, field)
+            digest[section] = _ordered(client, state, rows, field, should_stop)
+        except AnalysisCancelled:
+            raise
         except (JevFailed, KeyError, TypeError, ValueError):
             continue
+    # Bugs vs Fixes
+    # Bug: Cancel can land after a walkaway is ranked, and that digest is still returned.
+    # Fix: Stop before the ranked digest leaves rank_digest() if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return digest
 
 
-def _ordered(client, state: str, rows: list[dict], field: str) -> list[dict]:
+def _ordered(client, state: str, rows: list[dict], field: str, should_stop=None) -> list[dict]:
     questions = {}
     for index, row in enumerate(rows):
         text = str(row.get(field) or "")
@@ -53,7 +68,21 @@ def _ordered(client, state: str, rows: list[dict], field: str) -> list[dict]:
             "instructions": {"id": f"i{index}", "proposition": text[:400], "quote": "", "question": QUESTION},
             "criteria": CRITERIA,
         }
-    data = client.evaluate({"model": MODEL, "state": state, "questions": questions})
+    payload = {"model": MODEL, "state": state, "questions": questions}
+    if should_stop is None:
+        data = client.evaluate(payload)
+    else:
+        evaluate = client.evaluate
+        try:
+            params = inspect.signature(evaluate).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if "should_stop" in params or any(item.kind == inspect.Parameter.VAR_KEYWORD for item in params.values()):
+            data = evaluate(payload, should_stop=should_stop)
+        elif should_stop():
+            raise AnalysisCancelled()
+        else:
+            data = evaluate(payload)
     answers = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(answers, dict):
         raise JevFailed(0)
@@ -64,4 +93,9 @@ def _ordered(client, state: str, rows: list[dict], field: str) -> list[dict]:
             raise JevFailed(0)
         scores[key] = float(answer["score"])
     order = sorted(range(len(rows)), key=lambda index: (-scores[f"i{index}"], index))
+    # Bugs vs Fixes
+    # Bug: Cancel can land after a walkaway section is ordered, and those rows are still returned.
+    # Fix: Stop before the ordered rows leave _ordered() if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return [rows[index] for index in order]

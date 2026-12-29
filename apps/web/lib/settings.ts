@@ -16,13 +16,16 @@ export type SettingField = {
 };
 
 export const SETTINGS: SettingField[] = [
-  { key: "AWS_BEDROCK_API_KEY", label: "Analysis service key", secret: true, group: "Keys", editable: true },
+  // Bugs vs Fixes
+  // Bug: Settings stored the analysis key as AWS_BEDROCK_API_KEY and omitted
+  // NVIDIA_NIM_API_KEY_1, so the default NIM family could not be rotated here.
+  // Fix: The writable analysis key is the NIM key the worker actually reads.
+  { key: "NVIDIA_NIM_API_KEY_1", label: "NVIDIA NIM key", secret: true, group: "Keys", editable: true },
   { key: "JEV_TYPESAFE_API_KEY", label: "Sorting service key", secret: true, group: "Keys", editable: true },
-  { key: "AWS_BEDROCK_TRANSCRIBE", label: "Transcription model", secret: false, group: "Models", editable: false },
-  { key: "AWS_BEDROCK_TRANSCRIBE_REGION", label: "Transcription location", secret: false, group: "Models", editable: false },
-  { key: "AWS_BEDROCK_MEETING", label: "Meeting analysis model", secret: false, group: "Models", editable: false },
-  { key: "AWS_BEDROCK_LLM", label: "Reasoning model", secret: false, group: "Models", editable: false },
-  { key: "AWS_BEDROCK_SLM", label: "Fast checking model", secret: false, group: "Models", editable: false },
+  { key: "GROQ_API_KEY_1", label: "Groq key", secret: true, group: "Keys", editable: true },
+  { key: "OPEN_ROUTER_API_KEY_1", label: "OpenRouter key", secret: true, group: "Keys", editable: true },
+  { key: "FISH_AUDIO_API_KEY_1", label: "Fish Audio key", secret: true, group: "Keys", editable: true },
+  { key: "ELEVENLABS_API_KEY_1", label: "ElevenLabs key", secret: true, group: "Keys", editable: true },
 ];
 
 const ALLOWED = new Set(SETTINGS.map((field) => field.key));
@@ -32,9 +35,8 @@ export function isSettingKey(key: string): boolean {
 }
 
 // Bugs vs Fixes
-// Bug: The model and region fields were editable, but the worker pins its models in the release
-// and never reads these values, so saving them silently did nothing.
-// Fix: Only keys the worker reads (the two API keys) are writable. The rest are shown read-only.
+// Bug: Settings GET still returned Sonic, Pegasus, and Claude pins after the form stopped showing them.
+// Fix: The catalog keeps only the keys the worker reads. Live models are shown by ModelChoice.
 export function isEditableKey(key: string): boolean {
   return SETTINGS.some((field) => field.key === key && field.editable);
 }

@@ -12,14 +12,6 @@ import { safeToMutate } from "@/lib/guard";
 import { applyEnv, isEditableKey, isSettingKey, readEnvValues, safeSettingValue, SETTINGS, settingField } from "@/lib/settings";
 import { deployment } from "@/lib/site";
 
-const RELEASE: Record<string, string> = {
-  AWS_BEDROCK_TRANSCRIBE: "amazon.nova-2-5-sonic",
-  AWS_BEDROCK_TRANSCRIBE_REGION: "ap-northeast-1",
-  AWS_BEDROCK_MEETING: "global.twelvelabs.pegasus-1-5-v1:0",
-  AWS_BEDROCK_LLM: "au.anthropic.claude-haiku-5-5",
-  AWS_BEDROCK_SLM: "au.anthropic.claude-haiku-5-5",
-};
-
 export const dynamic = "force-dynamic";
 
 function envPath(): string {
@@ -44,24 +36,15 @@ function siteRequest(request: Request): boolean {
   return localRequest(request);
 }
 
-function releaseFields() {
-  return SETTINGS.filter((field) => !field.secret).map((field) => ({
-    key: field.key,
-    label: field.label,
-    secret: field.secret,
-    group: field.group,
-    editable: false,
-    set: Boolean(RELEASE[field.key]),
-    value: RELEASE[field.key] ?? "",
-  }));
-}
-
 export async function GET(request: Request) {
   if (!siteRequest(request)) {
     return NextResponse.json({ local: false, fields: [] }, { status: 403 });
   }
   if (deployment()) {
-    return NextResponse.json({ local: true, deployment: true, fields: releaseFields() });
+    // Bugs vs Fixes
+    // Bug: Deployment Settings GET still returned Sonic, Pegasus, and Claude release pins.
+    // Fix: Return no model pins. ModelChoice already shows the models in use.
+    return NextResponse.json({ local: true, deployment: true, fields: [] });
   }
   try {
     const text = await readFile(envPath(), "utf8");

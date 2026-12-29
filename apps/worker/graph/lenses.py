@@ -1,10 +1,10 @@
 # Motivation vs Logic
 # Motivation: All ten dimensions run on every meeting. None of them sees another lens's prose.
-# Logic: Each call gets the supported claims only. The dimension name is the registry pin, not a model field.
+# Logic: Each call gets the supported claims. Cross-modal and documentary also get the screens read from the picture. The dimension name is the registry pin, not a model field.
 
 from loop.pool import map_ordered
 from registry.ids import LENS_ORDER, lens_id
-from errors import DimensionSkipped
+from errors import AnalysisCancelled, DimensionSkipped
 from graph.state import Finding
 
 
@@ -37,18 +37,28 @@ def _decision_enum(node, found: set[str]) -> None:
 # Fix: Copy the lens value when it is in that schema's enum. If the enum value
 # is absent, mark the cited supported claim unresolved so the review queue
 # finishes the meeting instead of pausing it.
-def apply_decision_status(claims: list, findings: list, schema: dict) -> None:
+def apply_decision_status(claims: list, findings: list, schema: dict, should_stop=None) -> None:
+    # Bugs vs Fixes
+    # Bug: Cancel can land while decision status is copied onto claims, and those claims are still mutated.
+    # Fix: Honour the stop flag before each finding and before the unresolved fallback.
+    def stopped():
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+
+    stopped()
     allowed: set[str] = set()
     _decision_enum(schema, allowed)
     by_id = {claim.id: claim for claim in claims}
     filled: set[str] = set()
     missing: set[str] = set()
     for finding in findings:
+        stopped()
         if finding.dimension != "decision":
             continue
         status = finding.decision_status
         usable = status if isinstance(status, str) and status in allowed else None
         for claim_id in finding.claim_ids:
+            stopped()
             claim = by_id.get(claim_id)
             if claim is None or claim.decision_status is not None or claim_id in filled:
                 continue
@@ -59,6 +69,7 @@ def apply_decision_status(claims: list, findings: list, schema: dict) -> None:
             else:
                 missing.add(claim_id)
     for claim_id in missing:
+        stopped()
         claim = by_id[claim_id]
         if claim.decision_status is None and claim.status == "supported":
             claim.status = "unresolved"
@@ -74,7 +85,28 @@ def require_dimensions(dimensions: dict) -> None:
             raise DimensionSkipped(f"{name} has no finding, no none_in_transcript marker, and no not_evaluated marker")
 
 
-def run_lenses(model, registry, claims: list) -> dict:
+_VISUAL = {"cross_modal", "documentary"}
+_SCREEN_TEXT = 700
+
+
+def _screen_rows(screens) -> list[dict]:
+    rows = []
+    for screen in screens or []:
+        text = str(getattr(screen, "text", "") or "")
+        rows.append(
+            {
+                "id": getattr(screen, "id", ""),
+                "kind": getattr(screen, "kind", ""),
+                "title": getattr(screen, "title", ""),
+                "text": text[:_SCREEN_TEXT],
+                "start_ms": getattr(screen, "start_ms", 0),
+                "end_ms": getattr(screen, "end_ms", 0),
+            }
+        )
+    return rows
+
+
+def run_lenses(model, registry, claims: list, screens=None) -> dict:
     payload = {
         "claims": [
             {
@@ -91,19 +123,36 @@ def run_lenses(model, registry, claims: list) -> dict:
             if claim.status == "supported"
         ]
     }
+    visual_payload = dict(payload)
+    # Bugs vs Fixes
+    # Bug: Cross-modal and documentary see claims only, so a meeting with screens is remapped to not_evaluated even though the picture was read.
+    # Fix: Give those two lenses the stored screens. The other eight stay claims-only.
+    visual_payload["screens"] = _screen_rows(screens)
     # Bugs vs Fixes
     # Bug: The ten blinded lenses ran one after another, so a meeting waited
     # on ten round trips that do not read each other's prose.
     # Fix: Run them together and merge findings back in LENS_ORDER.
     def ask(dimension: str):
         prompt = registry.prompt(lens_id(dimension))
-        turn = model.complete(prompt_id=lens_id(dimension), role=prompt.model_role, payload=payload)
+        body = visual_payload if dimension in _VISUAL else payload
+        turn = model.complete(prompt_id=lens_id(dimension), role=prompt.model_role, payload=body)
         return dimension, turn
 
     dimensions: dict = {}
     findings: list[Finding] = []
-    for dimension, turn in map_ordered(ask, LENS_ORDER):
+    should_stop = getattr(model, "should_stop", None)
+
+    # Bugs vs Fixes
+    # Bug: Cancel can land while lens turns are merged into findings, and those findings are still returned.
+    # Fix: Honour the stop flag before each merged lens, after the turn output is read, and before the result leaves.
+    def stopped():
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+
+    for dimension, turn in map_ordered(ask, LENS_ORDER, should_stop=should_stop):
+        stopped()
         output = turn.output or {}
+        stopped()
         # An empty answer (for example a tool call nobody could run) says nothing about
         # the recording. It is "not evaluated", never "none in transcript".
         if not output:
@@ -119,6 +168,7 @@ def run_lenses(model, registry, claims: list) -> dict:
         sibling_actions = list(output.get("actions") or []) if dimension == "commitment" else []
         built: list[Finding] = []
         for index, raw in enumerate(output.get("findings") or []):
+            stopped()
             drafts = list(raw.get("actions") or [])
             if index == 0:
                 drafts = [*sibling_actions, *drafts]
@@ -137,5 +187,7 @@ def run_lenses(model, registry, claims: list) -> dict:
         else:
             dimensions[dimension] = built
             findings.extend(built)
+    stopped()
     require_dimensions(dimensions)
+    stopped()
     return {"dimensions": dimensions, "findings": findings}

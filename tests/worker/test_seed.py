@@ -110,6 +110,26 @@ def test_save_remote_state_writes_to_state_key():
     assert cmd[1] == "s3api" and cmd[2] == "put-object"
     assert cmd[cmd.index("--key") + 1] == "state/meetings.json"
     assert cmd[cmd.index("--bucket") + 1] == "artifacts"
+    assert "--if-none-match" in cmd and cmd[cmd.index("--if-none-match") + 1] == "*"
+
+
+def test_save_remote_state_sends_if_match_after_a_read():
+    seed = _seed()
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        if command[2] == "get-object":
+            Path(command[-1]).write_text(json.dumps({"version": 1, "meetings": []}), encoding="utf-8")
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"ETag": '"abc123"'}), stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    env = {"QUOTIENT_ENVIRONMENT": "staging", "ARTIFACTS_BUCKET": "artifacts"}
+    assert seed.read_remote(env, run=run) == {"version": 1, "meetings": []}
+    doc = {"version": 1, "meetings": [{"meeting_id": "test-1", "subject": "portal"}]}
+    assert seed.save_remote_state(doc, env, run=run) is True
+    put = [command for command in calls if command[2] == "put-object"][-1]
+    assert "--if-match" in put and put[put.index("--if-match") + 1] == '"abc123"'
 
 
 def test_read_state_or_seed_prefers_state_over_seed():

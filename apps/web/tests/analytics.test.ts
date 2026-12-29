@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { unionMs, bucketWidth, buckets, cumulative, evidenceByTopic, evidenceMix, handoffs, momentLanes, topicMix, voiceStats, wordCount } from "@/lib/analytics";
+import { unionMs, bucketWidth, buckets, chartLegend, cumulative, evidenceByTopic, evidenceMix, handoffs, insightsFoot, kpis, momentLanes, topicMix, voiceStats, wordCount } from "@/lib/analytics";
 import type { Digest } from "@/lib/digest";
 import type { Claim, Span } from "@/lib/types";
 
@@ -37,6 +37,31 @@ test("a span crossing a bucket edge is shared out by overlap, never duplicated",
   assert.equal(out[0].byVoice.spk_0, 10_000);
 });
 
+test("stretch talk time counts overlapping speech once", () => {
+  const out = buckets([
+    span("a", 0, 50_000, "spk_0"),
+    span("b", 10_000, 60_000, "spk_0"),
+    span("c", 20_000, 40_000, "spk_1"),
+  ], 60_000, 60_000);
+  assert.equal(out[0].ms, 60_000);
+  assert.equal(out[0].byVoice.spk_0, 60_000);
+  assert.equal(out[0].byVoice.spk_1, 20_000);
+});
+
+test("busy chart legend names unnamed speech", () => {
+  const voices = voiceStats([span("a", 0, 6_000, "spk_0"), span("b", 6_000, 10_000, null)], NAMES);
+  const items = chartLegend(voices, buckets([span("a", 0, 6_000, "spk_0"), span("b", 6_000, 10_000, null)], 60_000, 60_000));
+  assert.deepEqual(items.map((item) => item.name), ["Priya", "Unnamed speaker"]);
+  assert.equal(voices.length, 1);
+});
+
+test("stretch talk time keeps unnamed speech", () => {
+  const out = buckets([span("a", 0, 40_000, null), span("b", 40_000, 50_000, "spk_0")], 60_000, 60_000);
+  assert.equal(out[0].ms, 50_000);
+  assert.equal(out[0].byVoice[""], 40_000);
+  assert.equal(out[0].byVoice.spk_0, 10_000);
+});
+
 test("bucket width keeps the column count readable", () => {
   assert.equal(bucketWidth(10 * 60_000), 15_000);
   assert.equal(bucketWidth(15 * 60_000), 30_000);
@@ -50,9 +75,28 @@ test("topic mix splits each topic's time by voice", () => {
   assert.deepEqual(mix.map((row) => [row.title, row.byVoice.spk_0 ?? 0, row.byVoice.spk_1 ?? 0]), [["A", 10_000, 0], ["B", 2_000, 8_000]]);
 });
 
+test("topic mix counts overlapping lines of one voice once", () => {
+  const chapters = [{ title: "A", gist: "", startMs: 0, endMs: 10_000, startSpanId: "a" }];
+  const mix = topicMix(chapters, [span("a", 0, 8_000, "spk_0"), span("b", 4_000, 9_000, "spk_0")]);
+  assert.equal(mix[0].ms, 10_000);
+  assert.equal(mix[0].byVoice.spk_0, 9_000);
+});
+
+test("topic mix keeps unnamed speech", () => {
+  const chapters = [{ title: "A", gist: "", startMs: 0, endMs: 10_000, startSpanId: "a" }];
+  const mix = topicMix(chapters, [span("a", 0, 4_000, null), span("b", 4_000, 7_000, "spk_0")]);
+  assert.equal(mix[0].byVoice[""], 4_000);
+  assert.equal(mix[0].byVoice.spk_0, 3_000);
+});
+
 test("hand-offs count changes of voice and ignore long silences", () => {
   const out = handoffs([span("a", 0, 5000, "spk_0"), span("b", 5000, 9000, "spk_1"), span("c", 9500, 12_000, "spk_0"), span("d", 60_000, 65_000, "spk_1")]);
   assert.deepEqual(out.map((row) => [row.from, row.to, row.count]), [["spk_0", "spk_1", 1], ["spk_1", "spk_0", 1]]);
+});
+
+test("hand-offs keep unnamed speech", () => {
+  const out = handoffs([span("a", 0, 5000, "spk_0"), span("b", 5000, 7000, null), span("c", 7000, 9000, "spk_1")]);
+  assert.deepEqual(out.map((row) => [row.from, row.to, row.count]), [["spk_0", "", 1], ["", "spk_1", 1]]);
 });
 
 test("evidence mix counts distinct statements at their weakest tier", () => {
@@ -92,6 +136,26 @@ test("talk time counts overlapping voices once", () => {
 test("overlapping lines of one voice are counted once in its talk time", () => {
   const voices = voiceStats([span("a", 0, 10_000, "spk_0"), span("b", 5_000, 12_000, "spk_0")], new Map());
   assert.equal(voices[0].ms, 12_000);
+});
+
+test("insights footer names unnamed speech", () => {
+  assert.equal(
+    insightsFoot(3, true, 4_853_767),
+    "Computed from 3 voices, unnamed speech, and 1 h 20 min of transcribed speech. Speakers are identified automatically; rename them on the Overview and the charts follow.",
+  );
+  assert.equal(
+    insightsFoot(3, false, 4_853_767),
+    "Computed from 3 voices and 1 h 20 min of transcribed speech. Speakers are identified automatically; rename them on the Overview and the charts follow.",
+  );
+});
+
+test("length uses the recording end, including trailing silence", () => {
+  const spans = [
+    span("a", 0, 4_853_767, "spk_0"),
+    { ...span("b", 4_853_767, 4_863_616, null, ""), kind: "silence" as const },
+  ];
+  const length = kpis(spans, null, [], voiceStats(spans, NAMES)).find((row) => row.key === "length");
+  assert.equal(length?.value, "1 h 21 min");
 });
 
 test("one corrupt span time cannot make the buckets crash or ask for an enormous array", () => {

@@ -9,8 +9,9 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { mcp } from "@/lib/mcp/client";
+import { unevaluatedNote } from "@/lib/insights";
 import { exportLabel, friendlyError } from "@/lib/present";
-import type { ExportArtifact } from "@/lib/types";
+import type { Dimension, ExportArtifact } from "@/lib/types";
 
 const CANONICAL: ExportArtifact[] = [
   ["brief.pdf", "PDF"],
@@ -23,7 +24,7 @@ const CANONICAL: ExportArtifact[] = [
   ["graph.json", "JSON graph"],
 ].map(([name, label]) => ({ name, label, mime_type: "", uri: "" }));
 
-export function Exports({ meetingId, artifacts, renderedReady }: { meetingId: string; artifacts: ExportArtifact[]; renderedReady: boolean }) {
+export function Exports({ meetingId, artifacts, renderedReady, notEvaluated = [] }: { meetingId: string; artifacts: ExportArtifact[]; renderedReady: boolean; notEvaluated?: Dimension[] }) {
   const supplied = new Map(artifacts.map((item) => [item.name, item]));
   const rows = CANONICAL.map((item) => supplied.get(item.name) ?? {
     ...item,
@@ -67,6 +68,10 @@ export function Exports({ meetingId, artifacts, renderedReady }: { meetingId: st
     <section>
       <h2>Downloads</h2>
       <p className="q-lede">Take the brief, actions, captions or the full data with you.</p>
+      {/* Bugs vs Fixes
+          Bug: Downloads offered the brief without naming lenses the analysis did not finish, so a reader could take the files as if those topics were checked.
+          Fix: Show the same not-analysed note Overview, Insights and Evidence already use. */}
+      {unevaluatedNote(notEvaluated) ? <p className="q-faint">{unevaluatedNote(notEvaluated)}</p> : null}
       <div className="q-exports">
         {rows.map((artifact) => {
           // The captioned video is rendered separately; until it exists a button could only fail.

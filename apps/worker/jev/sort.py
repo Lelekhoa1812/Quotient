@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 
+from errors import AnalysisCancelled
 from jev.client import MODEL, Client, JevFailed
 from registry.check import validate
 from registry.ids import REVIEW_SORT
@@ -42,7 +44,7 @@ def pack_questions(state: str, keyed: list, estimate=estimate_tokens):
     return groups
 
 
-def order(prompt_id: str, claims, queue, *, registry, client=None, env=None, estimate=estimate_tokens):
+def order(prompt_id: str, claims, queue, *, registry, client=None, env=None, estimate=estimate_tokens, should_stop=None):
     if prompt_id != REVIEW_SORT:
         raise Refused(prompt_id)
     original = list(queue)
@@ -76,7 +78,9 @@ def order(prompt_id: str, claims, queue, *, registry, client=None, env=None, est
             "state": state,
             "questions": {claim_id: item for claim_id, item in group},
         }
-        data = client.evaluate(payload)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        data = _evaluate(client, payload, should_stop)
         answers = data.get("answers") if isinstance(data, dict) else None
         if not isinstance(answers, dict):
             raise JevFailed(0)
@@ -85,15 +89,35 @@ def order(prompt_id: str, claims, queue, *, registry, client=None, env=None, est
                 raise JevFailed(0)
             scores[claim_id] = _score(answers[claim_id], schema)
     positions = {claim_id: index for index, claim_id in enumerate(original)}
+    # Bugs vs Fixes
+    # Bug: Cancel can land after a review queue is sorted, and that order is still returned.
+    # Fix: Stop before the sorted ids leave order() if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return sorted(original, key=lambda claim_id: (-scores[claim_id], positions[claim_id]))
 
 
-def apply_order(result, registry, client=None, estimate=estimate_tokens):
+def apply_order(result, registry, client=None, estimate=estimate_tokens, should_stop=None):
+    # Bugs vs Fixes
+    # Bug: A cancelled review sort is treated as a Jev miss, so the quality loop still stores the original queue.
+    # Fix: Let AnalysisCancelled leave the sort unchanged.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     original = list(result.review_queue)
     if not original:
         return result
     try:
-        ordered = order(REVIEW_SORT, result.claims, original, registry=registry, client=client, estimate=estimate)
+        ordered = order(
+            REVIEW_SORT,
+            result.claims,
+            original,
+            registry=registry,
+            client=client,
+            estimate=estimate,
+            should_stop=should_stop,
+        )
+    except AnalysisCancelled:
+        raise
     except Exception:
         result.review_queue = original
         return result
@@ -101,7 +125,27 @@ def apply_order(result, registry, client=None, estimate=estimate_tokens):
         result.review_queue = original
         return result
     result.review_queue = ordered
+    # Bugs vs Fixes
+    # Bug: Cancel can land after a review sort is applied, and that result is still returned.
+    # Fix: Stop before the sorted result leaves apply_order() if the meeting is already cancelled.
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
     return result
+
+
+def _evaluate(client, payload, should_stop=None):
+    if should_stop is None:
+        return client.evaluate(payload)
+    evaluate = client.evaluate
+    try:
+        params = inspect.signature(evaluate).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "should_stop" in params or any(item.kind == inspect.Parameter.VAR_KEYWORD for item in params.values()):
+        return evaluate(payload, should_stop=should_stop)
+    if should_stop():
+        raise AnalysisCancelled()
+    return evaluate(payload)
 
 
 def _rubric(prompt) -> tuple[str, str, list]:

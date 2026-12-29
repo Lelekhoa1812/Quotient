@@ -2151,8 +2151,10 @@ label:has(input[type="file"]:focus-visible) {
 .q-player-note.is-info { border-left-color: color-mix(in srgb, var(--ink) 35%, transparent); }
 
 /* Settings > Models: a two-option switch of native radio buttons. The radios are visually hidden; focus shows on the label. */
-.q-segmented { display: inline-flex; max-width: 100%; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.q-segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
 .q-segmented label { position: relative; padding: 0.45rem 1rem; cursor: pointer; font-size: 0.9375rem; }
+.q-settings-switch { display: grid; gap: 0.45rem; margin: 0.85rem 0 0; }
+.q-settings-switch > span { font-size: 0.8125rem; color: var(--muted); }
 .q-segmented label + label { border-left: 1px solid var(--line); }
 .q-segmented label:has(input:checked) { background: var(--control); color: var(--on-control); }
 .q-segmented label:has(input:disabled) { color: var(--muted); cursor: not-allowed; }

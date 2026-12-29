@@ -22,6 +22,7 @@ import { Captions, CaptionsOff, Gauge } from "lucide-react";
 import { formatMs } from "@/lib/format";
 import type { Chapter } from "@/lib/digest";
 import { mcp } from "@/lib/mcp/client";
+import { emptyPlayerMessage } from "@/lib/player";
 import type { Playback } from "@/lib/types";
 
 /** `play` starts playback after the jump. A person's click or key press passes it; a `?t=` link does not, so opening a shared link never plays audio by itself. */
@@ -79,9 +80,13 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
       try {
         if (!source) {
           setSrc("");
-          setNote("The recording isn't available for playback.");
+          // Bugs vs Fixes
+          // Bug: The first paint has no playback URI yet, so this effect marks the recording missing before the graph arrives.
+          // Fix: Leave the note empty while the meeting is still loading.
+          setNote(loading ? "" : "The recording isn't available for playback.");
           return;
         }
+        setNote("");
         const next = source.startsWith("quotient://") ? (await mcp.readResource(source)).href ?? "" : source;
         if (cancel) return;
         setSrc(next);
@@ -93,7 +98,7 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
     return () => {
       cancel = true;
     };
-  }, [source]);
+  }, [source, loading]);
 
   // Captions track (same-origin blob, so no CORS is needed on the media host).
   useEffect(() => {
@@ -259,13 +264,12 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
       ) : (
         <div className="q-player-empty" role="status">
           <p>
-            {loading
-              ? "Loading the recording…"
-              : status === "queued" || status === "working"
-                ? "The recording can be played once the analysis has finished."
-                : status === "failed" || status === "cancelled"
-                  ? "There is no playable recording for this meeting."
-                  : note || "Loading the recording…"}
+            {emptyPlayerMessage({
+              loading,
+              resolving: Boolean(source) && !src,
+              status,
+              note,
+            })}
           </p>
         </div>
       )}
