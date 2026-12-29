@@ -778,6 +778,11 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     # Fix: Require the latest mixed Super VL vision result in the evidence table.
     assert "vision HTTP 503" not in evidence
     assert "vision HTTP 429 on key 1 and 503 on keys 2-7" in evidence
+    # Bugs vs Fixes
+    # Bug: The Nano Omni evidence row can keep schema ok after a later Kollab schema probe times out on every key.
+    # Fix: Require the latest Nano Omni timeout in the evidence table.
+    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema ok" not in evidence
+    assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out" in evidence
 
 
 def test_staging_doc_does_not_claim_there_is_no_always_on_api_task():

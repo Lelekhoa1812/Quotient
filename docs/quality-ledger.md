@@ -2240,3 +2240,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `a6235da`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `a6235da`.
 
 **Verified:** Those docs still said the working tree was dirty for vision-status docs and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `a6235da`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on key 1 and 503 on keys 2-7, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Model routing names Nano Omni schema as timed out (2026-12-29)
+
+**Decision.** The model-routing evidence table names the latest Nano Omni Kollab schema result: timed out on all seven keys. The 28 December text schema ok is no longer the current Nano Omni row.
+
+**Verified:** `docs/model-routing.md` still said Nano Omni schema ok. A live Kollab schema probe timed out on all seven NIM keys. `test_model_routing_evidence_does_not_claim_openrouter_schema_ok` failed red on the schema ok row. After the change, the evidence table names the timeout. OpenRouter Super VL vision stayed 503 on all seven keys. Particle schema validated twice. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
