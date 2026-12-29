@@ -804,6 +804,12 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out |" not in evidence
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-4 and 6-7; key 5 failed to connect" not in evidence
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-7" in evidence
+    # Bugs vs Fixes
+    # Bug: The Groq evidence row still named only keys 1-2 as restricted and key 3 as schema ok after later keys were probed.
+    # Fix: Require the latest Groq result: keys 1-2 and 4-6 restricted, 20b keys 3 and 7 daily rate limited, 120b keys 3 and 7 schema ok.
+    assert "keys 3 schema ok; keys 1–2 restricted" not in evidence
+    assert "keys 3 schema ok; keys 1-2 restricted" not in evidence
+    assert "20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" in evidence
 
 
 def test_staging_doc_does_not_claim_there_is_no_always_on_api_task():

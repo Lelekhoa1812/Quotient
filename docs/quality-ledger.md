@@ -2343,6 +2343,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `dcbcb62`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `dcbcb62` is neither HEAD nor parent. After the change, those docs name `1a8420f`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 205. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 75 passed.
 
+## Model routing names the latest Groq key results (2026-12-29)
+
+**Decision.** The Groq evidence row names the latest probe: `openai/gpt-oss-20b` keys 3 and 7 daily rate limited, `openai/gpt-oss-120b` keys 3 and 7 schema ok, and keys 1-2 and 4-6 restricted.
+
+**Verified:** The evidence row still said keys 3 schema ok and keys 1-2 restricted. `test_model_routing_evidence_does_not_claim_openrouter_schema_ok` failed red on that older wording. After the change, the row names the latest key results. Live Kollab Overview still shows Needs a check, 1 h 21 min, and 3 speakers. Settings still has NVIDIA NIM and Fish Audio checked, with Bedrock and Sonic disabled. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 205. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 75 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
