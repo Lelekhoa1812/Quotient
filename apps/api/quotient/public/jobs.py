@@ -89,6 +89,10 @@ class JobBoard:
             "context_batch": batch,
             "purpose": spec["purpose"],
             "context_names": list(spec["names"]),
+            # Bugs vs Fixes
+            # Bug: Job create stores the context batch, but not the requested filenames, so GET cannot name those files until a meeting exists.
+            # Fix: Keep the requested filenames on the job row, and leave a missing file list empty.
+            "context_files": [entry["filename"] for entry in spec["files"] if isinstance(entry, dict) and isinstance(entry.get("filename"), str)],
             "idempotency_key": idem,
             "failure_message": None,
             "progress_message": "Waiting for the recording to upload.",
@@ -294,8 +298,8 @@ class JobBoard:
 
     def _recorded_items(self, job: dict) -> list[dict]:
         # Bugs vs Fixes
-        # Bug: A public job can sit on a meeting that recorded context file items, but status, transcript, analysis, and graph omit them.
-        # Fix: Prefer the meeting context items, and leave a missing item list empty.
+        # Bug: A public job can store requested context files, but items stay empty until a meeting exists, so GET cannot name the files the job already accepted.
+        # Fix: Prefer the meeting context items, else name the requested files as pending, and leave a missing item list empty.
         meeting_id = job.get("meeting_id")
         subject = job.get("subject")
         if isinstance(meeting_id, str) and meeting_id and isinstance(subject, str):
@@ -305,8 +309,16 @@ class JobBoard:
                 from quotient.public.project import _recorded_items
 
                 projected = project_meeting(raw)
-                return _recorded_items(projected.get("context"))
-        return []
+                named = _recorded_items(projected.get("context"))
+                if named:
+                    return named
+        from quotient.graph.gate import _context_view
+
+        files = job.get("context_files") if isinstance(job.get("context_files"), list) else []
+        pending = [{"name": name, "status": "pending"} for name in files if isinstance(name, str) and name.strip()]
+        block = _context_view({"items": pending} if pending else None)
+        items = block.get("items") if isinstance(block, dict) else None
+        return items if isinstance(items, list) else []
 
     def _finding_names(self, job: dict) -> dict[str, str]:
         meeting_id = job.get("meeting_id")

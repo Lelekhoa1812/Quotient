@@ -779,6 +779,51 @@ def test_a_public_job_names_recorded_context_items_and_leaves_a_missing_one_empt
         assert missing_transcript["items"] == []
 
 
+def test_a_public_job_names_requested_context_files_while_waiting_for_the_upload():
+    # Bugs vs Fixes
+    # Bug: A public job can store requested context files, but GET leaves items empty until a meeting exists, so a partner cannot see the files the job already accepted.
+    # Fix: Name those requested files as pending items, never a storage key, and leave a missing file list empty.
+    class ContextPort(MemoryPort):
+        def prepare_context(self, subject, files):
+            return {
+                "batch_id": "batch1",
+                "uploads": [
+                    {
+                        "index": index,
+                        "filename": entry["filename"],
+                        "upload_url": "http://127.0.0.1:9/local/context/batch1/00-notes.md",
+                        "method": "PUT",
+                        "headers": {"Content-Type": "text/markdown"},
+                        "object_key": f"context/batch1/{index:02d}-{entry['filename']}",
+                    }
+                    for index, entry in enumerate(files)
+                ],
+            }
+
+        def context_items(self, subject, batch_id):
+            return [{"name": "notes.md", "status": "pending"}] if batch_id == "batch1" else None
+
+    app, _port, _directory, _board = _stack(ContextPort())
+    with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:
+        token = _token(local)
+        created = remote.post(
+            "/v1/jobs",
+            headers=_auth(token),
+            json={
+                **_recording(transcript=True),
+                "context": {"files": [{"filename": "notes.md", "media_type": "text/markdown", "byte_size": 12}]},
+            },
+        )
+        assert created.status_code == 202
+        waiting = remote.get(f"/v1/jobs/{created.json()['job_id']}", headers=_auth(token)).json()
+        expected = [{"name": "notes.md", "status": "pending", "reason": None, "chars": None, "summary": None}]
+        assert created.json()["items"] == expected
+        assert waiting["items"] == expected
+        assert waiting["status"] == "awaiting_upload"
+        assert "key" not in waiting["items"][0]
+        assert "object_key" not in waiting["items"][0]
+
+
 def test_v1_cors_echoes_the_request_origin_and_rate_limits_a_key():
     app, _port, _directory, _board = _stack(environ={"QUOTIENT_RATE_LIMIT": "2"})
     with TestClient(app, client=("127.0.0.1", 9)) as local, TestClient(app) as remote:

@@ -2792,3 +2792,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the graph context and catalog lookup commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `cbec2b4`. The working tree is clean.
 
 **Verified:** Those docs still named `ed5e11b` and still said the graph context projection, the catalog lookup, docs, and tests were dirty. Four baseline tests failed red because `ed5e11b` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `cbec2b4` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 225. Jev: 30. Contracts: 11. Portal: 172. Typecheck clean. Docs suite: 82 passed.
+
+## A public job names requested context files while waiting for the upload (2026-12-29)
+
+**Decision.** A public job that asked for context files names those files as pending items while it is still waiting for the upload. A missing file list stays empty. Storage keys are never returned.
+
+**Verified:** `POST /v1/jobs` with `notes.md` returned `awaiting_upload` and `items` `[]`. `test_a_public_job_names_requested_context_files_while_waiting_for_the_upload` failed red with `[] != [{'name': 'notes.md', ...}]`. After the change, a live create and GET named `notes.md` as pending and did not return a storage key, then cancelled. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 226. Jev: 30. Contracts: 11. Portal: 172. Typecheck clean. Docs suite: 82 passed.

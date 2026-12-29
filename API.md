@@ -82,7 +82,7 @@ Additive `model_overrides` names the recorded `slm` and `llm` models, or stays e
 
 Additive `names` lists the recorded context names, or stays empty when the job never stored them.
 
-Additive `items` lists the recorded context file items, each with `name`, `status`, `reason`, `chars`, and `summary`, or stays empty when the job never stored files. Storage keys are never returned.
+Additive `items` lists the recorded context file items, each with `name`, `status`, `reason`, `chars`, and `summary`, or stays empty when the job never stored files. A job that asked for files names those files while it is still waiting for the upload. Storage keys are never returned.
 
 `progress_message` is the current stage, such as waiting for the upload or reading the recording.
 
