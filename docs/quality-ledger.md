@@ -2186,3 +2186,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The preservation ledger, G9, and the repository-state section name `f5fa818`. `.goal-loop/` is gitignored so journals do not dirty the tree.
 
 **Verified:** Those docs still named `757182c`. `.gitignore` did not ignore `.goal-loop/`. `test_architecture_and_next_steps_name_head_f5fa818` failed red on missing `f5fa818`. `test_goal_loop_journals_are_gitignored` failed red on the missing ignore line. After the change, those docs name `f5fa818`, and `git check-ignore` matches the journal folder. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 200. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps stop claiming committed docs and tests are dirty (2026-12-29)
+
+**Decision.** After `97efd37`, the working tree is dirty only for the graph query stamp. Goal journals stay ignored. The preservation ledger, G9, and next-steps name `97efd37`.
+
+**Verified:** Those docs still said the working tree was dirty for graphify outputs, docs, and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on `docs, and tests`. After the change, those docs name the graph query stamp only. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.

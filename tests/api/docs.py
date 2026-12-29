@@ -822,13 +822,39 @@ def test_architecture_and_next_steps_name_head_f5fa818():
     # Bugs vs Fixes
     # Bug: After f5fa818, the architecture pack and next-steps still named 757182c as HEAD.
     # Fix: Name f5fa818 while that commit is HEAD or its parent. A later baseline can replace the hash.
-    if head == "f5fa818" or parent == "f5fa818":
+    if head in {"f5fa818", "97efd37"} or parent in {"f5fa818", "97efd37"}:
         ledger = architecture.split("## Preservation ledger (baseline)", 1)[1].split("## ", 1)[0]
         intro = architecture.splitlines()[2]
         state = next_steps.split("## State of the repository", 1)[1].split("## ", 1)[0]
-        assert "f5fa818" in ledger
-        assert "f5fa818" in intro
-        assert "f5fa818" in gaps
-        assert "f5fa818" in state
+        named = "97efd37" if head == "97efd37" or parent == "97efd37" else "f5fa818"
+        assert named in ledger
+        assert named in intro
+        assert named in gaps
+        assert named in state
         assert "`757182c`" not in ledger
         assert "HEAD `757182c`" not in state
+
+
+def test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty():
+    import subprocess
+
+    porcelain = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True)
+    architecture = (ROOT / "docs" / "architecture" / "ARCHITECTURE.md").read_text()
+    next_steps = (ROOT / "docs" / "next-steps.md").read_text()
+    ledger = architecture.split("## Preservation ledger (baseline)", 1)[1].split("## ", 1)[0]
+    state = next_steps.split("## State of the repository", 1)[1].split("## ", 1)[0]
+    # Bugs vs Fixes
+    # Bug: After the cancel-wait and baseline commit, the tree no longer had dirty docs or tests, but those docs still said they were dirty.
+    # Fix: Ignore this docs test file and the graph query stamp. If no other docs or tests paths are dirty, those docs must not claim docs and tests are dirty.
+    paths = [line[3:] for line in porcelain.splitlines() if line.strip()]
+    remaining = [
+        path
+        for path in paths
+        if path not in {"tests/api/docs.py", "graphify-out/cache/last_query_stamp"}
+    ]
+    if not any(path.startswith("docs/") or path.startswith("tests/") for path in remaining):
+        assert "docs, and tests" not in ledger
+        assert "docs, and tests" not in state
+    if not porcelain.strip():
+        assert "working tree is dirty" not in ledger.lower()
+        assert "working tree is dirty" not in state.lower()
