@@ -1,10 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { reconcileOrphans, type LibraryRecord } from "@/lib/library";
+import { nextCatalogBatch, reconcileOrphans, type LibraryRecord } from "@/lib/library";
 
 function row(extra: Partial<LibraryRecord>): LibraryRecord {
   return { meetingId: null, taskId: null, title: "", filename: "", status: "", reviewCount: null, createdAt: "2026-10-09T01:00:00Z", updatedAt: "2026-10-09T01:00:00Z", ...extra };
 }
+
+test("a catalog lookup still reaches a row that moved after earlier rows change their updated time", () => {
+  // Bugs vs Fixes
+  // Bug: The catalog re-sorts after each lookup batch and then advances by index, so a row that moves to the front is never asked for its status and stays Cached.
+  // Fix: Choose the next batch from meeting ids that have not been looked up yet, not from a shifted index.
+  const looked = new Set<string>();
+  const listed = [
+    row({ meetingId: "old", title: "old", status: "needs_review", updatedAt: "2026-12-29T10:31:02Z" }),
+    row({ meetingId: "mid", title: "mid", status: "cancelled", updatedAt: "2026-12-29T10:31:01Z" }),
+    row({ meetingId: "new", title: "new", status: "", updatedAt: "2026-12-29T10:31:00Z" }),
+  ];
+  const first = nextCatalogBatch(listed, looked, 2);
+  assert.deepEqual(first.map((item) => item.meetingId), ["old", "mid"]);
+  looked.add("old");
+  looked.add("mid");
+  const resorted = [
+    row({ meetingId: "new", title: "new", status: "", updatedAt: "2026-12-29T10:31:00Z" }),
+    row({ meetingId: "mid", title: "graph context", status: "cancelled", updatedAt: "2026-12-29T10:26:38Z" }),
+    row({ meetingId: "old", title: "Kollab", status: "needs_review", updatedAt: "2026-10-20T07:25:45Z" }),
+  ];
+  const second = nextCatalogBatch(resorted, looked, 2);
+  assert.deepEqual(second.map((item) => item.meetingId), ["new"]);
+});
 
 test("one upload is one row: the submission and the server's meeting merge, keeping the typed name", () => {
   const rows = [

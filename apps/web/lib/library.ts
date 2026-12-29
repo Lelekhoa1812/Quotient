@@ -143,6 +143,19 @@ function nameKey(value: string): string {
   return value.replace(/\.[A-Za-z0-9]{1,5}$/, "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+// Bugs vs Fixes
+// Bug: The catalog re-sorts after each lookup batch and then advances by index, so a row that moves to the front is never asked for its status and stays Cached.
+// Fix: Choose the next batch from meeting ids that have not been looked up yet, not from a shifted index.
+export function nextCatalogBatch(rows: LibraryRecord[], lookedUp: ReadonlySet<string>, limit: number): LibraryRecord[] {
+  const pending: LibraryRecord[] = [];
+  for (const row of rows) {
+    if (!row.meetingId || lookedUp.has(row.meetingId)) continue;
+    pending.push(row);
+    if (pending.length >= limit) break;
+  }
+  return pending;
+}
+
 export function reconcileOrphans(rows: LibraryRecord[], linkOf: (meetingId: string) => MeetingLink | null): LibraryRecord[] {
   let out = [...rows];
   for (const row of rows) {

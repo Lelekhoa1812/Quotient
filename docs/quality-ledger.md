@@ -2774,3 +2774,15 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the public job context items commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `ed5e11b`. The working tree is clean.
 
 **Verified:** Those docs still named `5c64d72` and still said the public job context items projection, docs, and tests were dirty. Four baseline tests failed red because `5c64d72` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `ed5e11b` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 222. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 81 passed.
+
+## read_graph and the graph resource name recorded context (2026-12-29)
+
+**Decision.** The first `read_graph` page and the graph resource name recorded purpose, names, and file items. A missing block stays empty. Storage keys are never returned.
+
+**Verified:** `read_graph` omitted `context`. `test_read_graph_and_the_graph_resource_name_recorded_context_and_leave_a_missing_one_empty` failed red with `KeyError: 'context'`. After the change, a live MCP submit named purpose, names, and `notes.md` on `get_meeting`, `read_graph`, and the graph resource, then cancelled. Kollab `read_graph` left context empty, matching `get_meeting`. NIM Super VL vision returned HTTP 503 on keys 1-7. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 225. Jev: 30. Contracts: 11. Portal: 172. Typecheck clean. Docs suite: 82 passed.
+
+## The meetings list looks up every row after a re-sort (2026-12-29)
+
+**Decision.** The meetings list keeps looking up meeting ids that have not been asked yet. A row that moves after earlier lookups change their updated time still receives its status and title.
+
+**Verified:** After a live cancelled meeting was listed, the row stayed `Untitled meeting` and `Cached` while `get_meeting` already reported `cancelled` and `graph items`. `a catalog lookup still reaches a row that moved after earlier rows change their updated time` failed red on a missing batch. After the change, that row named `graph items` and `Cancelled`. Portal suite: 172 passed. Typecheck clean.

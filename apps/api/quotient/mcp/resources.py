@@ -27,7 +27,7 @@ TEMPLATES = [
         "uriTemplate": "quotient://meetings/{id}/graph",
         "description": (
             "Provenance graph for one meeting, including raw_transcript, per-span raw_text and text, "
-            "unpublished claims, and playback paths."
+            "unpublished claims, recorded context, and playback paths."
         ),
         "mimeType": "application/json",
     },

@@ -190,6 +190,7 @@ TOOLS: list[dict] = [
             "Each span includes raw_text and text. raw_transcript.audio joins span raw_text in time order. "
             "raw_transcript.video joins screen text in time order when screens are stored, otherwise observation statements. "
             "Citations include start_ms, end_ms, and a playback path. "
+            "The first page also names recorded context when the meeting stored it. "
             "Unpublished claims may appear here; the brief resource is the published projection."
         ),
         "inputSchema": _schema(

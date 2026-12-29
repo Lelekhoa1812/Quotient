@@ -8,7 +8,7 @@ Evidence-backed architecture map for the **meeting** repository (product name: *
 | --- | --- |
 | Branch | `main` |
 | HEAD | `ed5e11b` — Name recorded context file items on public job responses. |
-| Dirty files | working tree is clean. Goal journals are ignored. |
+| Dirty files | working tree is dirty for the graph context projection, the catalog lookup, docs, and tests. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
@@ -84,7 +84,7 @@ One Starlette app (`create_app` in `app.py`):
 - **MCP** — Streamable HTTP at `/mcp`; JSON-RPC dispatch in `mcp/server.py`.
 - **OAuth resource server** — `auth/context.py`, `auth/metadata.py`; scope `quotient:meetings`.
 - **Public integration API** — `/v1/jobs`, `/v1/keys` (`public/routes.py`); bearer keys are not MCP OAuth tokens. A public job names a recorded purpose. A public job names recorded model overrides. A public job names recorded context names. A public job names recorded context file items.
-- **Projection** — `graph/gate.py` `project_meeting` strips secrets and withholds brief until `ready`.
+- **Projection** — `graph/gate.py` `project_meeting` strips secrets and withholds brief until `ready`. `read_graph` and the graph resource name recorded context.
 - **Exports** — `export/project.py` renders all exports except `burned.mp4` (worker-only).
 
 Worker boundary: `worker/port.py` `WorkerPort` implemented by dynamically loaded `apps/worker/quotient/port.py` `Port`, or `MemoryPort` fallback. The fallback ledger stores a requested analysis and speech family. The fallback ledger stores a requested purpose. The fallback ledger stores a requested model override. The fallback ledger stores requested context names.

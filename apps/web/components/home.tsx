@@ -30,7 +30,7 @@ import {
   type ContextState,
 } from "@/lib/context";
 import { formatClock, formatWhen, meetingTitle, reviewLine, statusLabel, statusTone } from "@/lib/format";
-import { hideLibrary, isHidden, readLibrary, reconcileOrphans, upsertLibrary, writeLibrary, type LibraryRecord } from "@/lib/library";
+import { hideLibrary, isHidden, nextCatalogBatch, readLibrary, reconcileOrphans, upsertLibrary, writeLibrary, type LibraryRecord } from "@/lib/library";
 import { ContextPrepareError, McpDisconnected, mcp } from "@/lib/mcp/client";
 import {
   TRANSCRIPT_ACCEPT,
@@ -151,10 +151,15 @@ export function Home() {
         // lands. A row whose lookup fails is marked unknown rather than left pending.
         let rowsNow = [...next].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
         const linkOfMeeting = new Map<string, { taskId: string | null; sourceName: string | null }>();
+        const lookedUp = new Set<string>();
         setRows(rowsNow.filter((row) => !isHidden(row.meetingId, row.taskId)));
         setProgress({ done: 0, total: rowsNow.length });
-        for (let start = 0; start < rowsNow.length && !cancel; start += 2) {
-          const batch = rowsNow.slice(start, start + 2);
+        // Bugs vs Fixes
+        // Bug: Re-sorting after each batch and then advancing by index skips a row that moved to the front, so that meeting stays Cached with no status.
+        // Fix: Keep looking up meeting ids that have not been asked yet, two at a time, until none remain.
+        while (!cancel) {
+          const batch = nextCatalogBatch(rowsNow, lookedUp, 2);
+          if (batch.length === 0) break;
           const done = await Promise.all(batch.map(async (row) => {
             if (!row.meetingId) return row;
             try {
@@ -188,14 +193,18 @@ export function Home() {
               return { ...row, status: row.status && row.status !== "unavailable" ? row.status : "unavailable" };
             }
           }));
-          rowsNow = [...rowsNow.slice(0, start), ...done, ...rowsNow.slice(start + 2)];
+          for (const row of batch) {
+            if (row.meetingId) lookedUp.add(row.meetingId);
+          }
+          const updated = new Map(done.map((row) => [row.meetingId, row]));
+          rowsNow = rowsNow.map((row) => (row.meetingId && updated.has(row.meetingId) ? updated.get(row.meetingId)! : row));
           // Tie a submission made on this browser to the meeting the server lists for it, so one upload is one row.
           const merged = reconcileOrphans(rowsNow, (id) => linkOfMeeting.get(id) ?? null);
           rowsNow = merged.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
           writeLibrary(rowsNow);
           if (!cancel) {
             setRows(rowsNow.filter((row) => !isHidden(row.meetingId, row.taskId)));
-            setProgress({ done: Math.min(start + batch.length, rowsNow.length), total: rowsNow.length });
+            setProgress({ done: lookedUp.size, total: rowsNow.length });
             await new Promise((res) => setTimeout(res, 50));
           }
         }

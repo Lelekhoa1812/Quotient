@@ -191,6 +191,10 @@ def project_meeting(raw: dict) -> dict:
         "model_provider": _recorded_provider(raw.get("model_provider")),
         "speech_provider": _recorded_speech(raw.get("speech_provider")),
         "model_overrides": _recorded_overrides(raw.get("model_overrides")),
+        # Bugs vs Fixes
+        # Bug: get_meeting names recorded context, but the graph omits it, so read_graph and the graph resource cannot name the reference material the analysis was given.
+        # Fix: Copy the cleaned context block onto the graph, and leave a missing block empty rather than inventing purpose or items.
+        "context": _context_view(raw.get("context"), raw.get("context_names")),
         "synthesis_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
         "dissent_omissions": _omissions(cleaned.get("synthesis_omissions"), "finding_id"),
     }
@@ -338,6 +342,11 @@ def page_graph(graph: dict, offset: int, page_size: int) -> tuple[dict, int | No
                 "model_overrides": _recorded_overrides(graph.get("model_overrides")),
             }
         )
+        # Bugs vs Fixes
+        # Bug: The first read_graph page names families and overrides, but omits recorded context, so a partner who reads the graph cannot see the purpose, names, or items get_meeting already reports.
+        # Fix: Copy the cleaned context block onto the first page, and leave a missing block off that page rather than inventing one.
+        if graph.get("context"):
+            paged["context"] = graph["context"]
     more = False
     for key in keys:
         rows = graph.get(key) or []

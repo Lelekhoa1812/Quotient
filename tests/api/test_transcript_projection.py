@@ -125,3 +125,41 @@ def test_a_queued_transcript_reports_pending_times_not_estimated_ones():
     assert _source_view({"kind": "transcript", "format": "vtt", "timings": "pending"})["timings"] == "pending"
     assert _source_view({"kind": "transcript", "timings": "exact"})["timings"] == "exact"
     assert _source_view({"kind": "transcript"})["timings"] == "estimated"
+
+
+def test_a_stored_meeting_names_recorded_context_on_the_graph_and_leaves_a_missing_one_empty():
+    # Bugs vs Fixes
+    # Bug: project_meeting names context on get_meeting, but the graph omits it, so read_graph and the graph resource cannot name the reference material the analysis was given.
+    # Fix: Copy the cleaned context block onto the graph and the first page, strip storage keys, and leave a missing block empty.
+    projected = project_meeting(
+        row(
+            object_key="uploads/t1/call.mp4",
+            context={
+                "purpose": "Review the interview workflow",
+                "items": [
+                    {
+                        "name": "notes.md",
+                        "status": "ready",
+                        "reason": None,
+                        "chars": 12,
+                        "summary": "Interview notes",
+                        "key": "uploads/secret/notes.md",
+                    }
+                ],
+            },
+            context_names=["Acme", "Kollab"],
+        )
+    )
+    assert projected["context"]["purpose"] == "Review the interview workflow"
+    assert projected["graph"]["context"] == projected["context"]
+    assert "key" not in projected["graph"]["context"]["items"][0]
+    paged, _ = page_graph(projected["graph"], 0, 50)
+    assert paged["context"] == projected["context"]
+    later, _ = page_graph(projected["graph"], 50, 50)
+    assert "context" not in later
+
+    empty = project_meeting(row(object_key="uploads/t1/call.mp4"))
+    assert empty["context"] is None
+    assert empty["graph"].get("context") in (None, {})
+    missing_page, _ = page_graph(empty["graph"], 0, 50)
+    assert missing_page.get("context") in (None, {})

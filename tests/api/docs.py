@@ -1063,6 +1063,17 @@ def test_mcp_get_meeting_says_the_fallback_ledger_stores_a_requested_model_overr
     assert "fallback ledger stores a requested model override" in architecture
 
 
+def test_mcp_read_graph_says_the_first_page_names_recorded_context():
+    mcp = (ROOT / "MCP.md").read_text()
+    section = mcp.split("### `read_graph`", 1)[1].split("### ", 1)[0]
+    architecture = (ROOT / "docs" / "architecture" / "ARCHITECTURE.md").read_text()
+    # Bugs vs Fixes
+    # Bug: The partner contract can omit that read_graph names recorded context, so a reader cannot see why the graph reports the same purpose, names, and items as get_meeting.
+    # Fix: Require the read_graph section and the architecture projection sentence to say the graph names recorded context.
+    assert "Additive `context` on the first page" in section
+    assert "read_graph` and the graph resource name recorded context" in architecture
+
+
 def test_mcp_get_meeting_says_the_fallback_ledger_stores_requested_context_names():
     mcp = (ROOT / "MCP.md").read_text()
     section = mcp.split("### `get_meeting`", 1)[1].split("### ", 1)[0]
