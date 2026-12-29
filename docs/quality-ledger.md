@@ -2744,3 +2744,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** `get_meeting` and a public job name recorded `slm` and `llm` model ids. The fallback ledger stores a requested override. A missing override stays empty.
 
 **Verified:** `get_meeting` omitted `model_overrides`. `test_submit_meeting_records_requested_model_overrides_and_leaves_a_missing_one_empty` failed red with `KeyError: 'model_overrides'`. After the change, a requested override is named, and a missing override stays empty. Live Kollab `get_meeting` and a finished public job now include `model_overrides` and leave it empty when the meeting never stored one. NIM Super VL vision returned key 2 HTTP 429 and keys 1 and 3-7 HTTP 503. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 218. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 80 passed.
+
+## Architecture and next steps name HEAD cff3ad4 (2026-12-29)
+
+**Decision.** After the model override projection commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `cff3ad4`. The working tree is clean.
+
+**Verified:** Those docs still named `d5d3f13` and still said the model override projection, docs, and tests were dirty. Four baseline tests failed red because `d5d3f13` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `cff3ad4` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 218. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 80 passed.
