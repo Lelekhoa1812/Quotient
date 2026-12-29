@@ -320,10 +320,12 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     assert "NIM Super VL text is 200 on keys 1-2 and 4-7 and 429 on key 3" not in blocking
     assert "NIM Super VL text is 200 on keys 1-2 and 4-7 and 429 on key 3" not in confirming
     # Bugs vs Fixes
-    # Bug: The blocking paragraph can keep an older Super VL text key split after a later probe returns 429 on a different key.
-    # Fix: Require the latest mixed result: 200 on keys 2-7 and 429 on key 1.
-    assert "NIM Super VL text is 200 on keys 2-7 and 429 on key 1" in blocking
-    assert "NIM Super VL text is 200 on keys 2-7 and 429 on key 1" in confirming
+    # Bug: The blocking paragraph can keep an older Super VL text key split after later probes return 200 on every NIM key.
+    # Fix: Require the latest all-key 200 text result.
+    assert "NIM Super VL text is 200 on keys 2-7 and 429 on key 1" not in blocking
+    assert "NIM Super VL text is 200 on keys 2-7 and 429 on key 1" not in confirming
+    assert "NIM Super VL text is 200 on keys 1-7" in blocking
+    assert "NIM Super VL text is 200 on keys 1-7" in confirming
     assert "OpenRouter Super VL vision is 503" in confirming
     assert "Particle Kollab frame schema reads returned HTTP 429" not in blocking
     assert "Particle Kollab frame schema reads returned HTTP 429" not in confirming
@@ -841,9 +843,10 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "text HTTP 200 on key 5 and 429 on keys 1-4 and 6-7" not in evidence
     assert "text HTTP 200 on keys 1-2 and 4-7 and 429 on key 3" not in evidence
     # Bugs vs Fixes
-    # Bug: Model-routing evidence can keep an older Super VL text key split after a later probe returns 429 on a different key.
-    # Fix: Require the latest mixed Super VL text result in the evidence table.
-    assert "text HTTP 200 on keys 2-7 and 429 on key 1" in evidence
+    # Bug: Model-routing evidence can keep an older Super VL text key split after later probes return 200 on every NIM key.
+    # Fix: Require the latest all-key 200 Super VL text result in the evidence table.
+    assert "text HTTP 200 on keys 2-7 and 429 on key 1" not in evidence
+    assert "text HTTP 200 on keys 1-7" in evidence
     # Bugs vs Fixes
     # Bug: Model-routing evidence can keep an older Super VL vision key split after a later probe returns 503 on every NIM key.
     # Fix: Require the latest Super VL vision result in the evidence table.

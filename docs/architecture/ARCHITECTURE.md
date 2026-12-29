@@ -8,7 +8,7 @@ Evidence-backed architecture map for the **meeting** repository (product name: *
 | --- | --- |
 | Branch | `main` |
 | HEAD | `0c561e5` — Name the latest Inkling schema result in Settings. |
-| Dirty files | working tree is clean. Goal journals are ignored. |
+| Dirty files | working tree is dirty for the Super VL text wording, docs, and tests. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
