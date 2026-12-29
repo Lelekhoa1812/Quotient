@@ -266,7 +266,13 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     assert "NIM Super VL vision is 429 on keys 1-4 and 503 on keys 5-7" not in confirming
     assert "NIM Super VL vision is 429 on keys 1-3 and 503 on keys 4-7" in blocking
     assert "NIM Super VL vision is 429 on keys 1-3 and 503 on keys 4-7" in confirming
-    assert "Nano Omni vision timed out" in blocking
+    # Bugs vs Fixes
+    # Bug: Next steps can keep Nano Omni vision timed out after later Kollab schema probes time out.
+    # Fix: Require the latest schema-timeout wording in both blocking and confirming paragraphs.
+    assert "Nano Omni vision timed out" not in blocking
+    assert "Nano Omni vision timed out" not in confirming
+    assert "Nano Omni schema timed out" in blocking
+    assert "Nano Omni schema timed out" in confirming
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in blocking
     assert "OpenRouter Super VL and Particle are returning HTTP 429" not in confirming
     assert "OpenRouter Super VL vision is 503" in blocking

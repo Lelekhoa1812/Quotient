@@ -2276,3 +2276,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `ea5de09`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `ea5de09`.
 
 **Verified:** Those docs still said the working tree was dirty for vision-status docs and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `ea5de09`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on keys 1-3 and 503 on keys 4-7, Nano Omni schema timed out, OpenRouter Super VL vision 503, Particle schema validated twice. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Next steps names Nano Omni schema as timed out (2026-12-29)
+
+**Decision.** The blocking and confirming-run paragraphs name the latest Nano Omni Kollab schema result: timed out. The older vision-timeout sentence is gone.
+
+**Verified:** Those paragraphs still said Nano Omni vision timed out. `test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503` failed red on that vision-timeout sentence. After the change, those paragraphs name the schema timeout. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
