@@ -191,6 +191,13 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     # Fix: Require the note to name those two consecutive validated reads.
     particle = next(item for item in options["family_models"] if item["id"] == "particle-ai/particle-1:free")
     assert "two consecutive Kollab schema reads validated" in particle["notes"]
+    # Bugs vs Fixes
+    # Bug: The Inkling and Laguna catalogue notes can omit the latest schema reads after those reads validate on every NIM key.
+    # Fix: Require both notes to name schema ok on keys 1-7.
+    inkling = next(item for item in options["nim_models"] if item["id"] == "thinkingmachines/inkling-2-mini")
+    laguna = next(item for item in options["nim_models"] if item["id"] == "poolside/laguna-xs-2.1")
+    assert "schema ok on keys 1-7" in inkling["notes"]
+    assert "schema ok on keys 1-7" in laguna["notes"]
     assert json.dumps(options)  # plain data
 
 

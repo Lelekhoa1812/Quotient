@@ -2570,3 +2570,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the Super VL vision split commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `c5a17bf`. The working tree is clean.
 
 **Verified:** Those docs still named `49944df`. The dirty-wording test failed red because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `c5a17bf` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Settings names the latest Inkling and Laguna schema reads (2026-12-29)
+
+**Decision.** The Inkling and Laguna catalogue notes keep those models as fallbacks and name the latest probes: schema ok on keys 1-7.
+
+**Verified:** The Inkling note still said `Long-context fallback that passed the schema probe.` The Laguna note still said `Fastest, fewer claims per pass.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on the missing schema sentence. After the change, live Settings shows `Long-context fallback. Latest schema probe: schema ok on keys 1-7.` and `Fastest, fewer claims per pass. Latest schema probe: schema ok on keys 1-7.` NVIDIA NIM, Fish Audio, and Super VL were restored after the check. Live Kollab Overview, Insights, Evidence, Transcript, Downloads, and Settings still open. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.

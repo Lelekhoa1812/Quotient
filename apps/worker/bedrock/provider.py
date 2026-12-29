@@ -62,12 +62,18 @@ NIM_MODELS: dict[str, NimModel] = {
         # Bug: The NIM Super VL catalogue note can omit the latest vision probe after that probe returns 429 and 503 on a different key set.
         # Fix: Keep Super VL as the primary and name the latest mixed vision result in the note.
         NimModel("nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super 120B", 1_000_000, 131_072, "fast", "Primary after the 28 December 2026 probe. Latest vision probe HTTP 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7."),
-        NimModel("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 1_048_576, 32_768, "slow", "Long-context fallback that passed the schema probe."),
+        # Bugs vs Fixes
+        # Bug: The Inkling catalogue note can omit the latest schema reads after those reads validate on every NIM key.
+        # Fix: Keep Inkling as the long-context fallback and name schema ok on keys 1-7.
+        NimModel("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 1_048_576, 32_768, "slow", "Long-context fallback. Latest schema probe: schema ok on keys 1-7."),
         # Bugs vs Fixes
         # Bug: The Nano Omni catalogue note can omit the latest schema and vision probes after schema validates and vision times out.
         # Fix: Keep Nano Omni as a fallback and name both latest results in the note.
         NimModel("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "Nemotron 3 Nano Omni 30B", 256_000, 65_536, "slow", "Small context. Use as a fallback. Latest schema probe: two consecutive schema reads validated on keys 1-7. Latest vision timed out on keys 1-7."),
-        NimModel("poolside/laguna-xs-2.1", "Laguna XS 2.1", 262_144, 32_768, "fast", "Fastest, fewer claims per pass."),
+        # Bugs vs Fixes
+        # Bug: The Laguna catalogue note can omit the latest schema reads after those reads validate on every NIM key.
+        # Fix: Keep Laguna as the fast fallback and name schema ok on keys 1-7.
+        NimModel("poolside/laguna-xs-2.1", "Laguna XS 2.1", 262_144, 32_768, "fast", "Fastest, fewer claims per pass. Latest schema probe: schema ok on keys 1-7."),
         # Bugs vs Fixes
         # Bug: Settings still named GLM schema as HTTP 429 on keys 1-7 after the latest probe returned HTTP 429 on keys 1-6 and HTTP 200 without a validated schema on key 7.
         # Fix: Name that latest key result in the catalogue note. GLM stays the last fallback in the plan.

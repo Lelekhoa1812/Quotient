@@ -42,9 +42,9 @@ Strict `json_schema` still needs `uniqueItems` stripped. After that:
 | Model | Probe | Verdict |
 | --- | --- | --- |
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` | text HTTP 200 on keys 2-7 and 429 on key 1; vision HTTP 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7 | **Primary** for both roles |
-| `thinkingmachines/inkling-2-mini` | schema ok | Long-reasoning fallback |
+| `thinkingmachines/inkling-2-mini` | schema ok on keys 1-7 | Long-reasoning fallback |
 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | two consecutive schema reads validated on keys 1-7; vision timed out on keys 1-7 | Fallback |
-| `poolside/laguna-xs-2.1` | schema ok | Fast fallback |
+| `poolside/laguna-xs-2.1` | schema ok on keys 1-7 | Fast fallback |
 | `z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema | Last fallback |
 | `nvidia/nemotron-3-ultra-550b-a55b` | HTTP 404 | **Not offered** |
 | Groq `openai/gpt-oss-20b` / `120b` | 20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted | Groq family |
