@@ -2294,3 +2294,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The blocking paragraph, confirming-run paragraph, and model-routing evidence name the latest Nano Omni Kollab schema result: timed out on keys 1-4 and 6-7, and failed to connect on key 5.
 
 **Verified:** Those docs still said Nano Omni schema timed out with no key-5 connect failure. The next-steps and model-routing tests failed red on that timeout-only wording. After the change, those docs name the mixed result. OpenRouter Super VL vision stayed 503 on all seven keys. Particle schema validated twice. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps say the working tree is clean after f94063c (2026-12-29)
+
+**Decision.** After `f94063c`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `f94063c`.
+
+**Verified:** Those docs still said the working tree was dirty for Nano Omni schema docs and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `f94063c`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on keys 1-3 and 503 on keys 4-7, Nano Omni schema timed out on keys 1-4 and 6-7 and failed to connect on key 5, OpenRouter Super VL vision 503, Particle schema validated twice. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
