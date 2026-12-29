@@ -152,14 +152,14 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     assert "nvidia/nemotron-3.5-super-vl-120b-a12b" in ids and "nvidia/nemotron-3-ultra-550b-a55b" not in ids
     assert not any("deepseek" in i for i in ids)
     # Bugs vs Fixes
-    # Bug: Settings still named GLM key 7 as HTTP 200 without a validated schema after two later probes validated schema on key 7.
-    # Fix: Require the GLM catalogue note to name key 7 schema ok, and keep HTTP 429 on keys 1-6.
+    # Bug: Settings still named GLM key 7 schema ok after two later probes returned HTTP 200 without a validated schema.
+    # Fix: Require the GLM catalogue note to name key 7 HTTP 200 without a validated schema, and keep HTTP 429 on keys 1-6.
     glm = next(item for item in options["nim_models"] if item["id"] == "z-ai/glm-5.3-flash")
     assert "Reliable fallback" not in glm["notes"]
     assert "HTTP 429 on keys 1-7" not in glm["notes"]
     assert "HTTP 429 on keys 1-6" in glm["notes"]
-    assert "key 7 HTTP 200 without a validated schema" not in glm["notes"]
-    assert "key 7 schema ok" in glm["notes"]
+    assert "key 7 schema ok" not in glm["notes"]
+    assert "key 7 HTTP 200 without a validated schema" in glm["notes"]
     # Bugs vs Fixes
     # Bug: Settings still called OpenRouter Super VL a vision route after the latest vision probe returned HTTP 503 on every OpenRouter key.
     # Fix: Require the OpenRouter Super VL catalogue note to name that 503 result.
@@ -185,12 +185,11 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     groq_20b = next(item for item in options["family_models"] if item["id"] == "openai/gpt-oss-20b")
     groq_120b = next(item for item in options["family_models"] if item["id"] == "openai/gpt-oss-120b")
     # Bugs vs Fixes
-    # Bug: The Groq 20b note still called keys 3 and 7 daily rate limited after key 3 returned a validated schema.
-    # Fix: Require key 3 schema ok and key 7 daily rate limited.
+    # Bug: The Groq 20b note still named key 3 schema ok after two later probes returned a daily rate limit on keys 3 and 7.
+    # Fix: Require keys 3 and 7 daily rate limited, and keep keys 1-2 and 4-6 restricted.
     assert "keys 1-2 and 4-6 restricted" in groq_20b["notes"]
-    assert "keys 3 and 7 daily rate limited" not in groq_20b["notes"]
-    assert "key 3 schema ok" in groq_20b["notes"]
-    assert "key 7 daily rate limited" in groq_20b["notes"]
+    assert "key 3 schema ok" not in groq_20b["notes"]
+    assert "keys 3 and 7 daily rate limited" in groq_20b["notes"]
     assert "keys 1-2 and 4-6 restricted" in groq_120b["notes"]
     assert "keys 3 and 7 schema ok" in groq_120b["notes"]
     # Bugs vs Fixes

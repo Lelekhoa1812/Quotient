@@ -870,19 +870,19 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | schema timed out on keys 1-7" not in evidence
     assert "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | two consecutive schema reads validated on keys 1-7; vision timed out on keys 1-7" in evidence
     # Bugs vs Fixes
-    # Bug: The Groq evidence row still named only keys 1-2 as restricted and key 3 as schema ok after later keys were probed.
-    # Fix: Require the latest Groq result: keys 1-2 and 4-6 restricted, 20b key 3 schema ok and key 7 daily rate limited, 120b keys 3 and 7 schema ok.
+    # Bug: The Groq evidence row still named 20b key 3 schema ok after two later probes returned a daily rate limit on keys 3 and 7.
+    # Fix: Require the latest Groq result: keys 1-2 and 4-6 restricted, 20b keys 3 and 7 daily rate limited, 120b keys 3 and 7 schema ok.
     assert "keys 3 schema ok; keys 1–2 restricted" not in evidence
     assert "keys 3 schema ok; keys 1-2 restricted" not in evidence
-    assert "20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" not in evidence
-    assert "20b key 3 schema ok and key 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" in evidence
+    assert "20b key 3 schema ok and key 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" not in evidence
+    assert "20b keys 3 and 7 daily rate limited; 120b keys 3 and 7 schema ok; keys 1-2 and 4-6 restricted" in evidence
     # Bugs vs Fixes
-    # Bug: The GLM evidence row still said key 7 HTTP 200 without a validated schema after two later probes validated schema on key 7.
-    # Fix: Require the latest GLM result: HTTP 429 on keys 1-6 and key 7 schema ok.
+    # Bug: The GLM evidence row still said key 7 schema ok after two later probes returned HTTP 200 without a validated schema.
+    # Fix: Require the latest GLM result: HTTP 429 on keys 1-6 and key 7 HTTP 200 without a validated schema.
     assert "z-ai/glm-5.3-flash` | schema ok, slower" not in evidence
     assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-7" not in evidence
-    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema" not in evidence
-    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 schema ok" in evidence
+    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 schema ok" not in evidence
+    assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema" in evidence
     # Bugs vs Fixes
     # Bug: Inkling and Laguna evidence can omit the latest all-key schema reads after those reads validate on every NIM key.
     # Fix: Require the latest Inkling all-key schema result and Laguna schema ok on keys 1-7.
