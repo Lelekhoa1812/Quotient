@@ -8,7 +8,7 @@ Evidence-backed architecture map for the **meeting** repository (product name: *
 | --- | --- |
 | Branch | `main` |
 | HEAD | `1bc406f` — Name the latest Groq 20b key 3 schema result in Settings. |
-| Dirty files | working tree is clean. Goal journals are ignored. |
+| Dirty files | working tree is dirty for the Inkling Settings note, docs, and tests. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence
