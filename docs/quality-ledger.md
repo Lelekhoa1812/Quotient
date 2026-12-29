@@ -2522,3 +2522,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The NIM Super VL catalogue note keeps Super VL as the primary and names the latest vision probe: HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7. The Picture model pin still names Super VL, because that remains the first picture model.
 
 **Verified:** The catalogue note still said `Primary after the 28 December 2026 probe.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on the missing vision sentence. After the change, live Settings shows `Primary after the 28 December 2026 probe. Latest vision probe HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7.` NVIDIA NIM and Fish Audio stay checked. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD 98c234f (2026-12-29)
+
+**Decision.** After the Super VL Settings note commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `98c234f`. The working tree is clean.
+
+**Verified:** Those docs still named `166d687`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `166d687` is neither HEAD nor parent. After the change, those docs name `98c234f`. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
