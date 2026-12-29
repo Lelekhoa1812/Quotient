@@ -551,6 +551,18 @@ def test_execution_traces_do_not_claim_local_portal_upload_uses_a_signed_url():
     assert "writes the file to disk" in traces
 
 
+def test_api_contract_names_nim_and_fish_as_the_public_job_defaults():
+    api = (ROOT / "API.md").read_text()
+    # Bugs vs Fixes
+    # Bug: The HTTP partner contract never named the analysis families, so a reader could not see that public jobs use NIM and Fish and that Bedrock and Sonic are not offered.
+    # Fix: Require API.md to name those defaults and to say Bedrock and Sonic are not offered.
+    assert "NVIDIA NIM" in api
+    assert "Fish Audio" in api
+    assert "Bedrock" in api and "not offered" in api
+    assert "Sonic" in api
+    assert "model_provider" not in api
+
+
 def test_api_contract_does_not_claim_local_uploads_are_signed_bucket_puts():
     api = (ROOT / "API.md").read_text()
     assert "signed `PUT`" not in api

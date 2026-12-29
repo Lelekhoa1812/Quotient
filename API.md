@@ -68,7 +68,7 @@ to `POST /v1/jobs/{job_id}/submit`.
 
 A stored `object_key` has no `upload` field. Call submit after the object is already stored.
 
-Quotient runs the full meeting pipeline either way. The output spec only chooses what the responses include. A transcript-only job still analyses the recording; `GET .../analysis` then answers 404. An analysis-only job answers 404 on `GET .../transcript`.
+Quotient runs the full meeting pipeline either way. Public jobs use the server default text and speech families: NVIDIA NIM and Fish Audio, unless Settings changed those defaults. AWS Bedrock and Amazon Sonic are not offered. The output spec only chooses what the responses include. A transcript-only job still analyses the recording; `GET .../analysis` then answers 404. An analysis-only job answers 404 on `GET .../transcript`.
 
 ## What you receive
 
