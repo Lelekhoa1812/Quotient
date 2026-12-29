@@ -1,14 +1,14 @@
 # Quotient — Repository Architecture
 
-Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `38cf5fb`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
+Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `e2c14b6`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
 
 ## Preservation ledger (baseline)
 
 | Item | Value |
 | --- | --- |
 | Branch | `main` |
-| HEAD | `38cf5fb` — Name the latest Inkling and Laguna schema reads in Settings. |
-| Dirty files | working tree is dirty for the Super VL vision 503 wording, docs, and tests. Goal journals are ignored. |
+| HEAD | `e2c14b6` — Name NIM Super VL vision as HTTP 503 on keys 1-7. |
+| Dirty files | working tree is clean. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 
 ## Source-of-truth precedence

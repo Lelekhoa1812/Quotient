@@ -2588,3 +2588,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** Settings, the blocking paragraph, the confirming-run paragraph, and model-routing evidence name the latest Super VL vision probe: HTTP 503 on keys 1-7. Super VL text stays HTTP 200 on keys 2-7 and 429 on key 1.
 
 **Verified:** Those docs still named HTTP 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7. The next-steps, model-routing, and catalogue tests failed red on that older split. After the change, live Settings shows `Primary after the 28 December 2026 probe. Latest vision probe HTTP 503 on keys 1-7.` NVIDIA NIM and Fish Audio stay checked. Nano Omni vision still timed out on keys 1-7. OpenRouter Super VL vision is still HTTP 503 on keys 1-7. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD e2c14b6 (2026-12-29)
+
+**Decision.** After the Super VL vision 503 commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `e2c14b6`. The working tree is clean.
+
+**Verified:** Those docs still named `38cf5fb`. Four baseline tests failed red because `38cf5fb` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `e2c14b6` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
