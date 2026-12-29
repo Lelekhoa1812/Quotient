@@ -2403,6 +2403,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `7b85c26`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `7b85c26` is neither HEAD nor parent. After the change, those docs name `78fda41`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
 
+## Next steps and model routing name the latest Super VL probe (2026-12-29)
+
+**Decision.** The blocking paragraph, confirming-run paragraph, and model-routing evidence name the latest Super VL probe: text HTTP 200 on key 5 and 429 on keys 1-4 and 6-7, and vision HTTP 429 on keys 1-3 and 5-7 and 503 on key 4. Nano Omni schema still timed out on keys 1-7. OpenRouter Super VL vision stayed 503. Particle schema validated twice.
+
+**Verified:** Those docs still named text HTTP 200 and vision 429 on keys 1-2 and 6 and 503 on keys 3-5 and 7. The next-steps and model-routing tests failed red on that older wording. After the change, those docs name the latest key results. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
