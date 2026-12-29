@@ -2216,3 +2216,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** When the OpenRouter plan turns thinking off, the chat body sends `reasoning.enabled` false. When the plan turns thinking on, it sends `reasoning.enabled` true.
 
 **Verified:** `build_chat_body` ignored OpenRouter thinking. A live OpenRouter Super VL call with max_tokens 32 and default reasoning returned HTTP 200, empty content, reasoning present, finish length. `test_openrouter_body_turns_reasoning_off_when_thinking_is_false` failed red on missing `reasoning`. After the change, the built body sends `reasoning.enabled` false, and a live Super VL call with that body returned content and no reasoning. Latest NIM probes: text 200, vision 503 or 429, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Architecture and next steps name HEAD 5270c96 (2026-12-29)
+
+**Decision.** After `5270c96`, the preservation ledger, G9, and next-steps name `5270c96`. The working tree is dirty for baseline docs. Goal journals stay ignored.
+
+**Verified:** Those docs still named `627c64b`. The baseline docs tests failed red on missing `5270c96`. After the change, those docs name `5270c96`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 429 on key 1 and 503 on keys 2–7, Nano Omni timed out on all seven keys. A confirming NIM+Fish run stays blocked. Live Kollab Overview, Insights, Transcript, Evidence, Downloads, and Settings still open. Worker suite: 597 passed, 1 skipped. API: 201. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
