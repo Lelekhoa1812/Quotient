@@ -35,7 +35,16 @@ def test_groq_and_openrouter_plans_use_the_probed_models():
     assert groq_plans["slm"].model == "openai/gpt-oss-20b"
     assert groq_plans["llm"].model == "openai/gpt-oss-120b"
     assert router_plans["slm"].model == "nvidia/nemotron-3.5-super-vl:free"
+    # Bugs vs Fixes
+    # Bug: The OpenRouter header comment called Particle-1 the long-reasoning fallback, while the LLM plan uses Particle first.
+    # Fix: Require the LLM plan to use Particle, and require the header comment to name that plan.
+    assert router_plans["llm"].model == "particle-ai/particle-1:free"
     assert router_plans["llm"].fallbacks == ("nvidia/nemotron-3.5-super-vl:free",)
+    from pathlib import Path
+    header = (Path(__file__).resolve().parents[2] / "apps" / "worker" / "bedrock" / "provider.py").read_text().split("from __future__", 1)[0]
+    assert "Particle-1 as the long-reasoning fallback" not in header
+    assert "Particle-1 for long reasoning" in header
+    assert "Super VL as the long-reasoning fallback" in header
     assert provider.clean_overrides({"slm": "openai/gpt-oss-120b"}, "groq") == {"slm": "openai/gpt-oss-120b"}
     assert provider.clean_overrides({"slm": "openai/gpt-oss-120b"}, "nim") == {}
 

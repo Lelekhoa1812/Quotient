@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798520097.5575705,
-    "seen": 1798520112.0432918,
-    "ast_hash": "1dd1c72d345951f13ba50cc6efdb74ba",
+    "mtime": 1798520200.5850554,
+    "seen": 1798520219.280384,
+    "ast_hash": "f02200faebba27ff50bba0ff9bbba5b1",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798520099.3254569,
-    "seen": 1798520112.043293,
-    "ast_hash": "e3f80f8678d9a1738bb18ff6b673e3b5",
+    "mtime": 1798520200.0198123,
+    "seen": 1798520219.280385,
+    "ast_hash": "2b92aab988bcef0f1bb3578875bea928",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2466,9 +2466,9 @@
     "semantic_hash": ""
   },
   "apps/worker/bedrock/provider.py": {
-    "mtime": 1798490748.4036047,
-    "seen": 1798490934.6471848,
-    "ast_hash": "ea5a588f006070165260babb1a6db3b4",
+    "mtime": 1798520197.888626,
+    "seen": 1798520219.279988,
+    "ast_hash": "48963b04238a2aa05ec6d10f6259c272",
     "semantic_hash": ""
   },
   "apps/worker/quotient/purge.py": {
@@ -2532,9 +2532,9 @@
     "semantic_hash": ""
   },
   "tests/worker/test_chat.py": {
-    "mtime": 1798512793.1716483,
-    "seen": 1798512953.533227,
-    "ast_hash": "050a2ff067c54e820ea86d7d35932c42",
+    "mtime": 1798520194.4144554,
+    "seen": 1798520219.280261,
+    "ast_hash": "aef5d110b32c720aba4b99ef4832a8bb",
     "semantic_hash": ""
   },
   "tests/worker/test_counterevidence_round.py": {

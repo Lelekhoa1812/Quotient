@@ -5,7 +5,11 @@
 # that failed the latest live probe.
 # Logic: NIM is the default text family. Fish Audio is the default transcription service. NIM's
 # primary is Nemotron 3.5 Super after Ultra returned 404 on 28 December 2026. Groq uses GPT-OSS
-# 20B/120B. OpenRouter uses Super VL, with Particle-1 as the long-reasoning fallback. Overrides
+# 20B/120B. OpenRouter uses Super VL for the fast role, with Particle-1 as the fallback.
+# Bugs vs Fixes
+# Bug: The header called Particle-1 the long-reasoning fallback, while the LLM plan uses Particle first.
+# Fix: Name Particle-1 for long reasoning, with Super VL as the long-reasoning fallback.
+# OpenRouter uses Particle-1 for long reasoning, with Super VL as the long-reasoning fallback. Overrides
 # are allow-listed per provider.
 
 from __future__ import annotations
