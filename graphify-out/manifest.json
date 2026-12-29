@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798521699.645569,
-    "seen": 1798521787.267901,
-    "ast_hash": "683f8d94f91e2441c2a2ff057b897b84",
+    "mtime": 1798521821.5882833,
+    "seen": 1798521910.9498172,
+    "ast_hash": "239a662c956e9b25e00128b3a4e3f4f8",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798521775.409175,
-    "seen": 1798521787.267901,
-    "ast_hash": "f74148702361c4f7422405da37d73346",
+    "mtime": 1798521894.4223268,
+    "seen": 1798521910.9498181,
+    "ast_hash": "c4ce0b12c62b343ffee99db02fbde58d",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2460,9 +2460,9 @@
     "semantic_hash": ""
   },
   "apps/worker/bedrock/openrouter.py": {
-    "mtime": 1798439255.4433844,
-    "seen": 1798439674.327679,
-    "ast_hash": "35dcb520d5546f958a2c1b1026d98497",
+    "mtime": 1798521817.5247965,
+    "seen": 1798521910.9496372,
+    "ast_hash": "549b4a7dbce1ea6a7219ffc783a21c61",
     "semantic_hash": ""
   },
   "apps/worker/bedrock/provider.py": {
@@ -2532,9 +2532,9 @@
     "semantic_hash": ""
   },
   "tests/worker/test_chat.py": {
-    "mtime": 1798520194.4144554,
-    "seen": 1798520219.280261,
-    "ast_hash": "aef5d110b32c720aba4b99ef4832a8bb",
+    "mtime": 1798521811.479395,
+    "seen": 1798521910.9497652,
+    "ast_hash": "1fae9b7a159a2687b253adafbda7f176",
     "semantic_hash": ""
   },
   "tests/worker/test_counterevidence_round.py": {

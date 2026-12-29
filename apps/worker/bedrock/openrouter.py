@@ -1,6 +1,9 @@
 # Motivation vs Logic
-# Motivation: OpenRouter's free Nemotron 3.5 Super VL route passed the schema probe and can read images,
-# so it can run both the text analysis and the frame reader.
+# Motivation: OpenRouter's free Nemotron 3.5 Super VL route is the fast text model. The latest vision
+# probe returned HTTP 503 on keys 1-7, so frames fall back to Particle.
+# Bugs vs Fixes
+# Bug: The header still claimed Super VL vision was up after that 503 result.
+# Fix: Name the latest vision HTTP 503 and the Particle frame fallback.
 # Logic: Load OPEN_ROUTER_API_KEY_1..9 and call the OpenAI-compatible OpenRouter host with the
 # required referer headers.
 

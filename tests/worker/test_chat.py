@@ -45,6 +45,13 @@ def test_groq_and_openrouter_plans_use_the_probed_models():
     assert "Particle-1 as the long-reasoning fallback" not in header
     assert "Particle-1 for long reasoning" in header
     assert "Super VL as the long-reasoning fallback" in header
+    # Bugs vs Fixes
+    # Bug: The OpenRouter transport header still said Super VL passed the schema probe and can read images after the latest vision probe returned HTTP 503 on every key.
+    # Fix: Require the transport header to name that 503 result and the Particle frame fallback.
+    router_header = (Path(__file__).resolve().parents[2] / "apps" / "worker" / "bedrock" / "openrouter.py").read_text().split("from __future__", 1)[0]
+    assert "passed the schema probe and can read images" not in router_header
+    assert "HTTP 503 on keys 1-7" in router_header
+    assert "Particle" in router_header
     assert provider.clean_overrides({"slm": "openai/gpt-oss-120b"}, "groq") == {"slm": "openai/gpt-oss-120b"}
     assert provider.clean_overrides({"slm": "openai/gpt-oss-120b"}, "nim") == {}
 

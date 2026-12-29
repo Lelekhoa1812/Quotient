@@ -2427,6 +2427,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `864d138`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `864d138` is neither HEAD nor parent. After the change, those docs name `cdfb9f5`. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
 
+## OpenRouter transport header names the latest vision HTTP 503 (2026-12-29)
+
+**Decision.** The OpenRouter transport header no longer claims Super VL can read images. It names the latest vision probe HTTP 503 on keys 1-7 and the Particle frame fallback.
+
+**Verified:** The header still said Super VL passed the schema probe and can read images. `test_groq_and_openrouter_plans_use_the_probed_models` failed red on that sentence. After the change, the header names HTTP 503 on keys 1-7 and Particle. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 206. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 76 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
