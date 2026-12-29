@@ -2582,3 +2582,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After the Inkling and Laguna Settings notes commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `38cf5fb`. The working tree is clean.
 
 **Verified:** Those docs still named `c5a17bf`. Four baseline tests failed red because `c5a17bf` is neither HEAD nor parent, and because porcelain was empty while those docs still said the tree was dirty. After the change, those docs name `38cf5fb` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Next steps and Settings name NIM Super VL vision as HTTP 503 on keys 1-7 (2026-12-29)
+
+**Decision.** Settings, the blocking paragraph, the confirming-run paragraph, and model-routing evidence name the latest Super VL vision probe: HTTP 503 on keys 1-7. Super VL text stays HTTP 200 on keys 2-7 and 429 on key 1.
+
+**Verified:** Those docs still named HTTP 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7. The next-steps, model-routing, and catalogue tests failed red on that older split. After the change, live Settings shows `Primary after the 28 December 2026 probe. Latest vision probe HTTP 503 on keys 1-7.` NVIDIA NIM and Fish Audio stay checked. Nano Omni vision still timed out on keys 1-7. OpenRouter Super VL vision is still HTTP 503 on keys 1-7. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.

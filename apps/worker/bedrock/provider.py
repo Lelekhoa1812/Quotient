@@ -59,9 +59,9 @@ NIM_MODELS: dict[str, NimModel] = {
     m.id: m
     for m in (
         # Bugs vs Fixes
-        # Bug: The NIM Super VL catalogue note can omit the latest vision probe after that probe returns 429 and 503 on a different key set.
-        # Fix: Keep Super VL as the primary and name the latest mixed vision result in the note.
-        NimModel("nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super 120B", 1_000_000, 131_072, "fast", "Primary after the 28 December 2026 probe. Latest vision probe HTTP 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7."),
+        # Bug: The NIM Super VL catalogue note can omit the latest vision probe after that probe returns 503 on every NIM key.
+        # Fix: Keep Super VL as the primary and name the latest all-key 503 vision result in the note.
+        NimModel("nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super 120B", 1_000_000, 131_072, "fast", "Primary after the 28 December 2026 probe. Latest vision probe HTTP 503 on keys 1-7."),
         # Bugs vs Fixes
         # Bug: The Inkling catalogue note can omit the latest schema reads after those reads validate on every NIM key.
         # Fix: Keep Inkling as the long-context fallback and name schema ok on keys 1-7.
