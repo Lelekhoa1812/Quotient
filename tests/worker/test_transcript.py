@@ -261,7 +261,7 @@ def test_a_cancelled_html_transcript_is_not_waited_out(tmp_path, monkeypatch):
     from errors import AnalysisCancelled
 
     fake = tmp_path / "python"
-    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.write_text("#!/bin/sh\necho started > \"$(dirname \"$0\")/started\"\nsleep 60\n")
     fake.chmod(0o755)
     monkeypatch.setenv("QUOTIENT_CONTEXT_PYTHON", str(fake))
     path = write(tmp_path, "call.html", "<html><body><p>Maya: We ship in March.</p></body></html>")
@@ -273,13 +273,23 @@ def test_a_cancelled_html_transcript_is_not_waited_out(tmp_path, monkeypatch):
             parse_transcript(path, should_stop=lambda: stop["on"])
         except AnalysisCancelled as exc:
             outcome["exc"] = exc
+        except Exception as exc:
+            outcome["other"] = exc
 
     worker = threading.Thread(target=run)
     worker.start()
-    time.sleep(0.3)
+    # Bugs vs Fixes
+    # Bug: A fixed 0.3s sleep can cancel before the fake HTML converter has started under full-suite load.
+    # Fix: Wait until the fake process writes its started marker, then cancel.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (tmp_path / "started").exists():
+        time.sleep(0.02)
+    assert (tmp_path / "started").exists()
     started = time.monotonic()
     stop["on"] = True
     worker.join(5)
+    assert not worker.is_alive()
+    assert "other" not in outcome
     assert isinstance(outcome.get("exc"), AnalysisCancelled)
     assert time.monotonic() - started < 5
 

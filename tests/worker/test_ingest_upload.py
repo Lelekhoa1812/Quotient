@@ -65,7 +65,7 @@ def test_a_cancelled_upload_is_not_waited_out(tmp_path, monkeypatch):
     from errors import AnalysisCancelled
 
     fake = tmp_path / "aws"
-    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.write_text("#!/bin/sh\necho started > \"$(dirname \"$0\")/started\"\nsleep 60\n")
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("QUOTIENT_MEDIA_BUCKET", "test-bucket")
@@ -79,13 +79,23 @@ def test_a_cancelled_upload_is_not_waited_out(tmp_path, monkeypatch):
             ingest._put_object(source, "derivatives/meeting-0.mp4", should_stop=lambda: stop["on"])
         except AnalysisCancelled as exc:
             outcome["exc"] = exc
+        except Exception as exc:
+            outcome["other"] = exc
 
     worker = threading.Thread(target=run)
     worker.start()
-    time.sleep(0.3)
+    # Bugs vs Fixes
+    # Bug: A fixed 0.3s sleep can cancel before the fake upload command has started under full-suite load.
+    # Fix: Wait until the fake process writes its started marker, then cancel.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (tmp_path / "started").exists():
+        time.sleep(0.02)
+    assert (tmp_path / "started").exists()
     started = time.monotonic()
     stop["on"] = True
     worker.join(5)
+    assert not worker.is_alive()
+    assert "other" not in outcome
     assert isinstance(outcome.get("exc"), AnalysisCancelled)
     assert time.monotonic() - started < 5
 
@@ -116,7 +126,7 @@ def test_a_cancelled_window_cut_is_not_waited_out(tmp_path, monkeypatch):
     from errors import AnalysisCancelled
 
     fake = tmp_path / "ffmpeg"
-    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.write_text("#!/bin/sh\necho started > \"$(dirname \"$0\")/started\"\nsleep 60\n")
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
     source = tmp_path / "meeting.mp4"
@@ -130,13 +140,23 @@ def test_a_cancelled_window_cut_is_not_waited_out(tmp_path, monkeypatch):
             ingest._cut(source, part, should_stop=lambda: stop["on"])
         except AnalysisCancelled as exc:
             outcome["exc"] = exc
+        except Exception as exc:
+            outcome["other"] = exc
 
     worker = threading.Thread(target=run)
     worker.start()
-    time.sleep(0.3)
+    # Bugs vs Fixes
+    # Bug: A fixed 0.3s sleep can cancel before the fake window cut has started under full-suite load.
+    # Fix: Wait until the fake process writes its started marker, then cancel.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (tmp_path / "started").exists():
+        time.sleep(0.02)
+    assert (tmp_path / "started").exists()
     started = time.monotonic()
     stop["on"] = True
     worker.join(5)
+    assert not worker.is_alive()
+    assert "other" not in outcome
     assert isinstance(outcome.get("exc"), AnalysisCancelled)
     assert time.monotonic() - started < 5
 

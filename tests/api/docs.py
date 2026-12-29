@@ -797,3 +797,38 @@ def test_visual_lens_prompts_include_screens():
     assert "    - screens" not in decision
     assert "You see supported claims and the screens" in cross
     assert "You see supported claims and the screens" in documentary
+
+
+def test_goal_loop_journals_are_gitignored():
+    gitignore = (ROOT / ".gitignore").read_text()
+    # Bugs vs Fixes
+    # Bug: Refine-loop journals live in .goal-loop/, but git still lists that folder as untracked.
+    # Fix: Ignore the journal folder so a clean tree is not reported dirty for those files.
+    assert ".goal-loop/" in gitignore
+
+
+def test_architecture_and_next_steps_name_head_f5fa818():
+    import subprocess
+
+    architecture = (ROOT / "docs" / "architecture" / "ARCHITECTURE.md").read_text()
+    gaps = (ROOT / "docs" / "architecture" / "ARCHITECTURE_GAPS.md").read_text()
+    next_steps = (ROOT / "docs" / "next-steps.md").read_text()
+    head = subprocess.check_output(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    parent = subprocess.check_output(
+        ["git", "rev-parse", "--short", "HEAD^"], cwd=ROOT, text=True
+    ).strip()
+    # Bugs vs Fixes
+    # Bug: After f5fa818, the architecture pack and next-steps still named 757182c as HEAD.
+    # Fix: Name f5fa818 while that commit is HEAD or its parent. A later baseline can replace the hash.
+    if head == "f5fa818" or parent == "f5fa818":
+        ledger = architecture.split("## Preservation ledger (baseline)", 1)[1].split("## ", 1)[0]
+        intro = architecture.splitlines()[2]
+        state = next_steps.split("## State of the repository", 1)[1].split("## ", 1)[0]
+        assert "f5fa818" in ledger
+        assert "f5fa818" in intro
+        assert "f5fa818" in gaps
+        assert "f5fa818" in state
+        assert "`757182c`" not in ledger
+        assert "HEAD `757182c`" not in state

@@ -2174,3 +2174,15 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The preservation ledger, G9, and the repository-state section name `757182c`. A baseline commit cannot contain its own hash, so the docs tests also accept that commit's parent after the update is committed.
 
 **Verified:** Those docs still named `d09cd2a` and a dirty analysis tree. The preservation and next-steps tests failed red on missing `757182c`. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 198. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Remaining cancel tests wait until the fake process has started (2026-12-29)
+
+**Decision.** Upload, window-cut, PCM, silence, and HTML-transcript cancel tests time the stop only after the fake hung process has started. The product cancel path was not changed.
+
+**Verified:** Those five tests still slept 0.3s before cancel, the same race that emptied the converter outcome under load. After they waited for a started marker, the five tests passed, then the full worker suite passed: 596 passed, 1 skipped. API: 198. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Latest free probes: NIM Super VL text 200 after one 429, NIM Super VL vision 503 after one 429, Nano Omni timed out. A confirming NIM+Fish run stays blocked.
+
+## Architecture and next steps name HEAD f5fa818, and goal journals are ignored (2026-12-29)
+
+**Decision.** The preservation ledger, G9, and the repository-state section name `f5fa818`. `.goal-loop/` is gitignored so journals do not dirty the tree.
+
+**Verified:** Those docs still named `757182c`. `.gitignore` did not ignore `.goal-loop/`. `test_architecture_and_next_steps_name_head_f5fa818` failed red on missing `f5fa818`. `test_goal_loop_journals_are_gitignored` failed red on the missing ignore line. After the change, those docs name `f5fa818`, and `git check-ignore` matches the journal folder. Latest free probes: NIM Super VL text 200, NIM Super VL vision 503, Nano Omni timed out. A confirming NIM+Fish run stays blocked. Worker suite: 596 passed, 1 skipped. API: 200. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.

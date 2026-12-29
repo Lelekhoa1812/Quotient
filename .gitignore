@@ -3,6 +3,7 @@ node_modules/
 
 # local boot pidfiles and logs
 .local/
+.goal-loop/
 .venv/
 src/*.mp4
 
