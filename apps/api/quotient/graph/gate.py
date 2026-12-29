@@ -180,6 +180,7 @@ def project_meeting(raw: dict) -> dict:
         "gaps": gaps,
         "dimensions": dimensions,
         "raw_transcript": _raw_transcript(spans, cleaned.get("observations"), screens),
+        "visual_notes": _frame_notes(cleaned.get("observations")),
         "charts": _charts(cleaned.get("charts")),
         "digest": _digest(cleaned.get("digest"), spans_by_id, published + review_claims),
         "captions": (
@@ -295,6 +296,9 @@ def summary(projected: dict) -> dict:
     result["model_overrides"] = _recorded_overrides(projected.get("model_overrides"))  # additive
     if projected.get("context"):
         result["context"] = projected["context"]  # additive: what reference material the analysis was given
+    frame_notes = (projected.get("graph") or {}).get("visual_notes")
+    if frame_notes:
+        result["visual_notes"] = frame_notes  # additive: what the picture reading missed or rerouted
     identity = projected.get("identity") or {}
     if identity.get("stale") or identity.get("reindexing") or identity.get("error"):
         # Additive: a name was changed after the analysis ran, or a reindex is running or has just failed.
@@ -347,6 +351,8 @@ def page_graph(graph: dict, offset: int, page_size: int) -> tuple[dict, int | No
         # Fix: Copy the cleaned context block onto the first page, and leave a missing block off that page rather than inventing one.
         if graph.get("context"):
             paged["context"] = graph["context"]
+        if graph.get("visual_notes"):
+            paged["visual_notes"] = graph["visual_notes"]
     more = False
     for key in keys:
         rows = graph.get(key) or []
@@ -423,6 +429,18 @@ def _omissions(value: object, field: str) -> list:
     return rows
 
 
+def _is_frame_note(row: object) -> bool:
+    return isinstance(row, dict) and "-note-frames-" in str(row.get("id") or "")
+
+
+def _frame_notes(observations: object) -> list[str]:
+    # Bugs vs Fixes
+    # Bug: The worker records that video frames could not be read, or were read by another service, but no surface shows it.
+    # Fix: Name those sentences on the graph, so the portal, MCP, partner graph and brief all carry them.
+    rows = observations if isinstance(observations, list) else []
+    return [row["statement"] for row in rows if _is_frame_note(row) and isinstance(row.get("statement"), str) and row["statement"]]
+
+
 def _raw_transcript(spans: list, observations: object, screens: list | None = None) -> dict:
     """Motivation vs Logic
 
@@ -454,7 +472,8 @@ def _raw_transcript(spans: list, observations: object, screens: list | None = No
                 continue
             rows.append({"statement": statement, "start_ms": screen.get("start_ms")})
         return {"audio": _join_timed(spans, "raw_text"), "video": _join_timed(rows, "statement")}
-    rows = observations if isinstance(observations, list) else []
+    # A note about the frame reading is not something that was on screen.
+    rows = [row for row in observations if not _is_frame_note(row)] if isinstance(observations, list) else []
     return {"audio": _join_timed(spans, "raw_text"), "video": _join_timed(rows, "statement")}
 
 

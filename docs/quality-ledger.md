@@ -2834,3 +2834,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The gateway reads at most two frames at once and is asked again after 15, 30 and 60 s. Once it has read a frame, a later frame it cannot read is skipped and counted instead of failing the meeting; after three in a row it is not asked again. A gateway that never answers still fails the meeting.
 
 **Verified:** The first SBC confirming run showed `fr-vision` HTTP 502/503 under the frame reader's parallel load ("No eligible upstream model is currently available"), which would have failed the meeting; the run was cancelled. The two new tests failed red before the change. Worker suite: 607 passed, 1 skipped.
+
+## Notes about unread or rerouted frames reach every reader (2026-12-29)
+
+**Decision.** "N video frames could not be read" and "N video frames were read by the local FreeRouter gateway" are named on the Overview, `get_meeting`, the first `read_graph` page, the partner graph and the downloaded brief. They are no longer joined into the video transcript when a meeting has no screens.
+
+**Verified:** The worker stored those notes as observations and no surface read them, so the earlier entry's "the meeting says so" was not yet true for a reader. `test_notes_about_unread_or_rerouted_video_frames_reach_every_reader` failed red before the change. API suite: 229 passed. Portal: 173. Typecheck clean.

@@ -274,6 +274,8 @@ export type GraphPage = {
   observations: VideoObservation[];
   identities: Record<string, VoiceIdentity>;
   screens: ScreenView[];
+  /** What the frame reading missed, or had another service read, in the server's words. */
+  visualNotes: string[];
   /** The walkaway, grounded by the server; null for meetings analysed before it existed. */
   digest: Digest | null;
   /** quotient:// URI of the WebVTT captions, when the meeting has speech. */

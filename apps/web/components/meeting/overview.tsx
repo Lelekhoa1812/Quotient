@@ -51,6 +51,7 @@ export function Overview({
   context = null,
   identities = {},
   screens = [],
+  visualNotes = [],
   notEvaluated = [],
   identity = null,
   unknown = [],
@@ -74,6 +75,7 @@ export function Overview({
   identities?: Record<string, VoiceIdentity>;
   /** What the picture showed: slides, shared screens, diagrams. */
   screens?: ScreenView[];
+  visualNotes?: string[];
   /** Lenses the analysis did not finish. */
   notEvaluated?: Dimension[];
   /** Set when a name was saved after the analysis ran, or a reindex failed. */
@@ -133,6 +135,7 @@ export function Overview({
           <p className="q-muted">{body}</p>
         </div>
         <ContextUsed context={context} />
+        <FrameNotes notes={visualNotes} />
         {synthesis.length > 0 ? (
           <Section icon={<ListChecks size={16} />} title="Confirmed points">
             <ul className="q-rows">
@@ -454,6 +457,7 @@ export function Overview({
       ) : null}
 
       <ContextUsed context={context} />
+      <FrameNotes notes={visualNotes} />
 
       <footer className="q-provenance">
         <Wording>{`Built from ${confirmed} confirmed${likely ? ` and ${likely} likely` : ""} statements in the recording.`}</Wording>
@@ -471,6 +475,10 @@ const CONTEXT_STATUS: Record<ContextUse["status"], string> = {
   skipped: "Skipped",
   failed: "Couldn't read",
 };
+
+function FrameNotes({ notes }: { notes: string[] }) {
+  return notes.map((note) => <p key={note} className="q-faint">{note}</p>);
+}
 
 /**
  * Motivation vs Logic

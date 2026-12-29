@@ -182,16 +182,17 @@ def _unevaluated_note(projected: dict | None) -> str | None:
     # Fix: Name each unevaluated dimension as not analysed, using the portal titles.
     graph = projected.get("graph") if isinstance(projected, dict) else None
     rows = graph.get("dimensions") if isinstance(graph, dict) else None
+    frames = [note for note in (graph.get("visual_notes") or [] if isinstance(graph, dict) else []) if isinstance(note, str)]
     if not isinstance(rows, list):
-        return None
+        return " ".join(frames) or None
     names = [
         _DIMENSION_TITLE[row["dimension"]]
         for row in rows
         if isinstance(row, dict) and row.get("state") == "not_evaluated" and row.get("dimension") in _DIMENSION_TITLE
     ]
-    if not names:
-        return None
-    return f"Not analysed: {', '.join(names)}."
+    if names:
+        frames = [f"Not analysed: {', '.join(names)}.", *frames]
+    return " ".join(frames) or None
 
 
 _CONTEXT_LABEL = {"ready": "Used", "pending": "Not read yet", "skipped": "Skipped", "failed": "Couldn't read"}

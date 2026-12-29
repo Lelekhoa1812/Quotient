@@ -163,3 +163,29 @@ def test_a_stored_meeting_names_recorded_context_on_the_graph_and_leaves_a_missi
     assert empty["graph"].get("context") in (None, {})
     missing_page, _ = page_graph(empty["graph"], 0, 50)
     assert missing_page.get("context") in (None, {})
+
+
+def test_notes_about_unread_or_rerouted_video_frames_reach_every_reader():
+    # Bugs vs Fixes
+    # Bug: The worker records that frames could not be read, or were read by another service, but no surface shows it, and with no screens the note is joined into the video transcript as if it were on screen.
+    # Fix: Name those notes on the graph, get_meeting, the first graph page, the partner graph and the brief, and keep them out of the video transcript.
+    from quotient.export.project import render_local
+    from quotient.public.graph import partner_graph
+
+    note = "3 video frames could not be read, so on-screen text and names may be missing for those moments."
+    observations = [
+        {"id": "m1-note-frames-failed", "statement": note, "start_ms": None, "end_ms": None},
+        {"id": "m1-obs-1", "statement": "A chart is shown.", "start_ms": 1000, "end_ms": 2000},
+    ]
+    digest = {"title": "Sync", "content_type": "meeting", "summary": [], "decisions": [], "actions": [], "open_questions": []}
+    for extra in ({}, {"digest": digest}):
+        projected = project_meeting(row(object_key="uploads/t1/call.mp4", observations=observations, **extra))
+        assert projected["graph"]["visual_notes"] == [note]
+        assert summary(projected)["visual_notes"] == [note]
+        assert page_graph(projected["graph"], 0, 50)[0]["visual_notes"] == [note]
+        assert partner_graph("j1", "ready", projected["graph"])["visual_notes"] == [note]
+        assert projected["graph"]["raw_transcript"]["video"] == "A chart is shown."
+        assert note in render_local("brief.html", projected)[1].decode()
+    plain = project_meeting(row(object_key="uploads/t1/call.mp4"))
+    assert plain["graph"]["visual_notes"] == [] and "visual_notes" not in summary(plain)
+    assert "visual_notes" not in page_graph(plain["graph"], 0, 50)[0]

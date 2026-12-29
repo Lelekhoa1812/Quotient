@@ -487,6 +487,7 @@ export function Workspace({ meetingId }: { meetingId: string }) {
                 context={meeting?.context ?? null}
                 identities={graph.identities}
                 screens={graph.screens}
+                visualNotes={graph.visualNotes}
                 notEvaluated={graph.not_evaluated}
                 identity={identity}
                 unknown={unknown}

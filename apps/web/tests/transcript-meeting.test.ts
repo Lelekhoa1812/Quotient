@@ -188,3 +188,12 @@ test("a transcript meeting never says recording or video where it means the file
   assert.equal(wordForTranscript("No speech was found in this recording."), "No speech was found in this transcript.");
   assert.match(wordForTranscript("Speakers are told apart automatically, using the video when it shows names. Use the pencil."), /^Speakers are named as the file names them\. Use/);
 });
+
+test("notes about unread video frames are kept across graph pages", () => {
+  const note = "3 video frames could not be read, so on-screen text and names may be missing for those moments.";
+  const first = parseGraph({ graph: { spans: [], visual_notes: [note, ""] } }, "M5");
+  assert.deepEqual(first.visualNotes, [note]);
+  const merged = mergeGraph(first, parseGraph({ graph: { spans: [] } }, "M5"));
+  assert.deepEqual(merged.visualNotes, [note]);
+  assert.deepEqual(emptyGraph().visualNotes, []);
+});

@@ -74,6 +74,7 @@ def partner_graph(job_id: str, status: str, graph: dict) -> dict:
         # Fix: Copy a known recorded family from the projected graph, and leave a missing family empty.
         "model_provider": graph.get("model_provider"),
         "speech_provider": graph.get("speech_provider"),
+        "visual_notes": graph.get("visual_notes") or [],
         # Bugs vs Fixes
         # Bug: The partner graph copies spans and times and drops recorded model overrides.
         # Fix: Copy recorded slm and llm model ids from the projected graph, and leave a missing override empty.

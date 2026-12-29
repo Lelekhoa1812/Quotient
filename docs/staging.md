@@ -184,3 +184,5 @@ CloudWatch log groups `/axion-meeting-staging/{api,web,worker,sandbox,states}` r
 ## Retain
 
 Deleting the stack retains the three buckets, four tables, user pool, partner secret, and the three ECR repositories. Those names must be removed by hand before a recreate. Log groups, queues, the cluster, and the state machine are deleted with the stack.
+
+To create or rotate the Fish secret from the keys in `.env`, run `python3 scripts/put_fish_secret.py` while signed in to the staging account. Keys go to the AWS CLI on standard input and are never printed.
