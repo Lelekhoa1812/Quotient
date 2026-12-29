@@ -2732,3 +2732,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** A public job status, transcript, analysis, graph, and result event name the recorded purpose. A missing purpose stays empty.
 
 **Verified:** Public job GET omitted `purpose`. `test_a_public_job_names_a_recorded_purpose_and_leaves_a_missing_one_empty` failed red with `KeyError: 'purpose'`. After the change, a requested purpose is named, and a missing purpose stays empty. NIM Super VL vision returned HTTP 503 on keys 1-7, then key 2 HTTP 429 and keys 1 and 3-7 HTTP 503. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 214. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 79 passed.
+
+## Architecture and next steps name HEAD d5d3f13 (2026-12-29)
+
+**Decision.** After the public job purpose commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `d5d3f13`. The working tree is clean.
+
+**Verified:** Those docs still named `0529759` and still said the public job purpose projection, docs, and tests were dirty. Four baseline tests failed red because `0529759` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `d5d3f13` and say the working tree is clean. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 214. Jev: 30. Contracts: 11. Portal: 171. Typecheck clean. Docs suite: 79 passed.
