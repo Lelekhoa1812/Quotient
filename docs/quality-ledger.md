@@ -2487,6 +2487,12 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 
 **Verified:** Those docs still named `72920b7`. `test_architecture_preservation_ledger_names_the_current_git_baseline`, `test_next_steps_does_not_claim_the_october_branch_is_unpushed`, and `test_architecture_and_next_steps_name_head_f5fa818` failed red because `72920b7` is neither HEAD nor parent. After the change, those docs name `bc1effd`. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
 
+## Next steps and model routing name the latest Super VL text and vision probes (2026-12-29)
+
+**Decision.** The blocking paragraph, confirming-run paragraph, and model-routing evidence name the latest probes: Super VL text HTTP 200 on keys 2-7 and 429 on key 1; Super VL vision HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7. Nano Omni schema still validated twice, Nano Omni vision still timed out, OpenRouter Super VL vision is still 503, and Particle schema still validated twice. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up.
+
+**Verified:** Those paragraphs still named Super VL vision as 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7, and Super VL text as 200 on keys 1-2 and 4-7 and 429 on key 3. `test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503` and `test_model_routing_evidence_does_not_claim_openrouter_schema_ok` failed red on those older splits. After the change, those docs name the latest key results. Live Kollab Overview, Insights, Evidence, Transcript, Downloads, and Settings still open. NVIDIA NIM and Fish Audio stay checked. Super VL was restored after the Settings check. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
 ## MCP submit_meeting names only the free families (2026-12-29)
 
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
