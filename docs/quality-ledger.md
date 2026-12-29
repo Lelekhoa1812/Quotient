@@ -2516,3 +2516,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The partner contract `MCP.md` names `model_provider` (`nim`, `groq`, or `openrouter`), `speech_provider` (`fish` or `elevenlabs`), and `model_overrides` on `submit_meeting`. Bedrock and Sonic stay off that table.
 
 **Verified:** The `submit_meeting` argument table omitted those fields. `test_mcp_submit_meeting_names_only_the_free_families` failed red because `model_provider` was absent. After the change, the table names only the free families. A confirming NIM+Fish run stays blocked until schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 205. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 75 passed.
+
+## Settings names the latest NIM Super VL vision probe (2026-12-29)
+
+**Decision.** The NIM Super VL catalogue note keeps Super VL as the primary and names the latest vision probe: HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7. The Picture model pin still names Super VL, because that remains the first picture model.
+
+**Verified:** The catalogue note still said `Primary after the 28 December 2026 probe.` `test_model_options_lists_both_providers_and_the_proven_models` failed red on the missing vision sentence. After the change, live Settings shows `Primary after the 28 December 2026 probe. Latest vision probe HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7.` NVIDIA NIM and Fish Audio stay checked. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.

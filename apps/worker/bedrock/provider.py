@@ -58,7 +58,10 @@ class NimModel:
 NIM_MODELS: dict[str, NimModel] = {
     m.id: m
     for m in (
-        NimModel("nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super 120B", 1_000_000, 131_072, "fast", "Primary after the 28 December 2026 probe."),
+        # Bugs vs Fixes
+        # Bug: The NIM Super VL catalogue note can omit the latest vision probe after that probe returns 429 and 503.
+        # Fix: Keep Super VL as the primary and name the latest mixed vision result in the note.
+        NimModel("nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super 120B", 1_000_000, 131_072, "fast", "Primary after the 28 December 2026 probe. Latest vision probe HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7."),
         NimModel("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 1_048_576, 32_768, "slow", "Long-context fallback that passed the schema probe."),
         NimModel("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "Nemotron 3 Nano Omni 30B", 256_000, 65_536, "slow", "Small context. Use as a fallback."),
         NimModel("poolside/laguna-xs-2.1", "Laguna XS 2.1", 262_144, 32_768, "fast", "Fastest, fewer claims per pass."),
