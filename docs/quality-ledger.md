@@ -2624,3 +2624,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** The blocking paragraph, confirming-run paragraph, and model-routing evidence name the latest Super VL text probe: HTTP 200 on keys 1-7. Super VL vision stays HTTP 503 on keys 1-7.
 
 **Verified:** Those docs still named text HTTP 200 on keys 2-7 and 429 on key 1. The next-steps and model-routing tests failed red on that older split. After the change, those docs name HTTP 200 on keys 1-7. A confirming NIM+Fish run stays blocked because NIM-path vision did not stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
+
+## Architecture and next steps name HEAD bf18b4c (2026-12-29)
+
+**Decision.** After the Super VL text wording commit, the preservation ledger, architecture intro, gaps git row, and next-steps state name HEAD `bf18b4c`. The working tree is clean.
+
+**Verified:** Those docs still named `0c561e5` and still said docs and tests were dirty. Two baseline tests failed red because `0c561e5` is neither HEAD nor parent, and because porcelain was empty while those docs still said docs and tests were dirty. After the change, those docs name `bf18b4c` and say the working tree is clean. Latest Super VL vision recheck returned HTTP 503 on keys 1-7. A confirming NIM+Fish run stays blocked until NIM-path vision schema reads stay up. Worker suite: 597 passed, 1 skipped. API: 207. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean. Docs suite: 77 passed.
