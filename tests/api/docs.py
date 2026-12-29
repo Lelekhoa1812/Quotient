@@ -260,7 +260,7 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     confirming = steps.split("## The confirming run", 1)[1].split("## How to score it", 1)[0]
     # Bugs vs Fixes
     # Bug: The blocking paragraph can keep an older Super VL vision key split after a later probe returns 429 on a different key set.
-    # Fix: Require the latest mixed result: 429 on keys 5 and 6, and 503 on keys 1, 2, 3, 4, and 7.
+    # Fix: Require the latest mixed result: 429 on key 3, and 503 on keys 1, 2, 4, 5, 6, and 7.
     assert "429/503" not in blocking
     assert "NIM Super VL vision is 503" not in blocking
     assert "NIM Super VL vision is 503" not in confirming
@@ -276,8 +276,10 @@ def test_next_steps_blocking_paragraph_names_nim_super_vl_vision_as_503():
     assert "NIM Super VL vision is 429 on keys 1-3 and 5-7 and 503 on key 4" not in confirming
     assert "NIM Super VL vision is 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7" not in blocking
     assert "NIM Super VL vision is 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7" not in confirming
-    assert "NIM Super VL vision is 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7" in blocking
-    assert "NIM Super VL vision is 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7" in confirming
+    assert "NIM Super VL vision is 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7" not in blocking
+    assert "NIM Super VL vision is 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7" not in confirming
+    assert "NIM Super VL vision is 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7" in blocking
+    assert "NIM Super VL vision is 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7" in confirming
     # Bugs vs Fixes
     # Bug: Next steps can keep an all-key Nano Omni schema timeout after later probes validate schema and vision times out.
     # Fix: Require schema validated on keys 1-7 and vision timed out on keys 1-7.
@@ -848,7 +850,8 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "vision HTTP 429 on keys 1-2 and 6 and 503 on keys 3-5 and 7" not in evidence
     assert "vision HTTP 429 on keys 1-3 and 5-7 and 503 on key 4" not in evidence
     assert "vision HTTP 429 on keys 2, 3, and 5 and 503 on keys 1, 4, 6, and 7" not in evidence
-    assert "vision HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7" in evidence
+    assert "vision HTTP 429 on keys 5 and 6 and 503 on keys 1, 2, 3, 4, and 7" not in evidence
+    assert "vision HTTP 429 on key 3 and 503 on keys 1, 2, 4, 5, 6, and 7" in evidence
     # Bugs vs Fixes
     # Bug: The Nano Omni evidence row can keep an all-key schema timeout after later probes validate schema and vision times out.
     # Fix: Require schema validated on keys 1-7 and vision timed out on keys 1-7.

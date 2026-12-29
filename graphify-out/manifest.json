@@ -2106,15 +2106,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798526441.2781117,
-    "seen": 1798526798.6102889,
-    "ast_hash": "ffb89832209e2eafaa3868f3e2c31c31",
+    "mtime": 1798526870.0441947,
+    "seen": 1798526969.916438,
+    "ast_hash": "b1b90eb372430589de7eaa9e933e3b4c",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798526786.9094303,
-    "seen": 1798526798.6102889,
-    "ast_hash": "9b924cd1c3db858d2e56c968cc047a40",
+    "mtime": 1798526951.6412876,
+    "seen": 1798526969.916439,
+    "ast_hash": "5d4815eff1a5ff150995abdc0e184134",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2310,15 +2310,15 @@
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE.md": {
-    "mtime": 1798526438.646266,
-    "seen": 1798526798.610286,
-    "ast_hash": "0fdda98e6c561b53ed1aca7a7ac7f9a3",
+    "mtime": 1798526868.9951403,
+    "seen": 1798526969.916432,
+    "ast_hash": "01ca68ef1e5bc1d585b088799e50139b",
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE_GAPS.md": {
-    "mtime": 1798526072.3829126,
-    "seen": 1798526197.572732,
-    "ast_hash": "063d5c4441b99d4ce29827f0ab01eb7a",
+    "mtime": 1798526869.235179,
+    "seen": 1798526969.9164329,
+    "ast_hash": "10f6a97e5a56d7f372fa3d30f9016847",
     "semantic_hash": ""
   },
   "docs/architecture/COMPONENT_INVENTORY.md": {
@@ -2466,9 +2466,9 @@
     "semantic_hash": ""
   },
   "apps/worker/bedrock/provider.py": {
-    "mtime": 1798526438.3834052,
-    "seen": 1798526798.6101801,
-    "ast_hash": "b120bd3bc8765e5e885aa149429be8a3",
+    "mtime": 1798526851.1467583,
+    "seen": 1798526969.9162052,
+    "ast_hash": "dcc54a54c6e979bfe3b86875cb451eb1",
     "semantic_hash": ""
   },
   "apps/worker/quotient/purge.py": {
@@ -2574,9 +2574,9 @@
     "semantic_hash": ""
   },
   "tests/worker/test_transcript_port.py": {
-    "mtime": 1798526434.0703194,
-    "seen": 1798526798.610271,
-    "ast_hash": "27abb558e0e19563fbc303f7fa268739",
+    "mtime": 1798526828.5462663,
+    "seen": 1798526969.9164002,
+    "ast_hash": "30d4952763f4b745e4af0d448df5bd97",
     "semantic_hash": ""
   },
   "NIM.md": {
@@ -2586,9 +2586,9 @@
     "semantic_hash": ""
   },
   "docs/model-routing.md": {
-    "mtime": 1798524445.3097606,
-    "seen": 1798524546.3438988,
-    "ast_hash": "13b7f25d9bd454ae7dd1e3bdfdf555e9",
+    "mtime": 1798526852.5213652,
+    "seen": 1798526969.916437,
+    "ast_hash": "c47bc9270b0d50e945dea8b826b2c51a",
     "semantic_hash": ""
   },
   "tests/worker/test_analyze_once.py": {
@@ -2634,9 +2634,9 @@
     "semantic_hash": ""
   },
   "tests/api/docs.py": {
-    "mtime": 1798524742.5419042,
-    "seen": 1798524872.717139,
-    "ast_hash": "3834d89f7916e65b1e53a3e488f1901d",
+    "mtime": 1798526827.9320006,
+    "seen": 1798526969.916343,
+    "ast_hash": "ed294b6776ef50e4b5bd4dc32bc39b28",
     "semantic_hash": ""
   }
 }
