@@ -884,9 +884,9 @@ def test_model_routing_evidence_does_not_claim_openrouter_schema_ok():
     assert "z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema" in evidence
     # Bugs vs Fixes
     # Bug: Inkling and Laguna evidence can omit the latest all-key schema reads after those reads validate on every NIM key.
-    # Fix: Require the latest Inkling mixed result and Laguna schema ok on keys 1-7.
-    assert "thinkingmachines/inkling-2-mini` | schema ok on keys 1-7" not in evidence
-    assert "thinkingmachines/inkling-2-mini` | schema ok on keys 1-3 and 6-7; HTTP 503 on keys 4 and 5" in evidence
+    # Fix: Require the latest Inkling all-key schema result and Laguna schema ok on keys 1-7.
+    assert "thinkingmachines/inkling-2-mini` | schema ok on keys 1-3 and 6-7; HTTP 503 on keys 4 and 5" not in evidence
+    assert "thinkingmachines/inkling-2-mini` | schema ok on keys 1-7" in evidence
     assert "poolside/laguna-xs-2.1` | schema ok on keys 1-7" in evidence
 
 

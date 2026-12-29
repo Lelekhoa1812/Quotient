@@ -198,13 +198,13 @@ def test_model_options_lists_both_providers_and_the_proven_models(tmp_path, monk
     particle = next(item for item in options["family_models"] if item["id"] == "particle-ai/particle-1:free")
     assert "two consecutive Kollab schema reads validated" in particle["notes"]
     # Bugs vs Fixes
-    # Bug: The Inkling catalogue note still said schema ok on keys 1-7 after the latest probe returned HTTP 503 on keys 4 and 5.
-    # Fix: Require the Inkling note to name that mixed result, and keep Laguna schema ok on keys 1-7.
+    # Bug: The Inkling catalogue note can keep an older mixed 503 split after a later probe validates schema on every NIM key.
+    # Fix: Require the Inkling note to name schema ok on keys 1-7, and keep Laguna schema ok on keys 1-7.
     inkling = next(item for item in options["nim_models"] if item["id"] == "thinkingmachines/inkling-2-mini")
     laguna = next(item for item in options["nim_models"] if item["id"] == "poolside/laguna-xs-2.1")
-    assert "schema ok on keys 1-7" not in inkling["notes"]
-    assert "schema ok on keys 1-3 and 6-7" in inkling["notes"]
-    assert "HTTP 503 on keys 4 and 5" in inkling["notes"]
+    assert "schema ok on keys 1-3 and 6-7" not in inkling["notes"]
+    assert "HTTP 503 on keys 4 and 5" not in inkling["notes"]
+    assert "schema ok on keys 1-7" in inkling["notes"]
     assert "schema ok on keys 1-7" in laguna["notes"]
     assert json.dumps(options)  # plain data
 

@@ -63,9 +63,9 @@ NIM_MODELS: dict[str, NimModel] = {
         # Fix: Keep Super VL as the primary and name the latest all-key 503 vision result in the note.
         NimModel("nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super 120B", 1_000_000, 131_072, "fast", "Primary after the 28 December 2026 probe. Latest vision probe HTTP 503 on keys 1-7."),
         # Bugs vs Fixes
-        # Bug: The Inkling catalogue note can keep schema ok on keys 1-7 after a later probe returns HTTP 503 on some keys.
-        # Fix: Keep Inkling as the long-context fallback and name the latest mixed schema result.
-        NimModel("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 1_048_576, 32_768, "slow", "Long-context fallback. Latest schema probe: schema ok on keys 1-3 and 6-7; HTTP 503 on keys 4 and 5."),
+        # Bug: The Inkling catalogue note can keep an older mixed 503 split after a later probe validates schema on every NIM key.
+        # Fix: Keep Inkling as the long-context fallback and name schema ok on keys 1-7.
+        NimModel("thinkingmachines/inkling-2-mini", "Inkling 2 Mini", 1_048_576, 32_768, "slow", "Long-context fallback. Latest schema probe: schema ok on keys 1-7."),
         # Bugs vs Fixes
         # Bug: The Nano Omni catalogue note can omit the latest schema and vision probes after schema validates and vision times out.
         # Fix: Keep Nano Omni as a fallback and name both latest results in the note.

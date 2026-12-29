@@ -42,7 +42,7 @@ Strict `json_schema` still needs `uniqueItems` stripped. After that:
 | Model | Probe | Verdict |
 | --- | --- | --- |
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` | text HTTP 200 on keys 1-7; vision HTTP 503 on keys 1-7 | **Primary** for both roles |
-| `thinkingmachines/inkling-2-mini` | schema ok on keys 1-3 and 6-7; HTTP 503 on keys 4 and 5 | Long-reasoning fallback |
+| `thinkingmachines/inkling-2-mini` | schema ok on keys 1-7 | Long-reasoning fallback |
 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | two consecutive schema reads validated on keys 1-7; vision timed out on keys 1-7 | Fallback |
 | `poolside/laguna-xs-2.1` | schema ok on keys 1-7 | Fast fallback |
 | `z-ai/glm-5.3-flash` | HTTP 429 on keys 1-6; key 7 HTTP 200 without a validated schema | Last fallback |
