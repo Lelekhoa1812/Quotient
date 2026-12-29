@@ -2312,3 +2312,9 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** After `6e3b746`, porcelain was empty. The preservation ledger and next-steps say the working tree is clean and name `6e3b746`.
 
 **Verified:** Those docs still said the working tree was dirty for the submit_meeting schema, docs, and tests. `test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_dirty` failed red on that dirty sentence while porcelain was empty. After the change, those docs say the working tree is clean and name `6e3b746`. Live tools/list still names only the free families. A confirming NIM+Fish run stays blocked. Worker suite: 597 passed, 1 skipped. API: 203. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.
+
+## Benchmark harness initializes MCP with 2025-11-25 (2026-12-29)
+
+**Decision.** `scripts/bench_meeting.py` offers `2025-11-25` on initialize and falls back to that revision if the protocol header is missing. The older `2025-03-26` initialize stays only in the compatibility probe.
+
+**Verified:** The harness still initialized with `2025-03-26`. `test_bench_meeting_initializes_mcp_with_the_current_protocol` failed red on that older revision. After the change, the harness names `2025-11-25`. A live initialize with that revision negotiated `2025-11-25`. No confirming analysis was started. Worker suite: 597 passed, 1 skipped. API: 204. Jev: 30. Contracts: 11. Portal: 168. Typecheck clean.

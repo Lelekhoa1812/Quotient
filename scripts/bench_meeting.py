@@ -31,14 +31,20 @@ def post(body, headers, timeout=120):
 status, initialized, response_headers = post({
     "jsonrpc": "2.0", "id": 1, "method": "initialize",
     "params": {
-        "protocolVersion": "2025-03-26", "capabilities": {},
+        # Bugs vs Fixes
+        # Bug: The benchmark harness still initialized MCP with 2025-03-26, while the partner contract names 2025-11-25.
+        # Fix: Offer the current protocol revision on initialize.
+        "protocolVersion": "2025-11-25", "capabilities": {},
         "clientInfo": {"name": "quotient-bench", "version": "1"},
     },
 }, BASE_HEADERS)
 if status != 200:
     raise RuntimeError(f"MCP initialize failed with HTTP {status}")
 session_id = response_headers.get("mcp-session-id")
-protocol = response_headers.get("mcp-protocol-version", "2025-03-26")
+# Bugs vs Fixes
+# Bug: A missing protocol header fell back to 2025-03-26, so later bench calls could send a revision the server rejects.
+# Fix: Fall back to 2025-11-25, the revision later calls must send.
+protocol = response_headers.get("mcp-protocol-version", "2025-11-25")
 if not session_id:
     raise RuntimeError("MCP initialize returned no session")
 headers = {**BASE_HEADERS, "MCP-Session-Id": session_id, "MCP-Protocol-Version": protocol}

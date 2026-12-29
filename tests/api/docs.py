@@ -912,6 +912,19 @@ def test_architecture_and_next_steps_do_not_claim_committed_docs_and_tests_are_d
         assert "working tree is dirty" not in state.lower()
 
 
+def test_bench_meeting_initializes_mcp_with_the_current_protocol():
+    bench = (ROOT / "scripts" / "bench_meeting.py").read_text()
+    mcp = (ROOT / "MCP.md").read_text()
+    # Bugs vs Fixes
+    # Bug: The benchmark harness still initialized MCP with 2025-03-26, while the partner contract names 2025-11-25.
+    # Fix: Require the harness to offer and fall back to the current protocol revision.
+    assert "`protocolVersion` `2025-11-25`" in mcp
+    assert '"protocolVersion": "2025-11-25"' in bench
+    assert '"protocolVersion": "2025-03-26"' not in bench
+    assert 'get("mcp-protocol-version", "2025-03-26")' not in bench
+    assert 'get("mcp-protocol-version", "2025-11-25")' in bench
+
+
 def test_model_routing_does_not_offer_bedrock_or_sonic_on_submit_meeting():
     routing = (ROOT / "docs" / "model-routing.md").read_text()
     # Bugs vs Fixes
