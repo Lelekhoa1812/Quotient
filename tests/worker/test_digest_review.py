@@ -329,3 +329,31 @@ def test_the_open_span_loop_still_honours_cancel():
 
     with pytest.raises(AnalysisCancelled):
         complete_with_open_span(complete, [], None, {}, should_stop=lambda: stopped["now"])
+
+
+def test_a_busy_host_keeps_the_walkaway_but_a_refused_one_fails_the_meeting():
+    """Bugs vs Fixes: a meeting failed four hours in because the second check of a finished walkaway timed out."""
+    from errors import NotInvocable
+    from loop.quality import _fill_gaps, _verify_questions
+
+    def raising(passing):
+        def call(*_args):
+            raise NotInvocable("m", "nim-exhausted: m: transport TimeoutError", passing=passing)
+        return call
+
+    draft = _digest(4)
+    assert _reviewed(raising(True), {}, {"d": 1}, draft, lambda raw: None) is draft
+    with pytest.raises(NotInvocable):
+        _reviewed(raising(False), {}, {"d": 1}, draft, lambda raw: None)
+
+    lines = [{"id": f"s{i}", "text": "we will ship the importer next week " * 10} for i in range(20)]
+    assert _fill_gaps(raising(True), {"transcript": lines, "claims": []}, draft, lambda raw: None) is draft
+    with pytest.raises(NotInvocable):
+        _fill_gaps(raising(False), {"transcript": lines, "claims": []}, draft, lambda raw: None)
+
+    spans = [SimpleNamespace(id=f"s{i}", kind="speech", text="when do we ship", start_ms=i * 1000, speaker_hypothesis_id="a") for i in range(3)]
+    ledger = SimpleNamespace(spans=spans)
+    questions = {"open_questions": [{"question": "when", "asked_span_id": "s0", "answered": False}]}
+    assert _verify_questions(ledger, raising(True), questions) is questions
+    with pytest.raises(NotInvocable):
+        _verify_questions(ledger, raising(False), questions)

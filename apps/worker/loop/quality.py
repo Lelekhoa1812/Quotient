@@ -299,11 +299,11 @@ def run(
             chart = _chart(ledger, call, should_stop)
         except AnalysisCancelled:
             raise
-        except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+        except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable) as exc:
             # Bugs vs Fixes
             # Bug: Missing model access is treated as a rejected chart, so the meeting still publishes.
-            # Fix: Let NotInvocable and ChatUnavailable leave the chart path unchanged.
-            raise
+            # Fix: Let a refused key or model leave the chart path; only a busy host loses just the chart.
+            _skip_if_busy(exc, "chart")
         except Exception as exc:  # the chart is an extra; a rejected one must not fail the meeting
             print(f"chart skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
             chart = None
@@ -1011,6 +1011,17 @@ def _require_speech(ledger) -> None:
     raise NoSpeech("no speech was transcribed")
 
 
+# Bugs vs Fixes
+# Bug: A finished walkaway was thrown away, and the whole meeting failed four hours in, because the
+# second check of it timed out on a busy free host.
+# Fix: A pass that only improves a finished result is dropped when the host is merely busy. A refused
+# key, a refused model or a missing configuration still fails the meeting.
+def _skip_if_busy(exc: Exception, stage: str) -> None:
+    if not (isinstance(exc, NotInvocable) and exc.passing):
+        raise exc
+    print(f"{stage} skipped: models busy", file=sys.stderr, flush=True)
+
+
 def _digest(ledger, call, claims, actions, should_stop=None):
     """Walkaway pass. Never fails the analysis: any error leaves the meeting without a digest."""
     from graph.digest import claim_rows, ground_digest, screen_rows, transcript_lines
@@ -1112,8 +1123,8 @@ def _screen_readings(ledger, call, digest, should_stop=None):
         digest["screen_uses"] = read_screens(screens, ledger.spans, call, should_stop=should_stop)
     except AnalysisCancelled:
         raise
-    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
-        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable) as exc:
+        _skip_if_busy(exc, "screen use")
     except Exception as exc:  # the readings are an improvement, never a reason to lose the walkaway
         print(f"screen use skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
     return digest
@@ -1154,8 +1165,9 @@ def _reviewed(call, payload, draft_output, draft, ground, handlers=None, should_
             raise AnalysisCancelled()
     except AnalysisCancelled:
         raise
-    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
-        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable) as exc:
+        _skip_if_busy(exc, "digest review")
+        return draft
     except Exception as exc:  # the draft is already a valid walkaway
         print(f"digest review skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
         return draft
@@ -1264,8 +1276,9 @@ def _fill_gaps(call, payload, digest, ground, should_stop=None):
         extra = ground(turn.output) if turn is not None else None
     except AnalysisCancelled:
         raise
-    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
-        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable) as exc:
+        _skip_if_busy(exc, "digest fill")
+        return digest
     except Exception as exc:  # the walkaway is already whole without this
         print(f"digest fill skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
         return digest
@@ -1365,8 +1378,8 @@ def _verify_questions(ledger, call, digest, should_stop=None):
             raise AnalysisCancelled()
     except AnalysisCancelled:
         raise
-    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
-        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable) as exc:
+        _skip_if_busy(exc, "answer check")
     except Exception as exc:  # verification is an improvement, never a reason to lose the walkaway
         print(f"answer check skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
     return digest

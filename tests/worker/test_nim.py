@@ -386,6 +386,15 @@ def test_patience_ends_and_is_only_for_a_passing_failure(transport, patience, ca
     assert transport.calls == calls
 
 
+def test_a_second_check_waits_only_once_for_a_busy_host():
+    patient, checking = Busy(9), Busy(9)
+    with pytest.raises(NotInvocable):
+        Reasoner(None, patient, patience=(0, 0, 0))._respond({}, "meeting.digest.v1")
+    with pytest.raises(NotInvocable):
+        Reasoner(None, checking, patience=(0, 0, 0))._respond({}, "meeting.digest_review.v1")
+    assert (patient.calls, checking.calls) == (4, 2)
+
+
 def test_a_cancel_during_the_pause_stops_the_wait():
     transport = Busy(9)
     reasoner = Reasoner(None, transport, patience=(600,))

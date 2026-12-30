@@ -2947,3 +2947,9 @@ Afterwards both test meetings were removed from the list (the portal's delete ke
 **Cause.** A 25-minute test recording ran 0.3 seconds past a five-minute boundary. Audio is sent in five-minute pieces, so the last piece was 342 bytes; Fish rejected it (HTTP 400, `audio_too_short`) and the meeting failed, after the other five pieces had been transcribed. The failure was reported two hours later, when the frame reader finished.
 
 **Decision.** A last piece shorter than a second goes with the piece before it. A failed transcription now stops the frame reader, so the error is reported at once and no further picture reads are spent.
+
+## A busy host no longer throws away a finished summary (2026-12-30)
+
+**Cause.** A 25-minute test analysed for 5.6 hours and then failed. The summary had been written; its second check timed out on NVIDIA's free hosts, was retried through every wait for about four hours, and that failure failed the meeting.
+
+**Decision.** Passes that only check or improve a finished result (summary review, second pass over uncited lines, question check, screen readings, chart) are now dropped when the host is busy, and the meeting publishes with what it has. A refused key or model still fails the meeting. The review, question check, screen and chart calls wait once, not four times. A summary published this way has not had its second check, and only the worker log says so. Unit tested; not yet seen live.

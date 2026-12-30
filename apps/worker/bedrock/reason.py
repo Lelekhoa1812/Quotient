@@ -38,6 +38,8 @@ _MODELS = {
 
 # Seconds an analysis waits before asking again, after every model and key failed for a passing reason.
 PATIENCE_SECONDS = (60.0, 180.0, 300.0, 600.0)
+# Passes that only check or decorate a finished result: they are asked again once, then dropped.
+CHECKING_PROMPTS = frozenset({"meeting.digest_review.v1", "meeting.answer_check.v1", "meeting.screen_use.v1", "meeting.chart.v1"})
 
 
 def estimate_tokens(text: str) -> int:
@@ -136,11 +138,11 @@ class Reasoner:
         raise_if_stopped()
         return ModelTurn(output=output, trace=trace, cached_tokens=cached_first + cached_second)
 
-    def _respond(self, request: dict) -> dict:
+    def _respond(self, request: dict, prompt_id: str = "") -> dict:
         # Bugs vs Fixes
         # Bug: A 55-minute meeting failed at its last stage, 3.9 hours in, because the free hosts were rate limited for the length of one call.
         # Fix: When the transport says the failure is passing, wait and ask again, honouring cancel, before the call fails.
-        for pause in self.patience:
+        for pause in self.patience[:1] if prompt_id in CHECKING_PROMPTS else self.patience:
             try:
                 return self._send(request)
             except NotInvocable as exc:
@@ -189,7 +191,7 @@ class Reasoner:
         model_id, cap, fallback = self._role(prompt.model_role)
         request = self._request(model_id, cap, prompt, None, payload, False, "", tools=True)
         try:
-            response = self._respond(request)
+            response = self._respond(request, prompt.id)
         except NotInvocable as exc:
             if fallback is None:
                 logger.info("model_id=%s error_code=%s fallback=", exc.model_id, exc.code)
@@ -200,7 +202,7 @@ class Reasoner:
             )
             request = dict(request)
             request["model"] = fallback
-            response = self._respond(request)
+            response = self._respond(request, prompt.id)
         calls = []
         for item in response.get("tool_calls") or []:
             if not isinstance(item, dict):
@@ -215,7 +217,7 @@ class Reasoner:
         model_id, cap, fallback = self._role(prompt.model_role)
         request = self._request(model_id, cap, prompt, schema, payload, schema_mode, trace, tools=False)
         try:
-            response = self._respond(request)
+            response = self._respond(request, prompt.id)
         except NotInvocable as exc:
             if fallback is None:
                 logger.info("model_id=%s error_code=%s fallback=", exc.model_id, exc.code)
@@ -226,7 +228,7 @@ class Reasoner:
             )
             request = dict(request)
             request["model"] = fallback
-            response = self._respond(request)
+            response = self._respond(request, prompt.id)
         return response.get("output_text", ""), int((response.get("usage") or {}).get("cached_tokens") or 0)
 
     def _request(self, model_id, cap, prompt, schema, payload, schema_mode: bool, trace: str, *, tools: bool) -> dict:
