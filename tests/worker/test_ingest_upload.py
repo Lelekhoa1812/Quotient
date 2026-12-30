@@ -716,6 +716,17 @@ def test_a_local_nim_meeting_names_the_frames_the_gateway_read_and_keeps_naming_
         assert expected in [note.statement for note in ledger.notes]
     assert seen == {"reads": 1, "transport": "FrameFallback", "fallback": None}
 
+    class RejectedFrames(FakeFrames):
+        def read_frames(self, *_args, **_kwargs):
+            self.transport.served = 7  # answered, but none passed validation
+            return [], 8000, 7
+
+    monkeypatch.setattr("visual.frames.FrameReader", RejectedFrames)
+    ledger = ingest.assemble(source, "nim-rejected", speech_provider="fish", model_provider="nim", cache_scope="rejected-test")
+    statements = [note.statement for note in ledger.notes]
+    assert any(statement.startswith("7 video frames could not be read") for statement in statements)
+    assert not any("were read by" in statement for statement in statements)
+
 
 def test_openrouter_frame_reading_falls_back_to_particle(monkeypatch, tmp_path):
     source = tmp_path / "meeting.mp4"

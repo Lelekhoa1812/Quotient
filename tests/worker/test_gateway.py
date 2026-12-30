@@ -1,10 +1,13 @@
 """Frame reading falls back to the local FreeRouter gateway when NVIDIA NIM cannot read a picture."""
 
+import json
+
 import pytest
 
 from bedrock import gateway
 from bedrock.wire import _to_converse_body
 from errors import NotInvocable
+from registry.load import Registry
 
 
 class _Host:
@@ -122,3 +125,13 @@ def test_the_haiku_reader_sends_the_picture_to_converse():
     gateway.BedrockFrames(Recorder()).respond(request)
     assert seen["model"] == "au.anthropic.claude-haiku-5-5" and seen["fallbacks"] is None
     assert seen["messages"] == [{"role": "user", "content": [{"image": {"format": "jpeg", "source": {"bytes": "QUJD"}}}]}]
+
+
+def test_converse_keeps_a_field_that_is_named_like_a_schema_keyword():
+    """A frame reading has a `title` field. Stripping it left Haiku no way to send one, so every frame was rejected."""
+    schema = Registry().schema_for("meeting.frame.v1")
+    request = {"input": [], "text": {"format": {"type": "json_schema", "name": "meeting_frame_v1", "schema": schema}}}
+    sent = json.loads(_to_converse_body(request)["outputConfig"]["textFormat"]["structure"]["jsonSchema"]["schema"])
+    screen = sent["properties"]["screen"]
+    assert set(screen["required"]) <= set(screen["properties"])
+    assert "title" not in sent and "$id" not in sent

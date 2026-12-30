@@ -227,7 +227,11 @@ async def _post(request: Request, runtime: object) -> Response:
         if payload.get("method") == "notifications/initialized":
             session.ready = True
         return _empty(session)
-    if not session.ready and payload.get("method") != "ping":
+    # Bugs vs Fixes
+    # Bug: On Lambda, `notifications/initialized` can reach a different instance from the one holding the session, so
+    # that instance refused every later call with "Server session is not initialized" and meeting pages failed to open.
+    # Fix: Wait for the notification only where one process sees the whole session.
+    if not session.ready and payload.get("method") != "ping" and not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
         return _json(error(INVALID_REQUEST, "Server session is not initialized", payload.get("id")), session=session)
     if payload.get("method") in {"tools/call", "resources/read"}:
         # Bugs vs Fixes

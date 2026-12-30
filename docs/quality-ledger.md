@@ -2883,3 +2883,19 @@ Meeting `3SkgJMPBM4zoO_n0`, NIM text and Fish speech; 160 video frames read thro
 
 **Not verified:** no analysis has been run on staging since this deploy, and no Bedrock call has been made. `BedrockBudgetHardCapDeny` attaches to an IAM group, so it does not stop the worker role; the two staging cost budgets only notify.
 
+## The first analysis on staging found three faults (2026-12-30)
+
+A 51-second synthetic video meeting, run on staging with the owner's agreement.
+
+**What worked.** Upload, the Fargate task (4 minutes, exit 0), Fish transcription, NIM analysis and playback. The meeting held the one decision, both actions with their due dates and both figures.
+
+**What failed, and the fix.**
+
+- A meeting page could fail to open with `Server session is not initialized`: the `initialized` notification reached a different Lambda instance from the session. A Lambda instance no longer waits for it.
+- Haiku answered all seven frames and every answer was rejected. The Converse schema conversion removed the frame's `title` field along with the `title` keyword. Field names are now kept.
+- The meeting said both "7 frames could not be read" and "7 frames were read by AWS Bedrock". Rejected answers are no longer counted as readings.
+
+The player also kept saying "Loading" when fetching the playback link had failed; it now says so.
+
+**Verified:** each fault has a test that failed or could not exist before the fix. Worker suite 624 passed and 1 skipped before the note-count change, with the related files (63) passing after it. API 231, portal 174, typecheck clean.
+

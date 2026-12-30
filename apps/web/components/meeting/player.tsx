@@ -22,7 +22,7 @@ import { Captions, CaptionsOff, Gauge } from "lucide-react";
 import { formatMs } from "@/lib/format";
 import type { Chapter } from "@/lib/digest";
 import { mcp } from "@/lib/mcp/client";
-import { emptyPlayerMessage } from "@/lib/player";
+import { RECORDING_LOAD_FAILED, emptyPlayerMessage } from "@/lib/player";
 import type { Playback } from "@/lib/types";
 
 /** `play` starts playback after the jump. A person's click or key press passes it; a `?t=` link does not, so opening a shared link never plays audio by itself. */
@@ -92,7 +92,7 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
         setSrc(next);
         setNote(next ? "" : "The recording isn't available for playback.");
       } catch {
-        if (!cancel) setNote("The recording could not be loaded.");
+        if (!cancel) setNote(RECORDING_LOAD_FAILED);
       }
     })();
     return () => {
@@ -254,7 +254,7 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
                     setNote("");
                   } else setNote("This recording can't be played right now. Reload the page to try again.");
                 })
-                .catch(() => setNote("The recording could not be loaded."));
+                .catch(() => setNote(RECORDING_LOAD_FAILED));
             }}
           >
             {track ? <track kind="subtitles" src={track} srcLang="en" label="English" default /> : null}

@@ -421,6 +421,12 @@ def _assemble(
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
         served = gateway_reader.served if gateway_reader is not None else 0
+        # Bugs vs Fixes
+        # Bug: A meeting said "7 frames could not be read" and "7 frames were read by AWS Bedrock": the backup reader
+        # counts answers, and answers that failed validation are not readings.
+        # Fix: With failures, never claim more backup frames than there are readings.
+        if failed:
+            served = min(served, len(readings))
         notes.extend(gateway_note(served, backup_name))
         if not failed:
             cache.put({"readings": [[at, data] for at, data in readings], "interval": interval, "gateway_frames": served, "gateway_name": backup_name})

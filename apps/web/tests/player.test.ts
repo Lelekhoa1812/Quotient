@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptyPlayerMessage } from "@/lib/player";
+import { RECORDING_LOAD_FAILED, emptyPlayerMessage } from "@/lib/player";
 
 test("a meeting that is still opening the recording does not say playback is missing", () => {
   assert.equal(
@@ -32,5 +32,12 @@ test("a finished meeting with no media still says the recording is unavailable",
       note: "The recording isn't available for playback.",
     }),
     "The recording isn't available for playback.",
+  );
+});
+
+test("a failed fetch of the playback link says so instead of loading for good", () => {
+  assert.equal(
+    emptyPlayerMessage({ loading: false, resolving: true, status: "needs_review", note: RECORDING_LOAD_FAILED }),
+    RECORDING_LOAD_FAILED,
   );
 });

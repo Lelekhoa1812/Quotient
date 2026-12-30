@@ -877,11 +877,23 @@ def _has_disallowed_schema(node: object) -> bool:
     return False
 
 
+# The keys under these are field names, not JSON Schema keywords.
+_NAMED_SCHEMAS = ("properties", "$defs", "definitions", "patternProperties")
+
+
 def _ensure_additional_properties_false(node: object) -> object:
     if isinstance(node, dict):
         res = {}
         for k, v in node.items():
-            if k not in {"$schema", "$id", "title", "description", "uniqueItems"}:
+            if k in {"$schema", "$id", "title", "description", "uniqueItems"}:
+                continue
+            # Bugs vs Fixes
+            # Bug: A field named `title` or `description` was stripped as if it were a keyword, so the model could not
+            # send it, and every frame reading Haiku returned failed validation.
+            # Fix: Keep every field name, and strip keywords only from the schema under each name.
+            if k in _NAMED_SCHEMAS and isinstance(v, dict):
+                res[k] = {name: _ensure_additional_properties_false(child) for name, child in v.items()}
+            else:
                 res[k] = _ensure_additional_properties_false(v)
         if res.get("type") == "object" and "additionalProperties" not in res:
             res["additionalProperties"] = False
