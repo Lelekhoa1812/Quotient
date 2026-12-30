@@ -2,8 +2,9 @@
 # Motivation: NVIDIA NIM's free picture models can all be down at once (Super VL 503, Nano Omni timing out), which
 # fails every video meeting. The owner runs FreeRouter, a local OpenAI-compatible gateway over other free tiers,
 # and allowed it on 29 December 2026 as the last picture reader on local runs.
-# Logic: NIM stays first. When it cannot read a frame, the frame goes to FreeRouter's fr-vision alias, and NIM is
-# skipped for a few minutes so a dead host is not retried frame by frame. Staging never uses it.
+# Logic: NIM stays first. When it cannot read a frame, the frame goes to a backup reader, and NIM is skipped for a
+# few minutes so a dead host is not retried frame by frame. A local run uses FreeRouter's fr-vision alias. A deployed
+# run uses Haiku on Bedrock, only where QUOTIENT_BEDROCK_FRAMES is set (the owner allowed that on 30 December 2026).
 
 from __future__ import annotations
 
@@ -12,7 +13,11 @@ import threading
 import time
 
 from bedrock.chat import ChatTransport
+from bedrock.limits import HAIKU_MODEL, REASON_REGION
 from errors import AnalysisCancelled, NotInvocable
+
+GATEWAY_NAME = "the local FreeRouter gateway"
+BEDROCK_NAME = "AWS Bedrock"
 
 DEFAULT_URL = "http://127.0.0.1:3301/v1"
 VISION_MODEL = "fr-vision"
@@ -44,8 +49,36 @@ def frame_gateway() -> ChatTransport | None:
     return ChatTransport(name="freerouter", base_url=url, keys=[key])
 
 
+class BedrockFrames:
+    """The Sydney Haiku profile as a frame reader."""
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    def respond(self, request: dict, should_stop=None) -> dict:
+        # Made on first use, so a run NIM can read never needs Bedrock credentials.
+        if self.transport is None:
+            from bedrock.wire import Transport
+
+            self.transport = Transport()
+        routed = {key: value for key, value in request.items() if key != "fallback_models"}
+        routed.update(model=HAIKU_MODEL, region=REASON_REGION, effort="low")
+        return self.transport.respond(routed, should_stop=should_stop)
+
+
+def frame_backup() -> tuple[object, str] | None:
+    """The reader to use when NIM cannot read a frame, and the name the meeting gives it."""
+    gateway = frame_gateway()
+    if gateway is not None:
+        return gateway, GATEWAY_NAME
+    local = os.environ.get("QUOTIENT_ENVIRONMENT", "").strip().lower() == "local"
+    if not local and os.environ.get("QUOTIENT_BEDROCK_FRAMES", "").strip() == "1":
+        return BedrockFrames(), BEDROCK_NAME
+    return None
+
+
 class FrameFallback:
-    """respond(request) for frame reading: the primary picture model, then the gateway. Counts the gateway's frames."""
+    """respond(request) for frame reading: the primary picture model, then the backup. Counts the backup's frames."""
 
     def __init__(self, primary, gateway):
         self.primary, self.gateway = primary, gateway

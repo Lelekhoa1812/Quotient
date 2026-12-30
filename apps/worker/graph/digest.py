@@ -34,6 +34,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from graph.numbers import grounded, scan
 from graph.prose import _scrub
@@ -151,6 +152,15 @@ def _clean(raw: dict) -> dict:
 def _has_quantity(value: str) -> bool:
     """True when the figure reads as at least one number the span can be checked for; "half" or "negative" alone cannot, and would pass any span."""
     return bool(scan(value).quantities)
+
+
+def _said_as_often(value: str, line: str) -> bool:
+    """A figure may not repeat a number more often than its line does: "14 of 14" is not on a line that says "12 of 14"."""
+    # Bugs vs Fixes
+    # Bug: A key figure read "14 of 14" from a line that only said "12 of 14", because each number was looked up on its own.
+    # Fix: Count the numbers, so a value cannot use one spoken number twice.
+    said = Counter((item.value, item.unit) for item in scan(line).quantities)
+    return not Counter((item.value, item.unit) for item in scan(value).quantities) - said
 
 
 # Function words: two actions that both say "that" or "with" share nothing.
@@ -525,7 +535,7 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
         what = text(item.get("what"))
         if span is None or not value or not what:
             continue
-        if not _has_quantity(value) or not grounded(value, span.text):
+        if not _has_quantity(value) or not grounded(value, span.text) or not _said_as_often(value, span.text):
             continue
         # Bugs vs Fixes
         # Bug: Only the figure value was checked against the span, so a label could reverse
@@ -558,22 +568,31 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
     # Bugs vs Fixes
     # Bug: The digest writer can omit every confirmed figure from the summary, so the walkaway never names quantities the prompt asked it to state.
     # Fix: After figures are kept, append one summary sentence from figure labels whose value and label are absent from the summary. Cite those figure spans and claims.
+    # Bugs vs Fixes
+    # Bug: That sentence ran every figure label together with no value or punctuation, and took figures no claim had confirmed while calling itself confirmed.
+    # Fix: Name each value with its label, and only for lines that carry a confirmed figure claim.
     summary = list(out.get("summary") or [])
     if summary and len(summary) < 6 and figures:
         blob = " ".join(str(row.get("text") or "") for row in summary).casefold()
+        confirmed = {}
+        for claim in claims:
+            if getattr(claim, "kind", None) == "figure" and getattr(claim, "confidence", None) == "confirmed":
+                confirmed.setdefault(getattr(claim, "span_id", None), []).append(claim.id)
         missing = [
             row for row in figures
-            if str(row.get("what") or "").casefold() not in blob
+            if row["span_id"] in confirmed
+            and str(row.get("what") or "").casefold() not in blob
             and str(row.get("value") or "").casefold() not in blob
         ]
         if missing:
-            claim_ids = [
-                claim.id for claim in claims
-                if getattr(claim, "kind", None) == "figure" and getattr(claim, "span_id", None) in {row["span_id"] for row in missing}
-            ]
+            claim_ids = list(dict.fromkeys(claim_id for row in missing for claim_id in confirmed[row["span_id"]]))
             ids = [row["span_id"] for row in missing]
+            parts = []
+            for row in missing:
+                value, what = str(row["value"]).strip(), str(row["what"]).strip().rstrip(".")
+                parts.append(what if value.casefold() in what.casefold() else f"{value} {what}")
             summary.append({
-                "text": " ".join(str(row.get("what") or "").strip() for row in missing),
+                "text": f"Figures mentioned: {'; '.join(parts)}.",
                 "span_ids": ids,
                 "claim_ids": claim_ids,
                 "basis": basis(claim_ids) or "confirmed",

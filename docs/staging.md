@@ -160,11 +160,11 @@ Queue `axion-meeting-staging-work`. Eight receives, then `axion-meeting-staging-
 | Role | What it can do |
 | --- | --- |
 | `axion-meeting-staging-api` | Tables, presign on media and artifacts, read the partner, NIM and Fish secrets. Writes under `sandbox/` and all Bedrock calls are denied. |
-| `axion-meeting-staging-worker` | Tables, media and artifacts, read the NIM and Fish secrets, consume the queue, start the long-job Fargate task, run the sandbox task. All Bedrock calls are denied. |
+| `axion-meeting-staging-worker` | Tables, media and artifacts, read the NIM and Fish secrets, consume the queue, start the long-job Fargate task, run the sandbox task, invoke Claude Haiku on Bedrock for video frames. Every other Bedrock resource is denied. |
 | `axion-meeting-staging-sandbox` | Get and put objects under `artifacts/sandbox/` only. Bedrock, DynamoDB, Step Functions, SQS, and Secrets Manager are denied. Any other S3 action is denied. |
 | `axion-meeting-staging-exec` | ECR pull for the three repositories, and log streams for the retained Fargate tasks. |
 
-Analysis uses NVIDIA NIM and Fish Audio. AWS Bedrock is not used: the owner forbids Bedrock spend, so no role has a Bedrock invoke grant, and every role carries an explicit deny on `bedrock:*`. Amazon Sonic and a live Pegasus scan are not started.
+Analysis uses NVIDIA NIM and Fish Audio. The one Bedrock use, allowed by the owner on 30 December 2026, is Claude Haiku reading video frames that NIM cannot (`QUOTIENT_BEDROCK_FRAMES=1` on the worker). Only the worker role may invoke it; the API and sandbox roles carry an explicit deny on `bedrock:*`. Amazon Sonic and a live Pegasus scan are not started.
 
 ## Budget
 

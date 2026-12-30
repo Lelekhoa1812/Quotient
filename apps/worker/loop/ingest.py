@@ -320,12 +320,12 @@ def _assemble(
             cache.put([list(item) for item in found])
         return found
 
-    def gateway_note(served) -> list:
+    def gateway_note(served, reader: str = "") -> list:
         # The meeting records NIM, so frames another service read have to be named on it, on a replay too.
         if not served:
             return []
         frames = "1 video frame was" if served == 1 else f"{served} video frames were"
-        return [VisualNote(id=f"{meeting_id}-note-frames-gateway", statement=f"{frames} read by the local FreeRouter gateway because NVIDIA NIM did not answer.")]
+        return [VisualNote(id=f"{meeting_id}-note-frames-gateway", statement=f"{frames} read by {reader or 'the local FreeRouter gateway'} because NVIDIA NIM did not answer.")]
 
     def run_frames():
         # What is on screen and whose name is shown are read from sampled frames (see visual.frames), not
@@ -352,7 +352,7 @@ def _assemble(
                 meeting_id,
                 should_stop=should_stop,
             )
-            return screens, sightings, gateway_note(saved.get("gateway_frames"))
+            return screens, sightings, gateway_note(saved.get("gateway_frames"), saved.get("gateway_name"))
         model, cap, fallback = _MODELS["llm"]
         from bedrock.limits import REASON_REGION
 
@@ -379,12 +379,14 @@ def _assemble(
         # Bug: With every NIM picture model down, a video meeting fails even though a local free gateway can read the frames.
         # Fix: On a local NIM run with a gateway key, send frames NIM cannot read to it, and say so on the meeting.
         gateway_reader = None
+        backup_name = ""
         if vision == "nim":
-            from bedrock.gateway import FrameFallback, frame_gateway
+            from bedrock.gateway import FrameFallback, frame_backup
 
-            host = frame_gateway()
-            if host is not None:
-                gateway_reader = frame_transport = FrameFallback(frame_transport, host)
+            backup = frame_backup()
+            if backup is not None:
+                gateway_reader = frame_transport = FrameFallback(frame_transport, backup[0])
+                backup_name = backup[1]
                 frame_fallback = None
 
         try:
@@ -419,9 +421,9 @@ def _assemble(
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
         served = gateway_reader.served if gateway_reader is not None else 0
-        notes.extend(gateway_note(served))
+        notes.extend(gateway_note(served, backup_name))
         if not failed:
-            cache.put({"readings": [[at, data] for at, data in readings], "interval": interval, "gateway_frames": served})
+            cache.put({"readings": [[at, data] for at, data in readings], "interval": interval, "gateway_frames": served, "gateway_name": backup_name})
         return screens, sightings, notes
 
     # Diarization runs beside transcription (seconds versus real-time streaming) and is optional.

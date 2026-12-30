@@ -60,6 +60,12 @@ def tokyo_sonic_arn() -> str:
     return f"arn:aws:bedrock:{SONIC_REGION}::foundation-model/{SONIC_MODEL_ID}"
 
 
+def haiku_arns() -> list[str]:
+    """The Haiku inference profiles and the foundation model behind them."""
+    profiles = [f"arn:aws:bedrock:{REGION}:{ACCOUNT}:inference-profile/{profile}" for profile in (LLM_PROFILE, LLM_FALLBACK_PROFILE)]
+    return [*profiles, "arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-5-5"]
+
+
 def sydney_profile_arns() -> list[str]:
     return [
         f"arn:aws:bedrock:{REGION}:{ACCOUNT}:inference-profile/{profile_id}"

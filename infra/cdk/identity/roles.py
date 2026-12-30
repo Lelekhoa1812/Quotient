@@ -1,11 +1,12 @@
 # Motivation vs Logic
 # Motivation: Split data-plane credentials so the chart sandbox cannot write
-# outside its prefix. The owner forbids AWS Bedrock spend, so no role may invoke
-# a Bedrock model. Text analysis runs on NVIDIA NIM and transcription on Fish
-# Audio, both keyed from Secrets Manager.
-# Logic: Three roles assumed by Lambda and the retained Fargate tasks. Every role
-# carries an explicit deny on bedrock:*, so a later grant cannot quietly reopen
-# model spend. API and worker are denied writes under sandbox/. The sandbox role
+# outside its prefix. Text analysis runs on NVIDIA NIM and transcription on Fish
+# Audio, both keyed from Secrets Manager. The owner allowed one Bedrock use on
+# 30 December 2026: Haiku reading video frames that NIM cannot.
+# Logic: Three roles assumed by Lambda and the retained Fargate tasks. The API and
+# sandbox roles carry an explicit deny on bedrock:*. The worker may invoke the
+# Haiku profiles and is denied every other Bedrock resource, so a later grant
+# cannot quietly widen model spend. API and worker are denied writes under sandbox/. The sandbox role
 # allows object I/O only on that prefix and denies bedrock, DynamoDB, Step
 # Functions, SQS, and Secrets Manager. SendTask* remains resource "*" because
 # those actions do not support resource-level permissions.
@@ -15,7 +16,7 @@ from aws_cdk import aws_s3 as s3, aws_secretsmanager as secretsmanager, aws_sqs 
 from aws_cdk import aws_stepfunctions as sfn
 from constructs import Construct
 
-from quotient.names import PREFIX, SANDBOX_PREFIX
+from quotient.names import PREFIX, SANDBOX_PREFIX, haiku_arns
 
 _SANDBOX_OBJECT_ACTIONS = [
     "s3:GetObject",
@@ -55,8 +56,9 @@ class TaskRoles(Construct):
         self.api = self._role("Api", "api")
         self.worker = self._role("Worker", "worker")
         self.sandbox = self._role("Sandbox", "sandbox")
-        for role in (self.api, self.worker, self.sandbox):
+        for role in (self.api, self.sandbox):
             self._deny_bedrock(role)
+        self._frames_on_bedrock(self.worker)
         for table in tables:
             table.grant_read_write_data(self.api)
             table.grant_read_write_data(self.worker)
@@ -187,6 +189,15 @@ class TaskRoles(Construct):
                 actions=["bedrock:*"],
                 resources=["*"],
             )
+        )
+
+    def _frames_on_bedrock(self, role: iam.Role) -> None:
+        """The one Bedrock grant: the worker may invoke Haiku to read video frames that NIM cannot."""
+        role.add_to_policy(
+            iam.PolicyStatement(sid="HaikuFrames", actions=["bedrock:InvokeModel"], resources=haiku_arns())
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(sid="DenyOtherBedrock", effect=iam.Effect.DENY, actions=["bedrock:*"], not_resources=haiku_arns())
         )
 
     def _sandbox_prefix(self, sandbox_objects: str) -> None:

@@ -142,9 +142,13 @@ def _auth_headers(url: str, body: bytes, *, content_type: str, accept: str, toke
 
 
 def _container_credentials() -> tuple[float, object] | None:
+    # Bugs vs Fixes
+    # Bug: A Lambda role puts its credentials in the environment, not at a container address, so a Lambda worker could not sign a call.
+    # Fix: Resolve them the same way inside a Lambda function.
     if not (
         os.environ.get("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
         or os.environ.get("AWS_CONTAINER_CREDENTIALS_FULL_URI")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
     ):
         return None
     try:
@@ -887,6 +891,19 @@ def _ensure_additional_properties_false(node: object) -> object:
     return node
 
 
+def _converse_image(part: object) -> dict | None:
+    url = part.get("image_url") if isinstance(part, dict) else None
+    if isinstance(url, dict):
+        url = url.get("url")
+    if not isinstance(url, str):
+        return None
+    head, _, data = url.partition(";base64,")
+    kind = head.removeprefix("data:image/")
+    if not data or kind not in {"jpeg", "png", "gif", "webp"}:
+        return None
+    return {"image": {"format": kind, "source": {"bytes": data}}}
+
+
 def _to_converse_body(request: dict) -> dict:
     system_blocks: list[dict] = []
     messages: list[dict] = []
@@ -908,6 +925,12 @@ def _to_converse_body(request: dict) -> dict:
                 text = c.get("text") if isinstance(c, dict) else str(c)
                 if text:
                     c_blocks.append({"text": text})
+                # Bugs vs Fixes
+                # Bug: A frame request sent to Converse dropped its picture, so the model had nothing to read.
+                # Fix: Turn a base64 image part into a Converse image block.
+                image = _converse_image(c)
+                if image is not None:
+                    c_blocks.append(image)
             if c_blocks:
                 messages.append({"role": role, "content": c_blocks})
 

@@ -1,4 +1,4 @@
-from graph.digest import claim_rows, ground_digest, transcript_lines
+from graph.digest import _said_as_often, claim_rows, ground_digest, transcript_lines
 from graph.span import Span
 from graph.state import Claim
 
@@ -727,3 +727,24 @@ def test_only_a_flowchart_or_sequence_diagram_survives_whatever_else_the_model_d
     for refused in ("xychart-beta\n  x-axis [a,b]\n  bar [1,2]", "gantt\n  dateFormat X", "radar-beta\n  axis a", "architecture-beta\n  group g(cloud)[G]",
                     "stateDiagram-v2\n  [*] --> A", "classDiagram\n  A <|-- B", "pie\n  \"a\": 1", "mindmap\n  root"):
         assert not kept(refused), refused
+
+
+def _figure_claim(claim_id, span_id, quote, paraphrase):
+    claim = Claim(id=claim_id, meeting_id="m", kind="figure", proposition=paraphrase, paraphrase=paraphrase, quote=quote, span_id=span_id)
+    claim.confidence = "confirmed"
+    return claim
+
+
+def test_the_figure_sentence_names_values_and_only_confirmed_figures():
+    claim = _figure_claim("c-fig", "s1", "one thousand orders", "Daily picking volume.")
+    proposed = {"value": "one thousand orders", "what": "picked daily", "span_id": "s1"}
+    summary = ground_digest(_raw(key_figures=[proposed]), SPANS, CLAIMS + [claim], [], SPEAKERS)["summary"]
+    assert summary[-1]["text"] == "Figures mentioned: one thousand orders picked daily."
+    assert summary[-1]["claim_ids"] == ["c-fig"]
+    unconfirmed = ground_digest(_raw(key_figures=[proposed]), SPANS, CLAIMS, [], SPEAKERS)["summary"]
+    assert not any("Figures mentioned" in row["text"] for row in unconfirmed)
+
+
+def test_a_figure_cannot_use_one_spoken_number_twice():
+    assert _said_as_often("12 of 14", "if it has 12 of 14 have a value")
+    assert not _said_as_often("14 of 14", "if it has 12 of 14 have a value")

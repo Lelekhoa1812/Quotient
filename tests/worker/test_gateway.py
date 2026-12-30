@@ -3,6 +3,7 @@
 import pytest
 
 from bedrock import gateway
+from bedrock.wire import _to_converse_body
 from errors import NotInvocable
 
 
@@ -92,3 +93,32 @@ def test_the_gateway_is_only_offered_on_a_local_run_with_a_key(monkeypatch):
 
     monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "staging")
     assert gateway.frame_gateway() is None
+
+
+def test_a_deployed_run_backs_nim_with_haiku_only_where_allowed(monkeypatch):
+    monkeypatch.delenv("FREE_ROUTER_LOCAL_API_KEY", raising=False)
+    monkeypatch.delenv("QUOTIENT_BEDROCK_FRAMES", raising=False)
+    monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "staging")
+    assert gateway.frame_backup() is None
+    monkeypatch.setenv("QUOTIENT_BEDROCK_FRAMES", "1")
+    reader, name = gateway.frame_backup()
+    assert isinstance(reader, gateway.BedrockFrames) and name == "AWS Bedrock"
+    monkeypatch.setenv("QUOTIENT_ENVIRONMENT", "local")
+    assert gateway.frame_backup() is None
+
+
+def test_the_haiku_reader_sends_the_picture_to_converse():
+    seen = {}
+
+    class Recorder:
+        def respond(self, request, should_stop=None):
+            seen.update(_to_converse_body(request), model=request["model"], fallbacks=request.get("fallback_models"))
+            return {"output_text": "{}"}
+
+    request = {
+        "model": "nvidia/x", "fallback_models": ["y"],
+        "input": [{"role": "user", "content": [{"type": "input_image", "image_url": "data:image/jpeg;base64,QUJD"}]}],
+    }
+    gateway.BedrockFrames(Recorder()).respond(request)
+    assert seen["model"] == "au.anthropic.claude-haiku-5-5" and seen["fallbacks"] is None
+    assert seen["messages"] == [{"role": "user", "content": [{"image": {"format": "jpeg", "source": {"bytes": "QUJD"}}}]}]

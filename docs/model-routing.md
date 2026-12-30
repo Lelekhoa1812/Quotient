@@ -63,7 +63,7 @@ return no visible answer.
 
 ## Local frame fallback (29 December 2026)
 
-NIM reads video frames first. On a local run with `FREE_ROUTER_LOCAL_API_KEY` set, a frame NIM cannot read goes to the local FreeRouter gateway (`fr-vision`, default `http://127.0.0.1:3301/v1`), NIM is skipped for five minutes, and the meeting carries a note saying how many frames the gateway read. At most two frames are with the gateway at once; a busy gateway is asked again after 15, 30 and 60 s. A frame it still cannot read is skipped and counted once it has read others, and it is left alone after three such frames in a row. Staging never uses it. The owner allowed this knowing that frames then reach the gateway's upstream free tiers. Probes on one real frame on 29 December 2026: Super VL HTTP 503, Nano Omni and Kimi K3.1 Pro timed out at 60 s, Gemma 3 HTTP 404, GLM 5.3 Flash HTTP 429, and `fr-vision` returned a validated read every time.
+NIM reads video frames first. On a local run with `FREE_ROUTER_LOCAL_API_KEY` set, a frame NIM cannot read goes to the local FreeRouter gateway (`fr-vision`, default `http://127.0.0.1:3301/v1`), NIM is skipped for five minutes, and the meeting carries a note saying how many frames the gateway read. At most two frames are with the gateway at once; a busy gateway is asked again after 15, 30 and 60 s. A frame it still cannot read is skipped and counted once it has read others, and it is left alone after three such frames in a row. Staging never uses the gateway. The owner allowed this knowing that frames then reach the gateway's upstream free tiers. Probes on one real frame on 29 December 2026: Super VL HTTP 503, Nano Omni and Kimi K3.1 Pro timed out at 60 s, Gemma 3 HTTP 404, GLM 5.3 Flash HTTP 429, and `fr-vision` returned a validated read every time.
 
 ## Where the choice lives
 
@@ -74,3 +74,7 @@ NIM reads video frames first. On a local run with `FREE_ROUTER_LOCAL_API_KEY` se
   (unset = NIM) and `QUOTIENT_SPEECH_PROVIDER` (unset = Fish).
 - Row: `model_provider`, `model_overrides`. Reindex reuses the row's provider. `get_meeting` names recorded `model_overrides`, or stays empty when the meeting never stored them.
 - AWS: secret `axion-meeting-staging/nim` (JSON `{"keys": ["nvapi-…", …]}`), read by the API and worker roles only.
+
+## Deployed frame fallback (30 December 2026)
+
+A deployed worker with `QUOTIENT_BEDROCK_FRAMES=1` (the CDK sets it on the worker only) sends a frame NIM cannot read to Claude Haiku 5.5 on Bedrock in Sydney (`au.anthropic.claude-haiku-5-5`, low effort), under the same limits and with the same note on the meeting. A local run never does this. It has not been run live: the agent that built it does not spend the owner's Bedrock credit. NIM vision was still down on 30 December 2026 (Super VL HTTP 429 and 503, Nano Omni and Kimi K3.1 Pro timed out, GLM 5.3 Flash 429, Gemma 3 404).

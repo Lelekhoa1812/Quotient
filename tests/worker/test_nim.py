@@ -395,9 +395,15 @@ def test_a_cancel_during_the_pause_stops_the_wait():
     assert transport.calls == 1
 
 
-@pytest.mark.parametrize("status,passing", [(503, True), (404, False), (401, False), (402, False)])
+@pytest.mark.parametrize("status,passing", [(503, True), (404, False), (401, False)])
 def test_the_router_says_whether_a_failure_will_pass(status, passing):
     script = Script(*[(status, b"{}")] * 20)
     with pytest.raises(NotInvocable) as raised:
         NimTransport(keys=["nvapi-a"], opener=script).respond(request())
     assert raised.value.passing is passing
+
+
+@pytest.mark.parametrize("status,passing", [(429, True), (500, True), (402, False), (403, False)])
+def test_a_status_that_cools_a_key_says_whether_it_will_pass(status, passing):
+    # Read from the classifier: routing these would sit through the key's real cooldown.
+    assert NimTransport._classify(status, b"{}").is_passing() is passing

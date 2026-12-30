@@ -2840,3 +2840,37 @@ A fresh reviewer, told the intent but given no conclusions, read `graph/digest.p
 **Decision.** "N video frames could not be read" and "N video frames were read by the local FreeRouter gateway" are named on the Overview, `get_meeting`, the first `read_graph` page, the partner graph and the downloaded brief. They are no longer joined into the video transcript when a meeting has no screens.
 
 **Verified:** The worker stored those notes as observations and no surface read them, so the earlier entry's "the meeting says so" was not yet true for a reader. `test_notes_about_unread_or_rerouted_video_frames_reach_every_reader` failed red before the change. API suite: 229 passed. Portal: 173. Typecheck clean.
+
+## Analysis waits out a busy model host (2026-12-30)
+
+**Decision.** When every model and key fails for a passing reason (429, 5xx, a timeout or a dropped connection), an analysis call waits 60, 180, 300 and 600 s and asks again, honouring cancel.
+
+**Verified:** The first SBC rerun failed at the walkaway after 3.9 hours, with 750 HTTP 429s against 249 answers from Super VL. The second run used the waits four times and finished. Worker suite: 616 passed, 1 skipped.
+
+## SBC confirming run (2026-12-30)
+
+Meeting `3SkgJMPBM4zoO_n0`, NIM text and Fish speech; 160 video frames read through the local FreeRouter gateway. Finished as `needs_review` after 6.7 hours.
+
+| Run | Faithfulness | Completeness | Usefulness | Actions | Attribution | Noise | Actions listed / valid |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Round 13 | 4 | 3 | 3 | 3 | 3 | 3 | 14 / 11 |
+| Confirming run | 3 | 4 | 3 | 5 | 3 | 3 | 13 / 13 |
+
+**Decision.** The claim-check paragraph stays: neither revert condition is met (completeness rose, valid actions rose from 11 to 13).
+
+**Limits.** Round 13 used Haiku evaluators and this run used Nemotron 3 Ultra (`scripts/score_walkaway.py`), so the two rows are not a like-for-like comparison. It is one recording with one evaluator. The sales-call recording is not on this machine, so it was not rerun. Three of the five faults are the writer's: an example figure ("about 100") stated as a count, and two decisions with no decider although the transcript names them.
+
+## The walkaway's figure sentence reads as a sentence (2026-12-30)
+
+**Decision.** The sentence code adds for omitted figures names each value with its label, takes only figures on a line with a confirmed figure claim, and starts "Figures mentioned:". A figure may not repeat a number more often than its line does.
+
+**Verified:** The confirming run's summary ended in eight labels run together with no values, and listed "14 of 14" from a line that only said "12 of 14"; both were two of its five faults. The stored walkaway keeps them; new analyses do not.
+
+## Staging reads frames with Haiku when NIM cannot (2026-12-30)
+
+**Decision.** The owner allowed it. The worker role may invoke Claude Haiku only; the API and sandbox roles still deny Bedrock. Local runs never use it.
+
+**Verified:** The Converse request builder dropped image parts, so a Bedrock frame read had no picture; a Lambda worker could not resolve its role's credentials. Both are fixed. Tests and `cdk synth` pass. No Bedrock call has been made.
+
+
+**Live check (2026-12-30):** on meeting `3SkgJMPBM4zoO_n0` the gateway note shows on the portal Overview, in `get_meeting`, on the first `read_graph` page and in `brief.html`.

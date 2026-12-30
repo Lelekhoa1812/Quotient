@@ -419,6 +419,8 @@ class MeetingCompute(Construct):
             "QUOTIENT_ENV": "staging",
             "QUOTIENT_ENVIRONMENT": "staging",
             "QUOTIENT_ROLE": "worker",
+            # NIM reads video frames first; Haiku on Bedrock reads the ones it cannot.
+            "QUOTIENT_BEDROCK_FRAMES": "1",
             "QUOTIENT_MEDIA_BUCKET": buckets.media.bucket_name,
             "QUOTIENT_TRANSCRIPT_CACHE_DIR": "/tmp/quotient",
             "JOBS_TABLE": tables.jobs.table_name,
