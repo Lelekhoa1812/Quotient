@@ -2935,3 +2935,9 @@ Afterwards both test meetings were removed from the list (the portal's delete ke
 **After the trims.** 15 items were added, 12 of them judged new and useful against the same audit. Over three scorer runs each, without and with them: faithfulness 4.0 and 3.7, completeness 4.3 and 4.0, usefulness 4.0 and 4.3, actions 4.3 and 3.7, noise 3.3 and 3.7. Run-to-run spread on the unchanged summary was as large as the differences, and only one fault in the three runs came from an added item. **The scorer shows no completeness gain**: it checks eight key points, which the first summary already carried. The owner chose to ship it on 2026-12-30.
 
 **Also fixed.** The read path appended figure labels to the summary with no values, which read as nonsense. It now writes "Figures mentioned: ..." with at most three, and no figure spoken as a guess.
+
+## A misheard name is not a second person (2026-12-30)
+
+**Cause.** The SBC summary showed both "Maddy" and "Marty", though only Maddy was there. Speech-to-text wrote "Marty" twice when Maddy was addressed, a small leftover voice (36 short lines) was named from it, and the writer copied the name into the summary and two actions. Every name tile said "Maddy".
+
+**Decision.** A heard first name that is on no tile and sounds like exactly one name that is (no silent "r", "t" as "d") is written as the tile spells it, in the walkaway and in identity fusion, and does not name a second voice. The transcript keeps what was heard. Meetings already analysed keep the old name until they are analysed again.

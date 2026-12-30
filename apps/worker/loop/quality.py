@@ -22,6 +22,7 @@ from graph.publish import gate
 from jev.sort import apply_order
 from graph.state import Claim, Finding, Gap, Omission, Sentence
 from graph.synth import dissent_payload, dropped_ids, sentences_from, synthesis_omissions, synthesis_payload
+from identity.resolve import on_screen_names
 from loop.pool import map_ordered
 from media.compact import apply_omissions
 from registry.ids import (
@@ -1065,13 +1066,15 @@ def _digest(ledger, call, claims, actions, should_stop=None):
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
         speakers = {row["speaker"] for row in lines if row.get("speaker") not in (None, "unknown")}
-        digest = ground_digest(turn.output, ledger.spans, claims, actions, speakers, known_names)
+        # How names are spelled on screen, so a misheard one is not written up as another person.
+        screen_names = on_screen_names(getattr(ledger, "sightings", None) or []) | {name.split()[0] for name in known_names.values() if name.strip()}
+        digest = ground_digest(turn.output, ledger.spans, claims, actions, speakers, known_names, screen_names)
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
-        digest = _reviewed(call, payload, turn.output, digest, lambda raw: ground_digest(raw, ledger.spans, claims, actions, speakers, known_names), handlers, should_stop)
+        digest = _reviewed(call, payload, turn.output, digest, lambda raw: ground_digest(raw, ledger.spans, claims, actions, speakers, known_names, screen_names), handlers, should_stop)
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
-        digest = _fill_gaps(call, payload, digest, lambda raw: ground_digest(raw, ledger.spans, claims, [], speakers, known_names), should_stop)
+        digest = _fill_gaps(call, payload, digest, lambda raw: ground_digest(raw, ledger.spans, claims, [], speakers, known_names, screen_names), should_stop)
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
         digest = _verify_questions(ledger, call, digest, should_stop)

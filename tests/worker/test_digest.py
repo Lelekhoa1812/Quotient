@@ -789,6 +789,31 @@ def test_a_figure_offered_as_an_example_is_marked_as_one():
     ]
 
 
+def test_a_misheard_name_is_spelled_as_the_name_tile_shows_it():
+    from types import SimpleNamespace
+
+    from identity.resolve import as_shown, on_screen_names
+
+    tiles = [{"name": "Maddy | Axion"}] * 4 + [{"name": "Jason Pham"}] * 4 + [{"name": "Fireflies Notetaker"}] * 4 + [{"name": "Marty"}]
+    shown = on_screen_names(tiles)
+    assert shown == {"Maddy", "Jason"}  # one stray reading does not count, and a notetaker is not a person
+    assert [as_shown(name, shown) for name in ("Marty", "Maddie", "Mattie")] == ["Maddy"] * 3
+    assert [as_shown(name, shown) for name in ("Maddy", "Mandy", "Lee", "Marcus", "Jason Smith")] == [None] * 5
+    assert as_shown("Marty", shown | {"Marty"}) is None and as_shown("Marty", set()) is None
+
+    def span(number, voice, said):
+        return SimpleNamespace(id=f"s{number}", kind="speech", text=said, start_ms=number * 1000, end_ms=number * 1000 + 900, speaker_hypothesis_id=voice)
+
+    spans = [span(0, "spk_1", "Thanks a lot Marty I will send you the video"), span(1, "spk_0", "Right so")]
+    raw = {"speakers": [{"id": "spk_0", "name": "Marty", "span_ids": ["s0"]}],
+           "summary": [{"text": "Marty and Jason agree on the video.", "span_ids": ["s0"]}],
+           "actions": [{"task": "Send Marty the video", "owner": "spk_1", "agreed": True, "quote": "I will send you the video", "span_ids": ["s0"]}]}
+    digest = ground_digest(raw, spans, [], [], {"spk_0", "spk_1", "spk_8"}, {"spk_8": "Maddy"}, shown)
+    assert digest["summary"][0]["text"] == "Maddy and Jason agree on the video."
+    assert digest["actions"][0]["task"] == "Send Maddy the video"
+    assert [row["id"] for row in digest["speakers"]] == []  # the scrap voice is not named from the mishearing
+
+
 def test_an_offer_nobody_took_up_is_labelled_as_one():
     from graph.digest import _offered
 

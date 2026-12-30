@@ -126,6 +126,42 @@ def longer_form(first: str, second: str) -> str:
     return first if len(_tokens(first)) >= len(_tokens(second)) else second
 
 
+# Motivation vs Logic
+# Motivation: Speech-to-text writes a name as it sounds ("Marty" for Maddy), and the writer then treated the
+# mishearing as a second person, although every name tile in the meeting said Maddy.
+# Logic: The spelling on screen decides. A heard first name that is on no tile, and sounds like exactly one
+# name that is, stands for that person.
+MIN_TILE_SIGHTINGS = 3  # a name read once may be the picture model misreading it
+MIN_SOUND = 4  # shorter sounds collide between different names
+
+
+def _sound(word: str) -> str:
+    """How a first name sounds, roughly: no silent "r" after a vowel, "t" as "d", no doubled letters, one ending."""
+    heard = re.sub(r"(?<=[aeiou])r(?=[^aeiouy]|$)", "", word.casefold()).replace("t", "d")
+    return re.sub(r"(ie|ey|ee|y)$", "i", re.sub(r"(.)\1+", r"\1", heard))
+
+
+def on_screen_names(sightings: list) -> set[str]:
+    """First names read often enough from the picture to decide how a name is spelled."""
+    seen: dict[str, int] = {}
+    for item in sightings or []:
+        name = clean_name(item.get("name") if isinstance(item, dict) else getattr(item, "name", None))
+        if name:
+            first = name.split()[0]
+            seen[first] = seen.get(first, 0) + 1
+    return {name for name, count in seen.items() if count >= MIN_TILE_SIGHTINGS}
+
+
+def as_shown(name: str, shown: set[str]) -> str | None:
+    """The on-screen first name a heard one stands for, or None when the heard name is left as it is."""
+    word = (name or "").strip()
+    if not word or " " in word or word.casefold() in {item.casefold() for item in shown}:
+        return None
+    sound = _sound(word)
+    matches = [item for item in shown if _sound(item) == sound]
+    return matches[0] if len(sound) >= MIN_SOUND and len(matches) == 1 else None
+
+
 @dataclass
 class Identity:
     speaker: str
@@ -398,6 +434,16 @@ def fuse_identities_model(
 
     # Visual resolution runs first so ground-truth video sightings are always captured
     visual_ids, visual_merges = resolve_visual(intervals, sightings)
+    shown = on_screen_names(sightings)
+
+    def spelled(voice: str, name: str) -> str | None:
+        """A heard name as the tiles spell it; None when the picture already gave that person another voice."""
+        actual = as_shown(name, shown)
+        if actual is None:
+            return name
+        return None if any(item.speaker != voice and same_person(item.name, actual) for item in visual_ids) else actual
+
+    audio_map = {voice: actual for voice, name in audio_map.items() if (actual := spelled(voice, name))}
     merges_list: list[tuple[str, str]] = list(visual_merges)
     combined_map: dict[str, Identity] = {v.speaker: v for v in visual_ids}
 
@@ -455,6 +501,7 @@ def fuse_identities_model(
                     vid = item.get("voice_id")
                     raw_name = item.get("name")
                     clean = clean_name(raw_name)
+                    clean = spelled(vid, clean) if vid and clean else clean
                     if vid and clean:
                         conf = min(1.0, max(0.0, float(item.get("confidence") or 0.8)))
                         model_id = Identity(

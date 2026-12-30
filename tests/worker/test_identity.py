@@ -235,6 +235,16 @@ def test_fuse_identities_model_fallback():
     assert identities["spk_1"].name == "Liam Le"
 
 
+def test_a_misheard_name_never_becomes_a_second_person():
+    from identity.resolve import fuse_identities_model
+
+    intervals = turns((0, 60, "spk_8"), (61, 66, "spk_0"), (70, 130, "spk_1"))
+    sightings = [S(str(index), "Maddy", True, index * 15_000, index * 15_000 + 8_000) for index in range(4)]
+    identities, _ = fuse_identities_model([], sightings, intervals, digest_speakers=[{"id": "spk_0", "name": "Marty"}])
+    assert identities["spk_8"].name == "Maddy"
+    assert "Marty" not in {item.name for item in identities.values()} and "spk_0" not in identities
+
+
 def test_kollab_real_video_identity_resolution():
     from identity.resolve import same_person, longer_form, reconcile, Identity
 

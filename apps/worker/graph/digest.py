@@ -39,6 +39,7 @@ from collections import Counter
 
 from graph.numbers import grounded, scan
 from graph.prose import _scrub
+from identity.resolve import as_shown
 
 _EVIDENCE = {"confirmed": 2, "likely": 1}
 GAP_MS = 60_000
@@ -309,7 +310,19 @@ def claim_rows(claims: list) -> list[dict]:
     return rows
 
 
-def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, speakers: set[str], known_names: dict | None = None) -> dict | None:
+def _respell(value, spelling: dict[str, str]):
+    """Every text field with misheard names spelled as the picture shows them. Ids and due words stay as they are."""
+    if isinstance(value, dict):
+        return {key: item if key.endswith(("_id", "_ids")) or key in {"id", "due", "mermaid"} else _respell(item, spelling) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_respell(item, spelling) for item in value]
+    if isinstance(value, str):
+        for heard, actual in spelling.items():
+            value = re.sub(rf"\b{re.escape(heard)}\b", actual, value)
+    return value
+
+
+def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, speakers: set[str], known_names: dict | None = None, screen_names: set[str] | None = None) -> dict | None:
     if not isinstance(raw, dict):
         return None
     raw = _clean(raw)
@@ -377,6 +390,12 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
         "title": text(raw.get("title"))[:140],
     }
 
+    # Names the writer treats as people, and capitalised words inside a line, that are a mishearing of a name tile.
+    shown_names = set(screen_names or ())
+    candidates = {str(item.get("name") or "").strip() for item in raw.get("speakers") or []}
+    for span in ordered:
+        candidates.update(re.findall(r"(?<=[a-z,] )[A-Z][a-z]{2,}\b", span.text))
+    spelling = {name: actual for name in candidates if (actual := as_shown(name, shown_names))}
     named = []
     seen_ids: set[str] = set()
     for item in raw.get("speakers") or []:
@@ -387,6 +406,12 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             continue
         needle = name.casefold().split()[-1]
         given = known.get(label)
+        actual = spelling.get(name)
+        if actual:
+            # A mishearing does not name a voice when the picture already gave that person another one.
+            if any(other != label and value.split()[0].casefold() == actual.casefold() for other, value in known.items()):
+                continue
+            name = actual
         if given:
             # The picture or the person already named this voice: the writer may use it but not rename it.
             if given.casefold().split()[0] != name.casefold().split()[0] and needle != given.casefold().split()[-1]:
@@ -703,4 +728,4 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             seen.add(sig)
             unique.append(row)
         out[key] = unique
-    return out
+    return _respell(out, spelling) if spelling else out
