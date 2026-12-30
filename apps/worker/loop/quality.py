@@ -978,6 +978,10 @@ def _actions(ledger, registry, findings, claims, should_stop=None):
         except SchemaRejected as error:
             print(f"fallback action skipped for {claim.id}: {error}", file=sys.stderr)
         stopped()
+    # A task that names nothing to do ("will probably do that soon") is left as a claim, not listed as work.
+    from graph.digest import says_nothing
+
+    built = [action for action in built if action.due_surface or not says_nothing(action.statement)]
     actions = retain_durable(ledger.previous_actions, merge_actions(built))
     stopped()
     return actions

@@ -2961,3 +2961,13 @@ Afterwards both test meetings were removed from the list (the portal's delete ke
 **Found.** The summary said "to Maddy and Maddy": the diarizer split one person into four voices, too much talk-over to merge them safely. A name repeated in a list is now written once in new analyses, downloads and the portal. Voices are not merged, so the transcript and people list still show each voice. Two different people with the same first name would also read once in such a list.
 
 **Still open from this result.** Some actions are too vague to use ("will probably do that soon", "send something over").
+
+## Actions that name nothing to do (2026-12-31)
+
+**Cause.** The claim stage records a reply such as "Yeah I'll probably do that um soon" as a commitment, and both the action list and the summary writer repeated it as "will probably do that soon".
+
+**Decision.** The writer and its review are told to say what "that" or "it" stands for, and to leave the action out when no line says and there is no recipient or time. In code, a task that is only a doing word, a pronoun and filler, with no due date, is not listed. It stays as a claim.
+
+**Measured** on the stored 25-minute transcript, free NIM (nemotron-3.5-super), two runs each. Old wording: 11 and 11 actions, "probably do that soon" in one run. New wording: 10 and 11 actions, in neither, and no other action lost. "Send something over today" stayed in all four runs, on purpose: it has a recipient and a time, and no line says what. On the three stored meetings the code rule removes three rows and nothing else.
+
+**Limits.** Two runs a side is a small sample. The code rule misses a longer form such as "will probably do that soon, showing something"; only the wording covers it. Meetings already analysed keep their actions. Not yet on staging.

@@ -125,6 +125,19 @@ _CAN = re.compile(r"\b(?:i|we)\s+(?:can|could)\b(?!['’]t|\s+not\b)", re.I)
 _FIRM = re.compile(r"\b(?:i|we)(?:['’]ll|\s+will|\s+shall|\s+am\s+going\s+to|\s+are\s+going\s+to|\s+gonna|['’](?:m|re)\s+(?:gonna|going\s+to))\b", re.I)
 
 
+# "Will probably do that soon": a doing word, a pronoun and nothing else. Nobody can act on it.
+_EMPTY_TASK = re.compile(
+    r"^(?:(?:spk_\d+|[Tt]he speaker|(?!(?:Do|Sort|Handle|Check|Look)\b)[A-Z][\w'’-]*(?:\s+[A-Z][\w'’-]*){0,2})\s+)?"
+    r"(?i:(?:(?:will|would|should|can|could|might|may|(?:is|are) (?:going to|gonna)|needs? to|has to)\s+)?"
+    r"(?:(?:probably|also|just|then|try to|go ahead and)\s+)*"
+    r"(?:do|sort|handle|check|look at|look into)\s+(?:that|this|it|those|these)"
+    r"(?:\s+(?:out|soon|later|sometime|now|as well|too|first|then))*)\s*[.!]?$")
+
+
+def says_nothing(task: str) -> bool:
+    return bool(_EMPTY_TASK.match(task.strip()))
+
+
 def _offered(quote: str) -> bool:
     return bool(_OFFER.search(quote)) or bool(_CAN.search(quote) and not _FIRM.search(quote))
 
@@ -565,6 +578,8 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             due = _due(text(item.get("due")))
             if due and not _due_supported(due, " ".join(by_span[i].text or "" for i in neighbours(ids))):
                 due = None
+            if not due and says_nothing(text(item["task"])):
+                continue
             out_actions.append({"task": text(item["task"]), "assignee": assignee,
                                 "due": due, "agreed": item.get("agreed") is True,
                                 "offer": item.get("agreed") is not True and _offered(text(item.get("quote"))),

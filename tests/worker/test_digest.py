@@ -864,3 +864,19 @@ def test_one_person_split_across_two_voices_is_named_once():
     digest = ground_digest(raw, spans, [], [], {"spk_0"}, {"spk_1": "Maddy", "spk_2": "Maddy"}, {"Maddy", "Jason"})
     assert [row["text"] for row in digest["summary"]] == [
         "Jason shows the lookup to Maddy.", "Maddy, and Jason agreed; Maddy and Maddy's mentor joins later."]
+
+
+def test_a_task_that_names_nothing_is_not_listed():
+    from graph.digest import says_nothing
+
+    empty = ("spk_1 will probably do that soon", "Maddy will do that.", "Jason Pham should just check it later", "do that soon", "will sort this out")
+    assert all(says_nothing(task) for task in empty), [task for task in empty if not says_nothing(task)]
+    real = ("spk_0 will send something over to spk_1 today", "spk_0 will improve the lookup", "Maddy will do that survey next week",
+            "Check the lookup fields", "Jason will call Bob to do that", "will do it by Friday")
+    assert not any(says_nothing(task) for task in real), [task for task in real if says_nothing(task)]
+    spans = [_span("s1", "Yeah I'll probably do that soon. I'll send the deck.", 0, 900, "spk_0")]
+    raw = {"title": "t", "content_type": "meeting", "actions": [
+        {"task": "spk_0 will probably do that soon", "owner": "spk_0", "span_ids": ["s1"], "quote": "I'll probably do that soon"},
+        {"task": "spk_0 will send the deck", "owner": "spk_0", "span_ids": ["s1"], "quote": "I'll send the deck"},
+    ]}
+    assert [row["task"] for row in ground_digest(raw, spans, [], [], {"spk_0"})["actions"]] == ["spk_0 will send the deck"]
