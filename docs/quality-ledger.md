@@ -2899,3 +2899,7 @@ The player also kept saying "Loading" when fetching the playback link had failed
 
 **Verified:** each fault has a test that failed or could not exist before the fix. Worker suite 624 passed and 1 skipped before the note-count change, with the related files (63) passing after it. API 231, portal 175, typecheck clean.
 
+**Rerun after the fixes (same day, `26f8584` web, `fa43d12` API and worker).** The same video read its slide: the brief lists the screen "Pilot launch plan (test slide)" with its text, says 7 frames were read by AWS Bedrock and reports none unread. The meeting page opened and the video played. 14 Haiku calls were made across the two runs. The NIM text steps met rate limits, and the second run took over ten minutes against four for the first.
+
+Afterwards both test meetings were removed from the list (the portal's delete keeps the recording and analysis). Staging had no running task, ECS service, provisioned concurrency or queued message.
+
