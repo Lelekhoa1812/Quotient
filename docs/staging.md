@@ -33,7 +33,7 @@ The stack now runs on **Lambda behind CloudFront** and sleeps at zero when idle.
 | Portal | Lambda `axion-meeting-staging-web` (arm64 image, 1 GB) |
 | MCP API | Lambda `axion-meeting-staging-api` (arm64 image, 2 GB, Lambda Web Adapter) |
 | Analysis | Lambda `axion-meeting-staging-worker` (arm64 image, 2 GB, 900 s), fed by the SQS work queue |
-| Routing | CloudFront: `/mcp`, `/v1`, `/health`, `/warmup`, `/.well-known` go to the API, everything else to the portal |
+| Routing | CloudFront: `/mcp`, `/v1`, `/health`, `/warmup`, `/.well-known` go to the API, everything else to the portal. The portal's MCP guide is at `/mcp-guide`, because `/mcp` is the endpoint |
 
 Ship a change:
 

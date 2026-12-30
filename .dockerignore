@@ -3,7 +3,7 @@
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
-node_modules
+**/node_modules
 **/.next
 **/.next-dev
 graphify-out
@@ -14,3 +14,6 @@ infra/cdk/.venv
 infra/cdk/cdk.out
 .cursor
 agent-transcripts
+# A local env file must never reach an image.
+**/.env
+**/.env.*

@@ -35,7 +35,8 @@ export function useMcpPhase(): Phase {
  */
 const PRIMARY_LINKS = [
   { href: "/", label: "Meetings" },
-  { href: "/mcp", label: "MCP" },
+  // The guide is not at /mcp: on staging every /mcp request goes to the MCP endpoint itself.
+  { href: "/mcp-guide", label: "MCP" },
   { href: "/api", label: "API" },
   { href: "/settings", label: "Settings" },
 ] as const;
@@ -44,7 +45,7 @@ function isCurrent(pathname: string, href: (typeof PRIMARY_LINKS)[number]["href"
   if (href === "/") {
     return pathname === "/" || pathname.startsWith("/meetings") || pathname.startsWith("/tasks");
   }
-  if (href === "/mcp") return pathname === "/mcp" || pathname.startsWith("/mcp/");
+  if (href === "/mcp-guide") return pathname === "/mcp-guide";
   if (href === "/api") return pathname === "/api";
   return pathname === "/settings" || pathname.startsWith("/settings/");
 }

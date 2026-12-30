@@ -2874,3 +2874,12 @@ Meeting `3SkgJMPBM4zoO_n0`, NIM text and Fish speech; 160 video frames read thro
 
 
 **Live check (2026-12-30):** on meeting `3SkgJMPBM4zoO_n0` the gateway note shows on the portal Overview, in `get_meeting`, on the first `read_graph` page and in `brief.html`.
+
+## Staging runs the current release (2026-12-30)
+
+**Decision.** Deployed `a44165a` to `axion-meeting-staging`, then the web image again with the MCP guide moved to `/mcp-guide`. Staging keeps no sign-in in front of the portal and reads frames with Haiku when NIM cannot, both as the owner chose.
+
+**Verified:** `/health` and `/` answered 200 from cold in about 6 s; `/mcp` without a key answered 401; the portal listed the stored meetings; `/mcp` had returned 401 to the browser, and `/mcp-guide` answers 200. No provisioned concurrency, ECS service, running task, NAT gateway, load balancer or schedule, and the work queue was empty. The previous image digests are in `.local/run/staging-rollback-2026-12-30.txt`.
+
+**Not verified:** no analysis has been run on staging since this deploy, and no Bedrock call has been made. `BedrockBudgetHardCapDeny` attaches to an IAM group, so it does not stop the worker role; the two staging cost budgets only notify.
+

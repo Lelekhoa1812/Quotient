@@ -10,6 +10,10 @@
  * the portal client received the contract page instead of MCP.
  * Fix: beforeFiles rewrite when Accept carries text/event-stream. A browser
  * navigation still renders the contract page.
+ *
+ * Bugs vs Fixes
+ * Bug: On staging CloudFront sends every /mcp request to the API, so the contract page at /mcp answered HTTP 401 and could not be opened.
+ * Fix: The page lives at /mcp-guide. A browser that opens /mcp on a local run is sent there.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +51,9 @@ const nextConfig = {
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  async redirects() {
+    return [{ source: "/mcp", missing: [{ type: "header", key: "accept", value: "(application/json, )?text/event-stream" }], has: [{ type: "header", key: "accept", value: "text/html.*" }], destination: "/mcp-guide", permanent: false }];
   },
   async rewrites() {
     return {

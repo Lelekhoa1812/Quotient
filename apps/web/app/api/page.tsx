@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Metadata } from "next";
 import { ApiScreen } from "@/components/guide";
-import "../mcp/mcp.css";
+import "../mcp-guide/mcp.css";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "API" };
