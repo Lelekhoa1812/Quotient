@@ -748,3 +748,42 @@ def test_the_figure_sentence_names_values_and_only_confirmed_figures():
 def test_a_figure_cannot_use_one_spoken_number_twice():
     assert _said_as_often("12 of 14", "if it has 12 of 14 have a value")
     assert not _said_as_often("14 of 14", "if it has 12 of 14 have a value")
+
+
+def _decisions(*lines, decided_by=None):
+    spans = [_span(f"w{index}", text, index * 1000, index * 1000 + 900, speaker) for index, (speaker, text) in enumerate(lines)]
+    raw = _raw(decisions=[{"statement": "Outreached companies go into the CRM.", "status": "agreed", "decided_by": decided_by,
+                           "span_ids": [span.id for span in spans], "claim_ids": ["c-ok"]}])
+    return ground_digest(raw, spans, CLAIMS, [], {"spk_0", "spk_1"})["decisions"][0]["decided_by"]
+
+
+def test_the_voice_that_says_we_decided_is_the_decider_when_others_only_confirm():
+    told = ("spk_0", "Yes, we basically decided that companies we have emailed go into the CRM.")
+    confirmed = ("spk_1", "Right, or a LinkedIn message to.")
+    assert _decisions(told, confirmed) == "spk_0"
+    assert _decisions(told, confirmed, decided_by="spk_0") == "spk_0"
+    # The writer named the voice that only agreed: neither is safe.
+    assert _decisions(told, confirmed, decided_by="spk_1") is None
+
+
+def test_a_question_a_condition_or_a_report_is_not_a_decision_voice():
+    other = ("spk_1", "Right.")
+    for line in ("Have we decided on the CRM?", "If we decided that, it would change.", "We have not decided yet.",
+                 "Rich said we decided on the CRM."):
+        assert _decisions(("spk_0", line), other) is None, line
+    both = (("spk_0", "We decided on the CRM."), ("spk_1", "Yes, we agreed on that."))
+    assert _decisions(*both) is None
+
+
+def test_a_figure_offered_as_an_example_is_marked_as_one():
+    line = "In that workspace he has the list, like I would say 100 startups in there listed out, and 12 of them replied."
+    spans = [_span("f1", line, 0, 4000, "spk_0")]
+    raw = _raw(key_figures=[
+        {"value": "about 100", "what": "startups in the scouting workspace", "span_id": "f1"},
+        {"value": "12", "what": "of them replied", "span_id": "f1"},
+    ])
+    figures = ground_digest(raw, spans, CLAIMS, [], {"spk_0"})["key_figures"]
+    assert [row["what"] for row in figures] == [
+        "startups in the scouting workspace (spoken as a guess or example)",
+        "of them replied",
+    ]

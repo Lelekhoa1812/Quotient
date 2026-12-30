@@ -20,7 +20,8 @@
 #   reported speech, or another voice addresses them by that name and they then speak a cited reply,
 #   unless the picture or a person already named the voice. A reporting verb later in the same
 #   sentence still counts as reported speech.
-# - decided_by is kept only when one voice spoke the cited lines.
+# - decided_by is kept only when one voice spoke the cited lines, or when exactly one of the cited voices says the
+#   team decided or agreed ("we decided").
 # - Model output is untrusted in shape as well as content: a non-object item is dropped, and a field of
 #   the wrong type is treated as missing, so one malformed value cannot cost the whole walkaway.
 # - A disagreement needs positions from at least two distinct identified voices; if the diarizer
@@ -161,6 +162,45 @@ def _said_as_often(value: str, line: str) -> bool:
     # Fix: Count the numbers, so a value cannot use one spoken number twice.
     said = Counter((item.value, item.unit) for item in scan(line).quantities)
     return not Counter((item.value, item.unit) for item in scan(value).quantities) - said
+
+
+# A voice telling the others what the team settled. A question, a condition or a denial in front of it does not count.
+_ANNOUNCED = re.compile(r"\bwe(?:['’]ve| have| had)?(?: (?:basically|already|actually|just|also|then))* (?:decided|agreed)\b", re.I)
+_UNSETTLED = re.compile(r"\b(?:if|whether|have|has|had|did|should|once|until|before|when)\s*$", re.I)
+
+
+def _announced_by(ids: list[str], by_span: dict, speakers: set[str]) -> str | None:
+    """The one cited voice that says "we decided", or None when none or several do."""
+    voices = set()
+    for span_id in ids:
+        span = by_span[span_id]
+        for found in _ANNOUNCED.finditer(span.text):
+            before = span.text[:found.start()]
+            if _UNSETTLED.search(before) or _REPORTED.search(before.lower()):
+                continue
+            if span.speaker_hypothesis_id in speakers:
+                voices.add(span.speaker_hypothesis_id)
+    return next(iter(voices)) if len(voices) == 1 else None
+
+
+_ILLUSTRATIVE = re.compile(r"\b(?:would say|let['’]?s say|let us say|say like|for example|for instance|suppose|imagine)\b", re.I)
+
+
+def _illustrative(value: str, line: str) -> bool:
+    """True when the line offers this number as a guess or an example, such as "I would say like 100 startups"."""
+    number = re.search(r"\d[\d,.]*\w*", value)
+    if number is None:
+        return False
+    wanted = re.compile(rf"(?<![\w.]){re.escape(number.group())}(?!\w)", re.I)
+    return any(wanted.search(line[found.end():found.end() + 30]) for found in _ILLUSTRATIVE.finditer(line))
+
+
+def _labelled(value: str, what: str, line: str) -> str:
+    """The figure's label, saying so when the number was only a guess or an example."""
+    # Bugs vs Fixes
+    # Bug: "I would say like 100 startups" was listed as a count of 100 startups.
+    # Fix: Keep the figure and say how it was spoken.
+    return f"{what.rstrip('.')} (spoken as a guess or example)" if _illustrative(value, line) else what
 
 
 # Function words: two actions that both say "that" or "with" share nothing.
@@ -435,7 +475,11 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             heard = {by_span[span_id].speaker_hypothesis_id for span_id in ids if by_span[span_id].speaker_hypothesis_id in speakers}
             decided = bound(item.get("decided_by"), ids)
             if len(heard) != 1:
-                decided = None
+                # Bugs vs Fixes
+                # Bug: A decision one voice announced ("we decided ...") and another confirmed showed no decider.
+                # Fix: Name the announcing voice, unless the writer named someone else.
+                announced = _announced_by(ids, by_span, speakers)
+                decided = announced if speaker(item.get("decided_by")) in (None, announced) else None
             decisions.append({"statement": text(item["statement"]),
                               "status": item.get("status") if item.get("status") in {"agreed", "tentative", "deferred"} else "tentative",
                               "decided_by": decided, "span_ids": ids, "claim_ids": claim_ids,
@@ -544,7 +588,7 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
         # label has to match the same span.
         if not grounded(f"{what} {value}", span.text):
             continue
-        figures.append({"value": value, "what": what, "span_id": span.id, "start_ms": span.start_ms})
+        figures.append({"value": value, "what": _labelled(value, what, span.text), "span_id": span.id, "start_ms": span.start_ms})
     # Bugs vs Fixes
     # Bug: The digest writer can omit key figures even when a confirmed figure claim already quotes a grounded number, so the walkaway hides quantities Evidence already checked.
     # Fix: After model-proposed figures are kept, append a figure for each confirmed figure claim whose span is not already listed. Copy the claim quote as the value and the claim text as what. A likely claim, or a claim that offers alternative quantities, stays off the walkaway.
@@ -561,7 +605,7 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             continue
         if not _has_quantity(quote) or not grounded(quote, span.text) or not grounded(f"{what} {quote}", span.text):
             continue
-        figures.append({"value": quote, "what": what, "span_id": span.id, "start_ms": span.start_ms})
+        figures.append({"value": quote, "what": _labelled(quote, what, span.text), "span_id": span.id, "start_ms": span.start_ms})
         listed.add(span.id)
     figures.sort(key=lambda row: (row.get("start_ms") is None, row.get("start_ms") or 0))
     out["key_figures"] = figures

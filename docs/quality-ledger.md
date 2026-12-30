@@ -2903,3 +2903,11 @@ The player also kept saying "Loading" when fetching the playback link had failed
 
 Afterwards both test meetings were removed from the list (the portal's delete keeps the recording and analysis). Staging had no running task, ECS service, provisioned concurrency or queued message.
 
+## Who decided, and figures that were only examples (2026-12-30)
+
+**Decision.** When several voices are on a decision's lines, the one voice that says "we decided" or "we agreed" is named as the decider; a question, condition, denial or report does not count. A figure spoken after "I would say", "let's say", "for example" and the like is kept and labelled "(spoken as a guess or example)".
+
+**Verified:** Three tests, two failing before the change. On the SBC transcript the decider rule matches one line (the CRM decision at 31:24) and the figure rule marks only "about 100" of the ten listed figures.
+
+**Limits.** The other decision without a decider (the two demo day landing pages) stays unnamed: one person proposed it and another accepted it tentatively. The stored SBC walkaway is unchanged and has not been rescored.
+
