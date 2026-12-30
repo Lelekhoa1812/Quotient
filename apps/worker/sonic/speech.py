@@ -35,7 +35,16 @@ def chunk_pcm(pcm: bytes) -> list[tuple[int, bytes]]:
     width = CHUNK_SAMPLES * 2
     if not pcm:
         return []
-    return [(offset // 2, pcm[offset : offset + width]) for offset in range(0, len(pcm), width)]
+    chunks = [(offset // 2, pcm[offset : offset + width]) for offset in range(0, len(pcm), width)]
+    # Bugs vs Fixes
+    # Bug: A recording a fraction over a multiple of five minutes left a last chunk of under 0.08 seconds.
+    # Fish rejects that with HTTP 400, so the whole meeting failed after the rest had been transcribed.
+    # Fix: A last chunk shorter than a second goes with the chunk before it.
+    if len(chunks) > 1 and len(chunks[-1][1]) < SAMPLE_RATE * 2:
+        _, tail = chunks.pop()
+        start, body = chunks[-1]
+        chunks[-1] = (start, body + tail)
+    return chunks
 
 
 def _ms(value: object) -> int | None:

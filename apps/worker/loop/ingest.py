@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from bedrock.wire import Transport, invalidate_iam
@@ -262,6 +263,22 @@ def _assemble(
             context=context,
         )
 
+    # Bugs vs Fixes
+    # Bug: A failed transcription was reported only after the frame reader finished, two hours later on a
+    # 25-minute video, and every frame read in between was thrown away.
+    # Fix: A failed transcription stops the frame reader.
+    speech_failed = threading.Event()
+
+    def transcribe():
+        try:
+            return run_sonic()
+        except BaseException:
+            speech_failed.set()
+            raise
+
+    def frames_should_stop() -> bool:
+        return speech_failed.is_set() or (should_stop is not None and should_stop())
+
     def run_pegasus():
         # Bugs vs Fixes
         # Bug: A video meeting still sent the event scan to TwelveLabs Pegasus on Bedrock, which spends AWS credit.
@@ -391,7 +408,7 @@ def _assemble(
 
         try:
             reader = FrameReader(registry, frame_transport, model=frame_model, fallback=frame_fallback, region=frame_region, cap=frame_cap)
-            readings, interval, failed = reader.read_frames(path, duration_ms, should_stop=should_stop)
+            readings, interval, failed = reader.read_frames(path, duration_ms, should_stop=frames_should_stop)
         except AnalysisCancelled:
             # Bugs vs Fixes
             # Bug: A cancelled frame scan is treated as a missing picture, so the meeting keeps analysing after stop.
@@ -434,7 +451,7 @@ def _assemble(
 
     # Diarization runs beside transcription (seconds versus real-time streaming) and is optional.
     if kind == "video":
-        spoken_pack, pegasus_pack, turns, frames_pack = map_ordered(lambda fn: fn(), (run_sonic, run_pegasus, run_diarization, run_frames), should_stop=should_stop)
+        spoken_pack, pegasus_pack, turns, frames_pack = map_ordered(lambda fn: fn(), (transcribe, run_pegasus, run_diarization, run_frames), should_stop=should_stop)
         spoken, _seams = spoken_pack
         observations, notes, _unused_screens, _unused_sightings = pegasus_pack
         screens, sightings, frame_notes = frames_pack

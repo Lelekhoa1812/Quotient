@@ -5,7 +5,7 @@ import json
 from bedrock import groq, openrouter, provider
 from bedrock.chat import ChatTransport, build_chat_body
 from sonic.fish import FishClient
-from sonic.speech import pcm_to_wav, spans_from_payload
+from sonic.speech import chunk_pcm, pcm_to_wav, spans_from_payload
 
 
 SCHEMA = {
@@ -476,3 +476,13 @@ def test_a_chat_reply_still_honours_cancel():
         ChatTransport(name="Groq", base_url="http://127.0.0.1:9", keys=["k"], opener=opener).respond(
             request(), should_stop=lambda: stop["on"]
         )
+
+
+def test_a_sliver_after_the_last_full_chunk_is_not_sent_on_its_own():
+    five_minutes = 5 * 60 * 16000 * 2
+    chunks = chunk_pcm(b"\0" * (five_minutes * 2 + 342))
+    assert [(start, len(body)) for start, body in chunks] == [(0, five_minutes), (five_minutes // 2, five_minutes + 342)]
+    # A last chunk of a second or more is still its own, and a very short recording is sent as it is.
+    assert len(chunk_pcm(b"\0" * (five_minutes + 32000))) == 2
+    assert len(chunk_pcm(b"\0" * 342)) == 1
+

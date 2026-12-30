@@ -1,7 +1,9 @@
+import time
 from types import SimpleNamespace
 
 import pytest
 
+from errors import AnalysisCancelled, NotInvocable
 from loop import ingest
 
 
@@ -811,3 +813,42 @@ def test_assemble_does_not_call_sonic(monkeypatch, tmp_path):
     monkeypatch.setattr("media.diarize.diarize_pcm", lambda *_args, **_kwargs: [])
     with pytest.raises(NotInvocable, match="sonic-unavailable"):
         ingest.assemble(source, "no-sonic-meeting", speech_provider="sonic")
+
+
+def test_a_failed_transcription_stops_the_frame_reader(monkeypatch, tmp_path):
+    source = tmp_path / "meeting.mp4"
+    source.write_bytes(b"video")
+    monkeypatch.delenv("QUOTIENT_S3_ENDPOINT_URL", raising=False)
+    monkeypatch.setattr(ingest, "probe", lambda _path, **_kwargs: {"format": {"duration": "1"}})
+    monkeypatch.setattr(ingest, "classify_file", lambda _path, **_kwargs: "video")
+    monkeypatch.setattr(ingest, "write_pcm", lambda _source, dest, **_kwargs: dest.write_bytes(b"\0" * 32000))
+    monkeypatch.setattr(ingest, "_silence_ranges", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(ingest, "Registry", lambda: object())
+    monkeypatch.setattr(ingest, "Transport", lambda: object())
+    monkeypatch.setattr("media.diarize.diarize_pcm", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr("bedrock.provider.transport_for", lambda name: object())
+    seen = {"stopped": False}
+
+    class FailingFish:
+        def transcribe(self, *_args, **_kwargs):
+            raise NotInvocable("transcribe-2-pro", "fish-exhausted: HTTP 400")
+
+    class SlowFrames:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def read_frames(self, _path, _duration, should_stop=None):
+            until = time.monotonic() + 5
+            while time.monotonic() < until:
+                if should_stop():
+                    seen["stopped"] = True
+                    raise AnalysisCancelled()
+                time.sleep(0.01)
+            return [], 8000, 0
+
+    monkeypatch.setattr("sonic.fish.FishClient", FailingFish)
+    monkeypatch.setattr("visual.frames.FrameReader", SlowFrames)
+    with pytest.raises(NotInvocable):
+        ingest.assemble(source, "speech-fails", speech_provider="fish", model_provider="nim")
+    assert seen["stopped"]
+

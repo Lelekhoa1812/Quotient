@@ -2941,3 +2941,9 @@ Afterwards both test meetings were removed from the list (the portal's delete ke
 **Cause.** The SBC summary showed both "Maddy" and "Marty", though only Maddy was there. Speech-to-text wrote "Marty" twice when Maddy was addressed, a small leftover voice (36 short lines) was named from it, and the writer copied the name into the summary and two actions. Every name tile said "Maddy".
 
 **Decision.** A heard first name that is on no tile and sounds like exactly one name that is (no silent "r", "t" as "d") is written as the tile spells it, in the walkaway and in identity fusion, and does not name a second voice. The transcript keeps what was heard. Meetings already analysed keep the old name until they are analysed again.
+
+## A sliver of audio no longer fails a whole meeting (2026-12-30)
+
+**Cause.** A 25-minute test recording ran 0.3 seconds past a five-minute boundary. Audio is sent in five-minute pieces, so the last piece was 342 bytes; Fish rejected it (HTTP 400, `audio_too_short`) and the meeting failed, after the other five pieces had been transcribed. The failure was reported two hours later, when the frame reader finished.
+
+**Decision.** A last piece shorter than a second goes with the piece before it. A failed transcription now stops the frame reader, so the error is reported at once and no further picture reads are spent.
