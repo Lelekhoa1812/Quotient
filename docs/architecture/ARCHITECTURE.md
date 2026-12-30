@@ -1,13 +1,13 @@
 # Quotient — Repository Architecture
 
-Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `185e4cb`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
+Evidence-backed architecture map for the **meeting** repository (product name: **Quotient**). Generated from source inspection, `graphify-out/` (rebuilt 2026-12-29; working tree at `fa43d12`), and authoritative docs (`README.md`, `MCP.md`, `contracts/registry.json`, `docs/quality-ledger.md`).
 
 ## Preservation ledger (baseline)
 
 | Item | Value |
 | --- | --- |
 | Branch | `main` |
-| HEAD | `185e4cb` — Move the portal's MCP guide off the endpoint path, and keep local files out of images. |
+| HEAD | `fa43d12` — Fix the three faults the first staging analysis showed. |
 | Dirty files | dirty: handoff.md and takeover.md. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 

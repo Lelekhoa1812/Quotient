@@ -2895,7 +2895,7 @@ A 51-second synthetic video meeting, run on staging with the owner's agreement.
 - Haiku answered all seven frames and every answer was rejected. The Converse schema conversion removed the frame's `title` field along with the `title` keyword. Field names are now kept.
 - The meeting said both "7 frames could not be read" and "7 frames were read by AWS Bedrock". Rejected answers are no longer counted as readings.
 
-The player also kept saying "Loading" when fetching the playback link had failed; it now says so.
+The player also kept saying "Loading" when fetching the playback link had failed, which is what happens while a meeting is still being analysed. It now says the recording plays once the analysis has finished, fetches the link again when the status changes, and reports any other failed fetch.
 
-**Verified:** each fault has a test that failed or could not exist before the fix. Worker suite 624 passed and 1 skipped before the note-count change, with the related files (63) passing after it. API 231, portal 174, typecheck clean.
+**Verified:** each fault has a test that failed or could not exist before the fix. Worker suite 624 passed and 1 skipped before the note-count change, with the related files (63) passing after it. API 231, portal 175, typecheck clean.
 

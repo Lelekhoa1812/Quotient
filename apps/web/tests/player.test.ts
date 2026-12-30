@@ -41,3 +41,10 @@ test("a failed fetch of the playback link says so instead of loading for good", 
     RECORDING_LOAD_FAILED,
   );
 });
+
+test("a meeting still being analysed says when the recording can be played", () => {
+  assert.equal(
+    emptyPlayerMessage({ loading: false, resolving: true, status: "working", note: RECORDING_LOAD_FAILED }),
+    "The recording can be played once the analysis has finished.",
+  );
+});

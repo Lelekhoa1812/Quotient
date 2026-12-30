@@ -98,7 +98,8 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
     return () => {
       cancel = true;
     };
-  }, [source, loading]);
+    // The status is a dependency so the link is fetched again once a running analysis finishes.
+  }, [source, loading, status]);
 
   // Captions track (same-origin blob, so no CORS is needed on the media host).
   useEffect(() => {
