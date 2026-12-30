@@ -1,3 +1,4 @@
+import base64
 import json
 from pathlib import Path
 
@@ -224,3 +225,67 @@ def test_a_frame_jpeg_read_still_honours_cancel(monkeypatch):
     with pytest.raises(AnalysisCancelled):
         reader.read_frames(Path("x.mp4"), 8000, should_stop=lambda: stop["on"])
     assert calls["n"] == 0
+
+
+def _scripted_reader(monkeypatch, screen_at, signature_at=lambda at: None):
+    """A reader whose frame at time `at` shows screen_at(at); returns it with the list of times it was asked about."""
+    asked: list[int] = []
+
+    def fake_extract(path, at, dest, **_kwargs):
+        dest.write_bytes(str(at).encode())
+        return dest
+
+    class Transport:
+        def respond(self, request):
+            at = int(base64.b64decode(request["input"][1]["content"][0]["image_url"].split(",", 1)[1]))
+            asked.append(at)
+            return {"output_text": json.dumps(screen_at(at))}
+
+    monkeypatch.setattr(frames, "extract_frame", fake_extract)
+    monkeypatch.setattr(frames, "picture_signature", lambda picture, **_kwargs: signature_at(int(picture.read_bytes())))
+    monkeypatch.setenv("QUOTIENT_WORKERS", "1")
+    return FrameReader(Registry(), Transport(), model="m", fallback=None, region="r", cap=1), asked
+
+
+def test_an_unchanged_long_recording_costs_no_reads_past_the_even_ones(monkeypatch):
+    plan = reading(True, "slide", "Plan", "Q3 goals")
+    reader, asked = _scripted_reader(monkeypatch, lambda at: plan)
+    readings, interval, failed = reader.read_frames(Path("x.mp4"), 3_300_000)
+    assert len(asked) == len(readings) == 160 and failed == 0 and interval == 20_625
+
+
+def test_extra_reads_go_where_the_screen_changed_until_the_change_is_pinned_down(monkeypatch):
+    changed_at = 1_000_000
+    reader, asked = _scripted_reader(
+        monkeypatch,
+        lambda at: reading(True, "slide", "Plan", "Q3 goals") if at < changed_at else reading(True, "ui", "Contacts", "Name Email Phone"),
+    )
+    readings, interval, _ = reader.read_frames(Path("x.mp4"), 3_300_000)
+    assert 160 < len(asked) <= 164
+    screens, _ = merge_readings(readings, interval, 3_300_000, "m")
+    assert [s.title for s in screens] == ["Plan", "Contacts"]
+    assert abs(screens[1].start_ms - changed_at) <= 8000 and screens[0].end_ms <= screens[1].start_ms
+
+
+def test_the_reads_of_a_recording_that_never_stops_changing_stay_within_the_cap(monkeypatch):
+    reader, asked = _scripted_reader(monkeypatch, lambda at: reading(True, "slide", f"Page {at}", f"words{at} more{at} text{at}"))
+    reader.read_frames(Path("x.mp4"), 3_300_000)
+    assert len(asked) == len(set(asked)) == frames.MAX_FRAMES == 300
+
+
+def test_a_repeated_picture_is_read_once_and_stands_for_each_of_its_times(monkeypatch):
+    plan = reading(True, "slide", "Plan", "Q3 goals", people=[("Ly Ho", True)])
+    still, moved = bytes(100), bytes([255]) * 100
+    reader, asked = _scripted_reader(monkeypatch, lambda at: plan, lambda at: still if at < 16_000 else moved)
+    readings, _, failed = reader.read_frames(Path("x.mp4"), 32_000)
+    assert asked == [4000, 20000] and [at for at, _ in readings] == [4000, 12000, 20000, 28000] and failed == 0
+
+
+def test_only_a_near_exact_repeat_counts_as_the_same_picture():
+    size = frames.SIGNATURE_WIDTH * frames.SIGNATURE_HEIGHT
+    still = bytes(size)
+    noise = bytes([10]) * size
+    mark = bytes([200]) * 120 + bytes(size - 120)  # a speaking border moving to another tile
+    assert frames.same_picture(still, still) and frames.same_picture(still, noise)
+    assert not frames.same_picture(still, mark)
+    assert not frames.same_picture(still, None)

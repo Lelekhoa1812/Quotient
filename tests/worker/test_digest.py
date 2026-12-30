@@ -787,3 +787,44 @@ def test_a_figure_offered_as_an_example_is_marked_as_one():
         "startups in the scouting workspace (spoken as a guess or example)",
         "of them replied",
     ]
+
+
+def test_an_offer_nobody_took_up_is_labelled_as_one():
+    from graph.digest import _offered
+
+    for said in ("I can run a demo for you", "happy to send a sample", "Would you like me to set up a trial?",
+                 "we could arrange a session next week", "if you like, I'll walk you through it", "we'd be more than happy to help with that"):
+        assert _offered(said), said
+    for said in ("I'll send the quote by Friday", "we will come back with the plan", "I can't make Monday", "I'll check what we can do", "let me follow up with Lee"):
+        assert not _offered(said), said
+
+
+def test_long_stretches_nothing_cites_are_written_up_and_only_new_items_are_added():
+    from types import SimpleNamespace
+
+    from loop.quality import _fill_gaps, _unread_lines
+
+    talk = " ".join(["word"] * 100)
+    lines = [{"id": f"s{index}", "text": talk} for index in range(20)]
+    assert [row["id"] for row in _unread_lines(lines, {"s0", "s10"})] == [f"s{i}" for i in range(1, 20) if i != 10]
+    assert _unread_lines(lines[:4], set()) == []  # too little left to be worth a call
+    assert _unread_lines(lines, {f"s{i}" for i in range(0, 20, 2)}) == []  # only short stretches
+
+    digest = {"summary": [{"text": "s", "span_ids": ["s0"]}], "decisions": [{"statement": "Keep the linked record field", "span_ids": ["s0"], "start_ms": 0}]}
+    extra = {"risks": [{"risk": "The linked record field may not be kept", "span_ids": ["s5"], "start_ms": 5},
+                       {"risk": "The YouTube stream link is still untested", "span_ids": ["s9"], "start_ms": 9}],
+             "concepts": [{"term": "Linked record", "explanation": "Keep the linked record field", "span_ids": ["s5"], "start_ms": 5}],
+             "decisions": [{"statement": "Embed the stream on the event page", "span_ids": ["s9"], "start_ms": 9}],
+             "summary": [{"text": "other", "span_ids": ["s9"]}]}
+    seen = {}
+
+    def call(prompt_id, body):
+        seen.update(body)
+        return SimpleNamespace(output=extra, tool_calls=[])
+
+    merged = _fill_gaps(call, {"transcript": lines, "claims": [{"span_id": "s0"}, {"span_id": "s9"}]}, digest, lambda raw: raw)
+    # Repeats of another section are dropped, and decisions and the summary are never taken from fragments.
+    assert [row["risk"] for row in merged["risks"]] == ["The YouTube stream link is still untested"]
+    assert "concepts" not in merged
+    assert merged["decisions"] == digest["decisions"] and merged["summary"] == digest["summary"]
+    assert seen["claims"] == [{"span_id": "s9"}] and "s0" not in {row["id"] for row in seen["transcript"]}

@@ -248,14 +248,15 @@ export function Overview({
               const record = action.actionId ? actions.find((item) => item.id === action.actionId) : undefined;
               const proposed = record ? record.acceptance !== "accepted" : false;
               const agreed = action.agreed || Boolean(record && !proposed);
-              const promised = !agreed && promisedByOwner(action, spans);
+              const offered = !agreed && action.offer;
+              const promised = !agreed && !offered && promisedByOwner(action, spans);
               return (
                 <li key={index} className="q-row">
                   <span
                     className={agreed ? "q-pill is-agreed" : promised ? "q-pill is-promised" : "q-pill"}
-                    title={promised ? "The owner said they would do this. Nobody else confirmed it." : undefined}
+                    title={offered ? "Offered. Nobody has taken it up yet." : promised ? "The owner said they would do this. Nobody else confirmed it." : undefined}
                   >
-                    {agreed ? "Agreed" : promised ? "Promised" : "Suggested"}
+                    {agreed ? "Agreed" : offered ? "Offered" : promised ? "Promised" : "Suggested"}
                   </span>
                   <div className="q-row-main">
                     <p>{t(action.task)} <Likely basis={action.basis} /></p>

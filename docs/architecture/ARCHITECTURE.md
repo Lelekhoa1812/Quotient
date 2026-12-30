@@ -7,7 +7,7 @@ Evidence-backed architecture map for the **meeting** repository (product name: *
 | Item | Value |
 | --- | --- |
 | Branch | `main` |
-| HEAD | `a7d56ef` — Record the staging rerun that read the test slide. |
+| HEAD | `407c2d9` — Name who announced a decision, and mark figures that were only examples. |
 | Dirty files | dirty: handoff.md and takeover.md. Goal journals are ignored. |
 | Graph freshness | `graphify-out/` rebuilt 2026-12-29; run `graphify update .` after code changes |
 

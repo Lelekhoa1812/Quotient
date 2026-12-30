@@ -49,7 +49,7 @@ test("answered questions, ideas and figures sit in their topic in time order; op
       questions: [question("answered", 65_000, true), question("open", 70_000, false)],
       concepts: [{ term: "Idea", explanation: "x", spanIds: [], basis: "confirmed", startMs: 62_000 }],
       figures: [{ value: "5", what: "five", spanId: "f", startMs: 100_000 }],
-      actions: [{ task: "Do it", owner: null, due: null, agreed: false, actionId: null, spanIds: [], basis: "confirmed", startMs: 90_000 }],
+      actions: [{ task: "Do it", owner: null, due: null, agreed: false, offer: false, actionId: null, spanIds: [], basis: "confirmed", startMs: 90_000 }],
     }),
     [card("shown", 75_000)],
   );

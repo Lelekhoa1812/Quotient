@@ -117,6 +117,16 @@ def _due(value: object) -> str | None:
 # A first-person promise in a transcript: "we will", "i'll", "i am going to". Used to say who owns a task when only one voice spoke it.
 _PROMISE = re.compile(r"\b(?:i|we)(?:['’]ll|\s+will|\s+shall|\s+can|\s+am\s+going\s+to|\s+are\s+going\s+to|\s+gonna|['’](?:m|re)\s+(?:gonna|going\s+to))\b(?!['’]t|\s+never\b|\s+not(?!\s+only\b))", re.I)
 
+# A step one side holds out for the other to take up ("if you like", "happy to", "we can ..."). It is listed
+# as offered, not as something anyone committed to, until another voice accepts it.
+_OFFER = re.compile(r"\b(?:would you like (?:me|us)|do you want (?:me|us)|(?<!not )happy to|if (?:you|they)(?:['’]d|\s+would)?\s+(?:like|want|wish)|let (?:me|us) know if)\b", re.I)
+_CAN = re.compile(r"\b(?:i|we)\s+(?:can|could)\b(?!['’]t|\s+not\b)", re.I)
+_FIRM = re.compile(r"\b(?:i|we)(?:['’]ll|\s+will|\s+shall|\s+am\s+going\s+to|\s+are\s+going\s+to|\s+gonna|['’](?:m|re)\s+(?:gonna|going\s+to))\b", re.I)
+
+
+def _offered(quote: str) -> bool:
+    return bool(_OFFER.search(quote)) or bool(_CAN.search(quote) and not _FIRM.search(quote))
+
 
 def _clean_item(item: dict) -> dict:
     item = dict(item)
@@ -528,6 +538,7 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
                 due = None
             out_actions.append({"task": text(item["task"]), "assignee": assignee,
                                 "due": due, "agreed": item.get("agreed") is True,
+                                "offer": item.get("agreed") is not True and _offered(text(item.get("quote"))),
                                 "action_id": link,
                                 "span_ids": ids, "claim_ids": claim_ids, "basis": level, "start_ms": when(ids)})
     out["actions"] = out_actions
@@ -625,6 +636,7 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
         missing = [
             row for row in figures
             if row["span_id"] in confirmed
+            and "(spoken as a guess or example)" not in str(row.get("what") or "")
             and str(row.get("what") or "").casefold() not in blob
             and str(row.get("value") or "").casefold() not in blob
         ]

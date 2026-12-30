@@ -3,7 +3,7 @@
 # contents, and stamped nearly every screen at the start of its window. What is on a slide, in a shared
 # application, or on a name tile has to be read from the picture itself, with its time known exactly.
 # Logic: Sample frames at an even interval, read each one on its own with a vision model that may only copy
-# what is legible, and turn the readings into screens (a frame that repeats the one before extends it) and
+# what is legible, spend more reads only where the screen changed (and none on a picture already read), and turn the readings into screens (a frame that repeats the one before extends it) and
 # name sightings (a name with the active-speaker mark is evidence about who is talking). A frame that cannot
 # be read is skipped, never guessed; names that look like placeholders are dropped in code as a second guard.
 
@@ -25,7 +25,11 @@ from registry.check import validate_json
 from registry.ids import FRAME
 
 FRAME_INTERVAL_MS = 8_000
-MAX_FRAMES = 160
+BASE_FRAMES = 160  # evenly spaced reads
+MAX_FRAMES = 300  # all reads of one recording; those past the base go only where the screen changed
+SIGNATURE_WIDTH, SIGNATURE_HEIGHT = 320, 180
+PIXEL_STEP = 24  # grey levels a pixel must move to count as changed
+REPEAT_SHARE = 0.0005  # at most this share of changed pixels is the same picture
 FRAME_WIDTH = 1280
 FRAME_TIMEOUT_SECONDS = 120
 SAME_SCREEN = 0.88  # text similarity above which two neighbouring frames show the same thing
@@ -36,7 +40,7 @@ _PLACEHOLDER = re.compile(
 )
 
 
-def frame_times(duration_ms: int, interval_ms: int = FRAME_INTERVAL_MS, limit: int = MAX_FRAMES) -> tuple[list[int], int]:
+def frame_times(duration_ms: int, interval_ms: int = FRAME_INTERVAL_MS, limit: int = BASE_FRAMES) -> tuple[list[int], int]:
     """Times (ms) of the frames to read: the middle of each interval, so a frame stands for the stretch around it.
     The interval widens for a long recording so the number of frames stays under the limit."""
     if duration_ms <= 0:
@@ -76,6 +80,35 @@ def extract_frame(path: Path, at_ms: int, dest: Path, should_stop=None) -> Path:
     if should_stop is not None and should_stop():
         raise AnalysisCancelled()
     return dest
+
+
+def picture_signature(path: Path, should_stop=None) -> bytes | None:
+    """A small grey copy of a frame, for telling whether two frames are the same picture. None when it cannot be made."""
+    from media.proc import run
+
+    try:
+        done = run(
+            ["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"scale={SIGNATURE_WIDTH}:{SIGNATURE_HEIGHT},format=gray", "-f", "rawvideo", "-"],
+            check=True,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=FRAME_TIMEOUT_SECONDS,
+            should_stop=should_stop,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    raw = done.stdout
+    return raw if raw and len(raw) == SIGNATURE_WIDTH * SIGNATURE_HEIGHT else None
+
+
+def same_picture(left: bytes | None, right: bytes | None) -> bool:
+    """A repeat, down to the speaking mark on a name tile, so a reading of one holds for the other."""
+    if left is None or right is None or len(left) != len(right):
+        return False
+    if left == right:
+        return True
+    changed = sum(1 for a, b in zip(left, right) if abs(a - b) > PIXEL_STEP)
+    return changed <= len(left) * REPEAT_SHARE
 
 
 def _request(prompt, schema: dict, image: bytes, model: str, region: str, cap: int, fallback: str | None = None) -> dict:
@@ -142,6 +175,29 @@ def _quality(reading: dict) -> tuple[int, int]:
     return (-len(_UNREADABLE.findall(text)), len(text))
 
 
+def _screen_changed(left: dict, right: dict) -> bool:
+    a, b = left["screen"], right["screen"]
+    if a["shown"] != b["shown"]:
+        return True
+    return bool(a["shown"]) and not _same_screen(a, b)
+
+
+def change_points(results: dict[int, dict | None], room: int) -> list[int]:
+    """Times midway between two read frames that show different screens, spread over the recording when there
+    are more of them than reads left."""
+    ordered = sorted(results)
+    found = [
+        (a + b) // 2
+        for a, b in zip(ordered, ordered[1:])
+        if b - a > FRAME_INTERVAL_MS and results[a] is not None and results[b] is not None and _screen_changed(results[a], results[b])
+    ]
+    if room <= 0:
+        return []
+    if len(found) <= room:
+        return found
+    return [found[index * len(found) // room] for index in range(room)]
+
+
 def merge_readings(
     readings: list[tuple[int, dict]],
     interval_ms: int,
@@ -158,10 +214,14 @@ def merge_readings(
     half = interval_ms // 2
     screens: list[dict] = []
     sightings: list[Sighting] = []
-    for at, reading in readings:
+    for index, (at, reading) in enumerate(readings):
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
-        start, end = max(0, at - half), min(duration_ms, at + half)
+        # A frame stands for the stretch around it, up to halfway to its neighbours: the extra reads where the
+        # screen changed are closer together than the even ones.
+        before = (readings[index - 1][0] + at) // 2 if index else 0
+        after = (at + readings[index + 1][0]) // 2 if index + 1 < len(readings) else duration_ms
+        start, end = max(0, at - half, before), min(duration_ms, at + half, after)
         shown = reading["screen"]
         if shown["shown"] and (shown["text"].strip() or shown["details"].strip() or shown["title"].strip()):
             last = screens[-1] if screens else None
@@ -226,14 +286,28 @@ class FrameReader:
         prompt = self.registry.prompt(FRAME)
         schema = self.registry.schema_for(FRAME)
         with tempfile.TemporaryDirectory(prefix="quotient-frames-") as scratch:
-            def one(at: int):
+            def extract(at: int):
                 # Bugs vs Fixes
                 # Bug: Cancel marks the remaining frames unread and lets the meeting continue, and the vision call already in flight ignores the stop flag.
                 # Fix: Raise AnalysisCancelled on stop, and pass that flag into respond when the transport accepts it.
                 if should_stop is not None and should_stop():
                     raise AnalysisCancelled()
                 try:
-                    image = extract_frame(path, at, Path(scratch) / f"f{at}.jpg", should_stop=should_stop).read_bytes()
+                    picture = extract_frame(path, at, Path(scratch) / f"f{at}.jpg", should_stop=should_stop)
+                    return at, picture, picture_signature(picture, should_stop=should_stop)
+                except AnalysisCancelled:
+                    raise
+                except Exception as skipped:
+                    if not isinstance(skipped, (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError)):
+                        raise
+                    print(f"frame {at} skipped: {type(skipped).__name__}", file=sys.stderr, flush=True)
+                    return at, None, None
+
+            def one(at: int, picture: Path):
+                if should_stop is not None and should_stop():
+                    raise AnalysisCancelled()
+                try:
+                    image = picture.read_bytes()
                     # Bugs vs Fixes
                     # Bug: Cancel can land while the sampled jpeg is read, and the vision call still starts.
                     # Fix: Stop after that read if the meeting is already cancelled.
@@ -262,7 +336,7 @@ class FrameReader:
                         response = read()
                     except TimeoutError:
                         response = read()  # one model read can time out on a busy host; a second try is cheap
-                    return at, validate_json(response.get("output_text", ""), schema)
+                    return validate_json(response.get("output_text", ""), schema)
                 except AnalysisCancelled:
                     raise
                 except NotInvocable:
@@ -283,10 +357,41 @@ class FrameReader:
                     if not isinstance(skipped, (SchemaRejected, RuntimeError, TimeoutError, OSError, subprocess.SubprocessError)):
                         raise
                     print(f"frame {at} skipped: {type(skipped).__name__}", file=sys.stderr, flush=True)
-                    return at, None
+                    return None
 
-            results = map_ordered(one, times, should_stop=should_stop)
-        readings = [(at, data) for at, data in results if data is not None]
+            def read_run(run: list[tuple[int, Path]]):
+                # The frames of one run are the same picture: one reading serves all, and a second frame is
+                # tried if the first cannot be read.
+                for at, picture in run[:2]:
+                    data = one(at, picture)
+                    if data is not None:
+                        return data
+                return None
+
+            def read_at(wanted: list[int]) -> dict[int, dict | None]:
+                out: dict[int, dict | None] = {}
+                runs: list[list[tuple[int, Path]]] = []
+                reference: bytes | None = None
+                for at, picture, signature in map_ordered(extract, wanted, should_stop=should_stop):
+                    if picture is None:
+                        out[at] = None
+                        continue
+                    if runs and same_picture(reference, signature):
+                        runs[-1].append((at, picture))
+                    else:
+                        runs.append([(at, picture)])
+                        reference = signature
+                for run, data in zip(runs, map_ordered(read_run, runs, should_stop=should_stop)):
+                    for at, _ in run:
+                        out[at] = data
+                return out
+
+            results = read_at(times)
+            spent = len(times)
+            while extra := change_points(results, MAX_FRAMES - spent):
+                results.update(read_at(extra))
+                spent += len(extra)
+        readings = [(at, results[at]) for at in sorted(results) if results[at] is not None]
         # Bugs vs Fixes
         # Bug: Cancel can land after the last frame is read, and those readings are still returned.
         # Fix: Honour the stop flag before the frame scan returns.

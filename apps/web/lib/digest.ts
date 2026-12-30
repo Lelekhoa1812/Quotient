@@ -31,7 +31,7 @@ export function promisedByOwner(action: { owner: string | null; spanIds: string[
   return spans.some((span) => cited.has(span.id) && span.speaker_hypothesis_id === action.owner && PROMISE.test(span.text || span.raw_text || ""));
 }
 
-export type DigestAction = { task: string; owner: string | null; due: string | null; agreed: boolean; actionId: string | null; spanIds: string[]; basis: Basis; startMs: number | null };
+export type DigestAction = { task: string; owner: string | null; due: string | null; agreed: boolean; offer: boolean; actionId: string | null; spanIds: string[]; basis: Basis; startMs: number | null };
 export type Question = { question: string; askedBy: string | null; startMs: number | null; askedSpanId: string; answered: boolean; answer: string | null; answerMs: number | null; answerSpanId: string | null };
 export type Position = { speaker: string | null; position: string; spanIds: string[]; startMs: number | null };
 export type Disagreement = { topic: string; positions: Position[]; startMs: number | null };
@@ -128,6 +128,7 @@ export function parseDigest(value: unknown): Digest | null {
         owner: asString(row.assignee) ?? asString(row.owner),
         due: dueText(asString(row.due)),
         agreed: row.agreed === true,
+        offer: row.offer === true,
         actionId: asString(row.action_id),
         spanIds: stringList(row.span_ids),
         basis: basis(row.basis),

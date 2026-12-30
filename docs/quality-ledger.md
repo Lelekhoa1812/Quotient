@@ -2911,3 +2911,27 @@ Afterwards both test meetings were removed from the list (the portal's delete ke
 
 **Limits.** The other decision without a decider (the two demo day landing pages) stays unnamed: one person proposed it and another accepted it tentatively. The stored SBC walkaway is unchanged and has not been rescored.
 
+
+## Frame reads where the screen changes (2026-12-30)
+
+**Decision.** The owner raised the frame cap to about 300 and asked for reads to be spent wisely. A recording gets the same evenly spaced 160 reads as before. Reads past that, up to 300 in all, go only midway between two frames that show different screens, until the change is pinned to within eight seconds. A frame that repeats the last picture read (at most 0.05% of pixels changed) is not read again.
+
+**Measured, no model calls.** With 300 samples of the 81-minute Kollab recording and the 55-minute SBC recording, the repeat check skips none at that threshold: the webcam tiles move in every sample. A looser threshold (0.5%) would skip 8 to 22% but could miss a speaking mark moving between name tiles, so it was not used. The repeat check saves reads only on still recordings, such as slides with no camera.
+
+**Not verified.** The extra reads have unit tests only; no long recording has been read with a vision model since the change.
+
+## Offers are actions, labelled "Offered" (2026-12-30)
+
+**Decision.** In a sales or customer call, the writer now lists a step the vendor offers and the customer has not taken up as an action. Code labels an action "Offered" (portal, downloads, API field `offer`) from its quoted words when nobody agreed; the label applies in any meeting.
+
+**Measured on NVIDIA NIM.** An invented 18-line sales call, two runs: the three untaken offers were listed and labelled, the accepted offer and the firm promise came out agreed, and neither product capability remark was listed. The real sales call recording is not on this machine.
+
+## A second pass over the stretches nothing cites (2026-12-30)
+
+**Decision.** When long stretches of the transcript (120 words or more each, 600 in all) are cited by no item, those lines are written up once more and new actions, disagreements, positions, risks and concepts are added. Decisions, figures and questions are not taken, and an item that repeats any section is dropped. It costs one more model call on long recordings.
+
+**Measured on the stored 55-minute SBC meeting.** The first summary left 4,225 of 7,812 words in uncited stretches. Untrimmed, the second pass added 35 items; an independent Haiku check judged 16 good, 11 repeats, 7 weak and 1 wrong, and the blind NIM scorer's faults rose from 2 to 5. That led to the trims above.
+
+**After the trims.** 15 items were added, 12 of them judged new and useful against the same audit. Over three scorer runs each, without and with them: faithfulness 4.0 and 3.7, completeness 4.3 and 4.0, usefulness 4.0 and 4.3, actions 4.3 and 3.7, noise 3.3 and 3.7. Run-to-run spread on the unchanged summary was as large as the differences, and only one fault in the three runs came from an added item. **The scorer shows no completeness gain**: it checks eight key points, which the first summary already carried. The owner chose to ship it on 2026-12-30.
+
+**Also fixed.** The read path appended figure labels to the summary with no values, which read as nonsense. It now writes "Figures mentioned: ..." with at most three, and no figure spoken as a guess.

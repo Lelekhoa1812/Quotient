@@ -1071,6 +1071,9 @@ def _digest(ledger, call, claims, actions, should_stop=None):
         digest = _reviewed(call, payload, turn.output, digest, lambda raw: ground_digest(raw, ledger.spans, claims, actions, speakers, known_names), handlers, should_stop)
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
+        digest = _fill_gaps(call, payload, digest, lambda raw: ground_digest(raw, ledger.spans, claims, [], speakers, known_names), should_stop)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         digest = _verify_questions(ledger, call, digest, should_stop)
         from jev.rank import rank_digest
 
@@ -1164,6 +1167,109 @@ def _reviewed(call, payload, draft_output, draft, ground, handlers=None, should_
         print("digest review kept the draft: the review was thinner", file=sys.stderr, flush=True)
         return draft
     return review
+
+
+# Motivation vs Logic
+# Motivation: On long recordings one writing pass leaves whole stretches untouched (on a 55-minute meeting,
+# more than half the words sat in stretches no item cited), so positions, figures and follow-ups were lost.
+# Logic: The lines of each long stretch nothing cites are written up once more on their own, with the same
+# prompt and the same grounding. Only list items are taken, and only ones no section of the walkaway already
+# says. Decisions, figures and questions are not taken: read without their context they came out as points
+# nobody had settled, as bare or guessed numbers and as half-questions. The summary, outcome, topics and
+# speaker names stay as written. A failure keeps the walkaway as it was.
+FILL_STRETCH_WORDS = 120  # an uncited stretch shorter than this is small talk or a passing remark
+FILL_TOTAL_WORDS = 600  # less than this left unread in all is not worth another call
+FILL_REPEAT = 0.6  # share of the shorter item's words that makes two items say the same thing
+FILL_SHARED = 3  # and at least this many words, so a short label alone does not match
+_FILLED = {
+    "actions": ("task",), "disagreements": ("topic",),
+    "perspectives": ("position",), "risks": ("risk",), "concepts": ("term", "explanation"),
+}
+_SAID = {**_FILLED, "summary": ("text",), "decisions": ("statement",), "key_figures": ("value", "what"), "open_questions": ("question", "answer")}
+
+
+def _cited(digest: dict) -> set[str]:
+    found: set[str] = set()
+    for name in _SAID:
+        for item in digest.get(name) or []:
+            found.update(item.get("span_ids") or [])
+            found.update(item[key] for key in ("span_id", "asked_span_id", "answer_span_id") if item.get(key))
+            for position in item.get("positions") or []:
+                found.update(position.get("span_ids") or [])
+    if isinstance(digest.get("outcome"), dict):
+        found.update(digest["outcome"].get("span_ids") or [])
+    return found
+
+
+def _unread_lines(lines: list[dict], cited: set[str]) -> list[dict]:
+    """The transcript lines of the long stretches no item cites; empty when too little is left to matter."""
+    stretches: list[list[dict]] = [[]]
+    for line in lines:
+        if line.get("id") is None or line["id"] in cited:
+            stretches.append([])
+        else:
+            stretches[-1].append(line)
+    size = lambda rows: sum(len(str(row.get("text") or "").split()) for row in rows)  # noqa: E731
+    long = [rows for rows in stretches if size(rows) >= FILL_STRETCH_WORDS]
+    if sum(size(rows) for rows in long) < FILL_TOTAL_WORDS:
+        return []
+    return [row for rows in long for row in rows]
+
+
+def _item_words(item: dict, keys: tuple[str, ...]) -> set[str]:
+    return set(re.findall(r"[a-z0-9]{3,}", " ".join(str(item.get(key) or "") for key in keys).casefold())) - _FILLER
+
+
+_FILLER = frozenset("the and for that this with from will can they their them are was not but has have says said should would could when what which into about need needs".split())
+
+
+def _says_the_same(left: set[str], right: set[str]) -> bool:
+    shared = len(left & right)
+    return shared >= FILL_SHARED and shared >= FILL_REPEAT * min(len(left), len(right))
+
+
+def _merged(digest: dict, extra: dict) -> dict:
+    out = dict(digest)
+    said = [_item_words(item, keys) for name, keys in _SAID.items() for item in digest.get(name) or []]
+    for name, keys in _FILLED.items():
+        kept = list(digest.get(name) or [])
+        for item in extra.get(name) or []:
+            words = _item_words(item, keys)
+            if not words or any(_says_the_same(words, other) for other in said):
+                continue
+            kept.append(item)
+            said.append(words)
+        if kept:
+            out[name] = sorted(kept, key=lambda item: item.get("start_ms") or 0)
+    return out
+
+
+def _fill_gaps(call, payload, digest, ground, should_stop=None):
+    if not isinstance(digest, dict):
+        return digest
+    lines = _unread_lines(payload.get("transcript") or [], _cited(digest))
+    if not lines:
+        return digest
+    if should_stop is not None and should_stop():
+        raise AnalysisCancelled()
+    shown = {line["id"] for line in lines}
+    body = {"transcript": lines, "claims": [row for row in payload.get("claims") or [] if row.get("span_id") in shown], "actions": []}
+    if payload.get("known_names"):
+        body["known_names"] = payload["known_names"]
+    try:
+        turn = complete_with_tools(lambda request: call(DIGEST, request), {}, body, should_stop=should_stop)
+        extra = ground(turn.output) if turn is not None else None
+    except AnalysisCancelled:
+        raise
+    except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable):
+        raise
+    except Exception as exc:  # the walkaway is already whole without this
+        print(f"digest fill skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
+        return digest
+    if not isinstance(extra, dict):
+        print("digest fill skipped: no answer", file=sys.stderr, flush=True)
+        return digest
+    return _merged(digest, extra)
 
 
 # Motivation vs Logic

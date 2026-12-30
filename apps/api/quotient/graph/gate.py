@@ -1222,6 +1222,13 @@ def _figures_from_claims(figures: list, claims: list, spans_by_id: dict, names: 
     return kept
 
 
+def _figure_part(figure: dict) -> str:
+    """One figure with its value. A label alone ("startups showing instead of 10") has lost the number it names."""
+    what = str(figure.get("what")).strip().rstrip(".")
+    value = str(figure.get("value") or "").strip()
+    return what if value.casefold() in what.casefold() else f"{value} {what}"
+
+
 def _summary_from_figures(summary: list, figures: list, claims: list) -> list:
     """Name walkaway figures in the summary when the digest omitted them."""
     rows = [row for row in summary if isinstance(row, dict)]
@@ -1242,7 +1249,11 @@ def _summary_from_figures(summary: list, figures: list, claims: list) -> list:
             continue
         if what.casefold() in blob or (isinstance(value, str) and value.strip() and value.casefold() in blob):
             continue
+        # A number offered as a guess or an example is not one of the recording's figures to lead with.
+        if "(spoken as a guess or example)" in what:
+            continue
         missing.append(figure)
+    missing = missing[:3]
     if not missing:
         return rows
     claim_ids: list[str] = []
@@ -1260,7 +1271,8 @@ def _summary_from_figures(summary: list, figures: list, claims: list) -> list:
     start_ms = missing[0].get("start_ms")
     rows.append(
         {
-            "text": " ".join(str(figure.get("what")).strip() for figure in missing),
+            # The same wording the worker writes, so a stored walkaway and a read one match.
+            "text": f"Figures mentioned: {'; '.join(_figure_part(figure) for figure in missing)}.",
             "span_ids": [figure["span_id"] for figure in missing],
             "claim_ids": claim_ids,
             "basis": "confirmed",

@@ -69,7 +69,7 @@ def build(row: dict, out_dir: Path, label: str) -> tuple[int, int]:
 
     at = lambda x: f"@{clock(x.get('start_ms') or 0)}"  # noqa: E731
     section("DECISIONS", digest.get("decisions"), lambda x: f"- [{x.get('status')}] {fix(x['statement'])} (decided by {voice(x.get('decided_by'))}) {at(x)}")
-    section("ACTIONS", digest.get("actions"), lambda x: f"- {fix(x['task'])} | owner: {voice(x.get('assignee'))} | due: {x.get('due') or NOT_STATED} | agreed: {x.get('agreed')} {at(x)}")
+    section("ACTIONS", digest.get("actions"), lambda x: f"- {fix(x['task'])} | owner: {voice(x.get('assignee'))} | due: {x.get('due') or NOT_STATED} | agreed: {x.get('agreed')}{' | offered, not yet taken up' if x.get('offer') else ''} {at(x)}")
     section("QUESTIONS", digest.get("open_questions"), lambda x: f"- {fix(x['question'])} | answered: {x.get('answered')} | {fix(x.get('answer') or '')} {at(x)}")
     section("DISAGREEMENTS", digest.get("disagreements"), lambda x: f"- {fix(x.get('topic') or '')}: " + " VS ".join(f"{voice(p.get('speaker'))}: {fix(p.get('position') or p.get('text') or '')}" for p in x.get("positions") or []))
     section("WHO ARGUED WHAT", digest.get("perspectives"), lambda x: f"- {voice(x.get('speaker'))}: {fix(x.get('position') or x.get('text') or '')} {at(x)}")

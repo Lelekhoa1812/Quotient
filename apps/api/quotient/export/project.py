@@ -700,7 +700,7 @@ def _digest_blocks(digest: dict, names: dict[str, str] | None = None, projected:
         for row in digest.get("decisions") or []
     ])
     section("Action items", [
-        f"{'Agreed' if row.get('agreed') else 'Suggested'}: {row.get('task', '')}"
+        f"{'Agreed' if row.get('agreed') else 'Offered' if row.get('offer') else 'Suggested'}: {row.get('task', '')}"
         f"{' (owner ' + _speaker(row.get('assignee'), names) + ')' if row.get('assignee') else ''}"
         f"{' (due ' + str(row.get('due')) + ')' if row.get('due') else ''}{_mark(row)}{_at(row)}"
         for row in digest.get("actions") or []
