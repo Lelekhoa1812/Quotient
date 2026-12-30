@@ -187,3 +187,11 @@ test("a gap reason names the kept person instead of a voice id", async () => {
   assert.equal(readable("The incomplete line does not establish what spk_2 can do.", names, 3), "The incomplete line does not establish what Liam Le can do.");
   assert.equal(readable("Spk_8's sentence is interrupted and incomplete.", names, 3), "Bill Kollatos's sentence is interrupted and incomplete.");
 });
+
+test("one person split across two voices is named once", async () => {
+  const { readable } = await import("@/lib/present");
+  const names = new Map([["spk_1", "Maddy"], ["spk_2", "Maddy"], ["spk_0", "Jason Pham"]]);
+  assert.equal(readable("Jason shows the lookup to spk_1 and spk_2.", names, 3), "Jason shows the lookup to Maddy.");
+  assert.equal(readable("Maddy, Maddy, and spk_0 agreed.", names, 3), "Maddy, and Jason Pham agreed.");
+  assert.equal(readable("Maddy and Maddy's mentor met.", names, 3), "Maddy and Maddy's mentor met.");
+});

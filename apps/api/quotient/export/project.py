@@ -642,7 +642,10 @@ def _named(value: str, names: dict[str, str] | None = None) -> str:
     text = re.sub(r"\bspk_(\d+)\b", lambda m: _speaker(f"spk_{m.group(1)}", names), value, flags=re.I)
     labels = {label for label in (names or {}).values() if isinstance(label, str) and label.strip()}
     for label in labels:
-        text = re.sub(rf"\bSpeaker(?:\s+hypothesis)?\s+{re.escape(label)}(?![\w])", label, text, flags=re.I)
+        again = re.escape(label)
+        text = re.sub(rf"\bSpeaker(?:\s+hypothesis)?\s+{again}(?![\w])", label, text, flags=re.I)
+        # One person split across two voices reads once, not as "Maddy and Maddy".
+        text = re.sub(rf"\b{again}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+){again}(?![\w'\u2019-]))+", lambda _: label, text)
     return re.sub(r"\bSpeaker hypothesis (Speaker \d+)\b", r"\1", text, flags=re.I)
 
 

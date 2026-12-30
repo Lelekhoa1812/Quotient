@@ -853,3 +853,14 @@ def test_long_stretches_nothing_cites_are_written_up_and_only_new_items_are_adde
     assert "concepts" not in merged
     assert merged["decisions"] == digest["decisions"] and merged["summary"] == digest["summary"]
     assert seen["claims"] == [{"span_id": "s9"}] and "s0" not in {row["id"] for row in seen["transcript"]}
+
+
+def test_one_person_split_across_two_voices_is_named_once():
+    spans = [_span("s1", "I will share the lookup.", 0, 900, "spk_0")]
+    raw = {"title": "Lookup", "summary": [
+        {"text": "Jason shows the lookup to Maddy and Maddy.", "span_ids": ["s1"]},
+        {"text": "Maddy, Maddy, and Jason agreed; Maddy and Maddy's mentor joins later.", "span_ids": ["s1"]},
+    ]}
+    digest = ground_digest(raw, spans, [], [], {"spk_0"}, {"spk_1": "Maddy", "spk_2": "Maddy"}, {"Maddy", "Jason"})
+    assert [row["text"] for row in digest["summary"]] == [
+        "Jason shows the lookup to Maddy.", "Maddy, and Jason agreed; Maddy and Maddy's mentor joins later."]

@@ -310,15 +310,19 @@ def claim_rows(claims: list) -> list[dict]:
     return rows
 
 
-def _respell(value, spelling: dict[str, str]):
-    """Every text field with misheard names spelled as the picture shows them. Ids and due words stay as they are."""
+def _respell(value, spelling: dict[str, str], names: tuple[str, ...] = ()):
+    """Every text field with misheard names spelled as the picture shows them, and one person named once: a
+    person split across two voices otherwise reads as "Maddy and Maddy". Ids and due words stay as they are."""
     if isinstance(value, dict):
-        return {key: item if key.endswith(("_id", "_ids")) or key in {"id", "due", "mermaid"} else _respell(item, spelling) for key, item in value.items()}
+        return {key: item if key.endswith(("_id", "_ids")) or key in {"id", "due", "mermaid"} else _respell(item, spelling, names) for key, item in value.items()}
     if isinstance(value, list):
-        return [_respell(item, spelling) for item in value]
+        return [_respell(item, spelling, names) for item in value]
     if isinstance(value, str):
         for heard, actual in spelling.items():
             value = re.sub(rf"\b{re.escape(heard)}\b", actual, value)
+        for name in names:
+            again = re.escape(name)
+            value = re.sub(rf"\b{again}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+){again}(?![\w'\u2019-]))+", lambda _: name, value)
     return value
 
 
@@ -728,4 +732,5 @@ def ground_digest(raw: dict | None, spans: list, claims: list, actions: list, sp
             seen.add(sig)
             unique.append(row)
         out[key] = unique
-    return _respell(out, spelling) if spelling else out
+    names = tuple(sorted(shown_names | {name.strip() for name in (known_names or {}).values() if isinstance(name, str) and name.strip()}, key=len, reverse=True))
+    return _respell(out, spelling, names) if spelling or names else out

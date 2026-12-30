@@ -2953,3 +2953,11 @@ Afterwards both test meetings were removed from the list (the portal's delete ke
 **Cause.** A 25-minute test analysed for 5.6 hours and then failed. The summary had been written; its second check timed out on NVIDIA's free hosts, was retried through every wait for about four hours, and that failure failed the meeting.
 
 **Decision.** Passes that only check or improve a finished result (summary review, second pass over uncited lines, question check, screen readings, chart) are now dropped when the host is busy, and the meeting publishes with what it has. A refused key or model still fails the meeting. The review, question check, screen and chart calls wait once, not four times. A summary published this way has not had its second check, and only the worker log says so. Unit tested; not yet seen live.
+
+## The 25-minute check, and one person named twice (2026-12-31)
+
+**Run.** 25 minutes of the SBC recording (minute 14 to 39) on free NIM, Fish and FreeRouter frames, with no Bedrock. A first try hit the sliver fault above and a second the busy-host fault above. The third was interrupted by the local app stopping (cause unknown), resumed on restart and finished at `needs_review`. The summary review was skipped as models were busy, and the meeting still published, which is the earlier fix working on a real run. The second pass ran, no frames were reported unread (read before the interruption and cached), the brief used "Maddy" and never "Marty", and one action is labelled as an offer. This run was not scored.
+
+**Found.** The summary said "to Maddy and Maddy": the diarizer split one person into four voices, too much talk-over to merge them safely. A name repeated in a list is now written once in new analyses, downloads and the portal. Voices are not merged, so the transcript and people list still show each voice. Two different people with the same first name would also read once in such a list.
+
+**Still open from this result.** Some actions are too vague to use ("will probably do that soon", "send something over").

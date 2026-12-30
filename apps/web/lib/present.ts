@@ -225,6 +225,9 @@ function plainSpeaker(text: string, names: Map<string, string>, voices: number):
     if (!label.trim()) continue;
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     out = out.replace(new RegExp(`\\bSpeaker(?:\\s+hypothesis)?\\s+${escaped}(?![\\p{L}\\p{N}_])`, "giu"), label);
+    // One person split across two voices reads once, not as "Maddy and Maddy".
+    const again = `(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+(?:and|&)\\s+)${escaped}(?![\\p{L}\\p{N}_'’-]))+`;
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}${again}`, "gu"), () => label);
   }
   return out.replace(/\bSpeaker hypothesis (Speaker \d+)\b/gi, "$1");
 }

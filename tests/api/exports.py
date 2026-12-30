@@ -1215,3 +1215,11 @@ def test_a_stored_digest_diagram_of_any_other_type_is_not_shown():
     for source, shown in (("flowchart TD\n A --> B", True), ("sequenceDiagram\n A->>B: hi", True), ("xychart-beta\n bar [1]", False), ("gantt\n x", False), ("", False), ("   ", False)):
         out = _digest({"diagram": {"kind": "flowchart", "mermaid": source, "span_ids": ["s1"]}}, spans)
         assert (out["diagram"] is not None) is shown, source
+
+
+def test_downloads_name_one_person_split_across_two_voices_once():
+    from quotient.export.project import _named
+
+    names = {"spk_0": "Jason Pham", "spk_1": "Maddy", "spk_2": "Maddy"}
+    assert _named("spk_0 shows the lookup to spk_1 and spk_2.", names) == "Jason Pham shows the lookup to Maddy."
+    assert _named("Maddy and Maddy's mentor met.", names) == "Maddy and Maddy's mentor met."
