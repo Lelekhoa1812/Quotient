@@ -357,3 +357,50 @@ def test_a_busy_host_keeps_the_walkaway_but_a_refused_one_fails_the_meeting():
     assert _verify_questions(ledger, raising(True), questions) is questions
     with pytest.raises(NotInvocable):
         _verify_questions(ledger, raising(False), questions)
+
+
+def test_a_listed_action_stays_only_when_the_lines_take_it_on():
+    from types import SimpleNamespace
+
+    from errors import NotInvocable
+    from loop.quality import _verify_actions
+
+    def line(number, voice, said):
+        return SimpleNamespace(id=f"s{number}", kind="speech", text=said, start_ms=number * 1000, speaker_hypothesis_id=voice)
+
+    ledger = SimpleNamespace(spans=[line(1, "spk_0", "I'll send the deck."), line(2, "spk_0", "I cannot do that in Airtable."),
+                                    line(3, "spk_1", "Okay."), line(4, "spk_1", "Unrelated talk.")])
+    actions = [{"task": "send the deck", "span_ids": ["s1"], "claim_ids": []},
+               {"task": "do a task in Airtable", "span_ids": ["s2"], "claim_ids": ["claim-1"]},
+               {"task": "invented yes", "span_ids": ["s4"], "claim_ids": []}]
+    answers = {"send the deck": {"verdict": "yes", "quote": "I'll send the deck"},
+               "do a task in Airtable": {"verdict": "no", "quote": None},
+               "invented yes": {"verdict": "yes", "quote": "words nobody said"}}
+    seen = []
+
+    def call(prompt_id, payload):
+        seen.append((prompt_id, payload))
+        return SimpleNamespace(output=answers[payload["task"]])
+
+    kept = _verify_actions(ledger, call, {"actions": actions})["actions"]
+    # A claim does not carry an action the lines deny, and a yes needs words that are really there.
+    assert [row["task"] for row in kept] == ["send the deck"]
+    assert {prompt for prompt, _ in seen} == {"meeting.action_check.v1"}
+    # The kept action was checked once, each removed one twice; the cited line goes with its neighbours.
+    assert sorted(len(payload["lines"]) for _, payload in seen) == [2, 2, 2, 3, 3]
+
+    second = iter([{"verdict": "no", "quote": None}, {"verdict": "yes", "quote": "I'll send the deck"}])
+    once = _verify_actions(ledger, lambda prompt_id, payload: SimpleNamespace(output=next(second)), {"actions": actions[:1]})
+    assert [row["task"] for row in once["actions"]] == ["send the deck"]  # one rejection is not enough
+
+    def busy(prompt_id, payload):
+        raise NotInvocable("model", "busy", passing=True)
+
+    # With no verdict, only an action a verified claim backs stays.
+    assert [row["task"] for row in _verify_actions(ledger, busy, {"actions": actions})["actions"]] == ["do a task in Airtable"]
+
+    def refused(prompt_id, payload):
+        raise NotInvocable("model", "refused")
+
+    with pytest.raises(NotInvocable):
+        _verify_actions(ledger, refused, {"actions": actions})

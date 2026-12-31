@@ -44,6 +44,7 @@ PINS = {
     "digest": "llm",
     "digest_review": "llm",
     "answer_check": "slm",
+    "action_check": "llm",
     "screen_use": "llm",
     "dissent": "slm",
     "chart": "slm",

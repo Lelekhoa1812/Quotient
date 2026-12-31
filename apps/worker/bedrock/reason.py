@@ -39,7 +39,7 @@ _MODELS = {
 # Seconds an analysis waits before asking again, after every model and key failed for a passing reason.
 PATIENCE_SECONDS = (60.0, 180.0, 300.0, 600.0)
 # Passes that only check or decorate a finished result: they are asked again once, then dropped.
-CHECKING_PROMPTS = frozenset({"meeting.digest_review.v1", "meeting.answer_check.v1", "meeting.screen_use.v1", "meeting.chart.v1"})
+CHECKING_PROMPTS = frozenset({"meeting.digest_review.v1", "meeting.answer_check.v1", "meeting.action_check.v1", "meeting.screen_use.v1", "meeting.chart.v1"})
 
 
 def estimate_tokens(text: str) -> int:

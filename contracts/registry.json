@@ -277,6 +277,18 @@
       "schema": "schemas/meeting.answer_check.v1.json"
     },
     {
+      "route": "action_check",
+      "pass": "action_check",
+      "prompt_id": "meeting.action_check.v1",
+      "schema_id": "meeting.action_check.v1",
+      "version": 1,
+      "active": true,
+      "model_role": "llm",
+      "dimension": null,
+      "prompt": "prompts/meeting.action_check.v1.yaml",
+      "schema": "schemas/meeting.action_check.v1.json"
+    },
+    {
       "route": "screen_use",
       "pass": "screen_use",
       "prompt_id": "meeting.screen_use.v1",

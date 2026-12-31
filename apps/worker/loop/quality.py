@@ -29,6 +29,7 @@ from registry.ids import (
     CHART,
     DIGEST,
     DIGEST_REVIEW,
+    ACTION_CHECK,
     ANSWER_CHECK,
     CLAIM,
     COMPACTION,
@@ -1092,6 +1093,9 @@ def _digest(ledger, call, claims, actions, should_stop=None):
         digest = _fill_gaps(call, payload, digest, lambda raw: ground_digest(raw, ledger.spans, claims, [], speakers, known_names, screen_names), should_stop)
         if should_stop is not None and should_stop():
             raise AnalysisCancelled()
+        digest = _verify_actions(ledger, call, digest, should_stop)
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
         digest = _verify_questions(ledger, call, digest, should_stop)
         from jev.rank import rank_digest
 
@@ -1303,6 +1307,73 @@ def _fill_gaps(call, payload, digest, ground, should_stop=None):
 # answer stands: verification never removes a walkaway or a question.
 ANSWER_WINDOW_MS = 8 * 60_000
 ANSWER_LINES = 160
+
+
+# Motivation vs Logic
+# Motivation: A listed action only had to quote a few words found in a cited line, or cite any confirmed claim,
+# so "I cannot do that in Airtable" was listed as "will do a task in Airtable". Nothing checked the meaning.
+# Logic: Every listed action is checked by a narrow pass over its cited lines and the lines beside them. A yes
+# that quotes words from those lines keeps it. Removing it takes two checks that agree, because one check now
+# and then rejected a real action. When a check cannot run, an action stays only if a verified claim backs it.
+def _verify_actions(ledger, call, digest, should_stop=None):
+    if not isinstance(digest, dict) or not digest.get("actions"):
+        return digest
+    speech = sorted(
+        (span for span in ledger.spans if span.kind == "speech" and (span.text or "").strip() and span.start_ms is not None),
+        key=lambda span: span.start_ms,
+    )
+    position = {span.id: index for index, span in enumerate(speech)}
+
+    def squash(value: str) -> str:
+        return " ".join("".join(ch.lower() if ch.isalnum() else " " for ch in value).split())
+
+    def stands(row) -> bool:
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        backed = bool(row.get("claim_ids"))
+        near = sorted({
+            index + step
+            for span_id in row.get("span_ids") or [] if (index := position.get(span_id)) is not None
+            for step in (-1, 0, 1) if 0 <= index + step < len(speech)
+        })
+        lines = [f"{speech[index].speaker_hypothesis_id or 'unknown'}: {speech[index].text.strip()}" for index in near]
+        if not lines:
+            return backed
+        for _ in range(2):
+            found = check(row, lines)
+            if found is None:
+                return backed
+            if found:
+                return True
+        return False
+
+    def check(row, lines) -> bool | None:
+        """One look: the lines take the task on, they do not, or no verdict."""
+        if should_stop is not None and should_stop():
+            raise AnalysisCancelled()
+        try:
+            turn = call(ACTION_CHECK, {"task": row["task"], "lines": lines})
+        except AnalysisCancelled:
+            raise
+        except (NotInvocable, ChatUnavailable, NimUnavailable, BedrockUnavailable) as exc:
+            _skip_if_busy(exc, "action check")
+            return None
+        except Exception as exc:  # an unusable answer is no verdict
+            print(f"action check skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
+            return None
+        output = getattr(turn, "output", None) if turn is not None else None
+        verdict = output.get("verdict") if isinstance(output, dict) else None
+        if verdict == "yes":
+            quote = squash(str(output.get("quote") or ""))
+            return bool(quote) and any(f" {quote} " in f" {squash(line)} " for line in lines)
+        return False if verdict == "no" else None
+
+    rows = list(digest["actions"])
+    kept = map_ordered(stands, rows, should_stop=should_stop)
+    dropped = len(rows) - sum(map(bool, kept))
+    if dropped:
+        print(f"action check removed {dropped} of {len(rows)}", file=sys.stderr, flush=True)
+    return {**digest, "actions": [row for row, keep in zip(rows, kept) if keep]}
 
 
 def _verify_questions(ledger, call, digest, should_stop=None):

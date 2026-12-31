@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "apps/worker/registry/ids.py": {
-    "mtime": 1792389901.34385,
-    "seen": 1793161528.068049,
-    "ast_hash": "d04e1840a01eb584011338e21fa4ca88",
+    "mtime": 1798678698.779964,
+    "seen": 1798680671.874572,
+    "ast_hash": "da73924f832e5b767fa58da220aa69e2",
     "semantic_hash": ""
   },
   "apps/worker/registry/load.py": {
@@ -180,9 +180,9 @@
     "semantic_hash": ""
   },
   "contracts/registry.json": {
-    "mtime": 1792726350.5101528,
-    "seen": 1793161528.068065,
-    "ast_hash": "fa8f78937988f7253f089fe056040816",
+    "mtime": 1798678698.7788165,
+    "seen": 1798680671.87458,
+    "ast_hash": "d083e34baadae9f183c7f5cb14282c91",
     "semantic_hash": ""
   },
   "contracts/schemas/meeting.chart.v1.json": {
@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "tests/contracts/isolation.py": {
-    "mtime": 1792726443.334653,
-    "seen": 1793161528.0681012,
-    "ast_hash": "2d27091255599bf4a33927d096ec25c1",
+    "mtime": 1798678716.415937,
+    "seen": 1798680671.874633,
+    "ast_hash": "da481c1dccda1cab26478bb707294cb3",
     "semantic_hash": ""
   },
   "contracts/prompts/meeting.chart.v1.yaml": {
@@ -702,9 +702,9 @@
     "semantic_hash": ""
   },
   "apps/worker/bedrock/reason.py": {
-    "mtime": 1798632950.1811848,
-    "seen": 1798633155.08097,
-    "ast_hash": "12abb7bd65ec4a6808e2d5ed98241ded",
+    "mtime": 1798678698.7809603,
+    "seen": 1798680671.874538,
+    "ast_hash": "d4bc07ecab764420178adee882a11ac3",
     "semantic_hash": ""
   },
   "apps/worker/bedrock/turn.py": {
@@ -804,9 +804,9 @@
     "semantic_hash": ""
   },
   "apps/worker/loop/quality.py": {
-    "mtime": 1798674122.7831557,
-    "seen": 1798674814.201086,
-    "ast_hash": "49fd7c5e39613628f75e3cf8a716909a",
+    "mtime": 1798679216.3201098,
+    "seen": 1798680671.874559,
+    "ast_hash": "cb2693812950503d2f728e52a76c2dc1",
     "semantic_hash": ""
   },
   "apps/worker/loop/store.py": {
@@ -1974,9 +1974,9 @@
     "semantic_hash": ""
   },
   "tests/worker/test_digest_review.py": {
-    "mtime": 1798632875.4775908,
-    "seen": 1798633155.0812428,
-    "ast_hash": "0db0bd6033ef464cb4fbec0be7300f88",
+    "mtime": 1798679216.320522,
+    "seen": 1798680671.874645,
+    "ast_hash": "2d7aa312f96a880e5009352303a01b86",
     "semantic_hash": ""
   },
   "tests/worker/test_digest_visual.py": {
@@ -2100,15 +2100,15 @@
     "semantic_hash": ""
   },
   "docs/next-steps.md": {
-    "mtime": 1798674759.3203566,
-    "seen": 1798674814.201549,
-    "ast_hash": "9db35fd393fbd1c9b7ac81f340962375",
+    "mtime": 1798680564.4731073,
+    "seen": 1798680671.874687,
+    "ast_hash": "24cf20dd168c064eda45584fba9386a8",
     "semantic_hash": ""
   },
   "docs/quality-ledger.md": {
-    "mtime": 1798674759.3193114,
-    "seen": 1798674814.2015512,
-    "ast_hash": "f0571696dc57ec1ff1484aeb15a05f0d",
+    "mtime": 1798680564.4713314,
+    "seen": 1798680671.874688,
+    "ast_hash": "7c61d61f090342083e9158b23eeb78ed",
     "semantic_hash": ""
   },
   "requirements-dev.txt": {
@@ -2304,15 +2304,15 @@
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE.md": {
-    "mtime": 1798674759.32146,
-    "seen": 1798674814.201538,
-    "ast_hash": "4786371b61120b7df002a52691b5647f",
+    "mtime": 1798680564.4746876,
+    "seen": 1798680671.8746839,
+    "ast_hash": "a49c6c40b697c486415b8eb6892bf607",
     "semantic_hash": ""
   },
   "docs/architecture/ARCHITECTURE_GAPS.md": {
-    "mtime": 1798674759.3222432,
-    "seen": 1798674814.20154,
-    "ast_hash": "0d40504d5af6ae66453e5af763915a61",
+    "mtime": 1798680564.4759276,
+    "seen": 1798680671.8746839,
+    "ast_hash": "6f7e48e89a03749c2374c4f4a1980b24",
     "semantic_hash": ""
   },
   "docs/architecture/COMPONENT_INVENTORY.md": {
@@ -2685,6 +2685,18 @@
     "mtime": 1798595072.6805058,
     "seen": 1798603975.316763,
     "ast_hash": "1f94907b0e0fbd92e94c03391619e0d3",
+    "semantic_hash": ""
+  },
+  "contracts/schemas/meeting.action_check.v1.json": {
+    "mtime": 1798678698.7772412,
+    "seen": 1798680671.874581,
+    "ast_hash": "c476927d18cc1b6bc7aae8a24673e791",
+    "semantic_hash": ""
+  },
+  "contracts/prompts/meeting.action_check.v1.yaml": {
+    "mtime": 1798678698.775974,
+    "seen": 1798680671.874666,
+    "ast_hash": "cd796b1002f893630420ae131d3fd853",
     "semantic_hash": ""
   }
 }

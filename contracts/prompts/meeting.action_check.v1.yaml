@@ -1,0 +1,42 @@
+# Motivation vs Logic
+# Motivation: A listed action was accepted when a few words the writer quoted appeared in a cited line, or when
+# any confirmed claim was cited, so "I cannot do that in Airtable" became "will do a task in Airtable".
+# Logic: One small pass per listed action. It sees only the task and the lines it cites with the lines beside
+# them, and answers yes only by quoting the words in which the task is taken on. Code verifies the quote.
+id: meeting.action_check.v1
+version: 1
+model_role: llm
+schema: meeting.action_check.v1
+cache_breakpoints:
+  - name: stable_prefix
+    after:
+      - system
+      - tools
+      - schema
+    mode: explicit
+    ttl: 30m
+stages:
+  - id: reason
+    output: text
+  - id: fill
+    output: schema
+tools: []
+input:
+  include:
+    - task
+    - lines
+  exclude:
+    - draft_brief
+    - synthesis
+body: |
+  The stable prefix is this text, the tools block, and schema meeting.action_check.v1. One cache breakpoint follows that prefix. The user message after the breakpoint carries only the input.include fields. Do not ask for a field listed in input.exclude.
+
+  Decide whether the recording supports listing task as a follow-up action. lines are consecutive or nearby lines of the recording, each starting with a voice id. One line can hold words from more than one person, because the voice splitting is imperfect.
+
+  verdict is yes when, in these lines, someone says they or another person will do this task, should do it, offers to do it, or is asked to do it and does not decline. Different wording is fine. "that", "this" and "it" may stand for the thing the task names, when the lines around show it. Who does it does not matter here.
+  verdict is no when:
+  the lines say someone cannot, will not or does not want to do this task. A promise to do something else nearby does not make this task one;
+  the task has already been done, or is how things are done generally, or what other people or other teams do;
+  it is only possible under a condition nobody has agreed, a wish, or a question nobody takes up;
+  the lines do not mention it.
+  When verdict is yes, quote is the shortest run of words copied exactly from one line in which the task is taken on, offered or asked for. When verdict is no, quote is null.

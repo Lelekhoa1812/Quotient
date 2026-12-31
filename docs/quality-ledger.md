@@ -2971,3 +2971,15 @@ Afterwards both test meetings were removed from the list (the portal's delete ke
 **Measured** on the stored 25-minute transcript, free NIM (nemotron-3.5-super), two runs each. Old wording: 11 and 11 actions, "probably do that soon" in one run. New wording: 10 and 11 actions, in neither, and no other action lost. "Send something over today" stayed in all four runs, on purpose: it has a recipient and a time, and no line says what. On the three stored meetings the code rule removes three rows and nothing else.
 
 **Limits.** Two runs a side is a small sample. The code rule misses a longer form such as "will probably do that soon, showing something"; only the wording covers it. Meetings already analysed keep their actions. Not yet on staging.
+
+## An action nobody took on (2026-12-31)
+
+**Seen.** A summary listed "Jason will do a task in Airtable" where the line said "I cannot do that in Airtable".
+
+**Cause.** A listed action needed no check of its meaning. It was accepted when a few words the writer quoted appeared in a cited line, or when the writer cited any confirmed claim, including one that says "cannot". The line itself held two people's words under one voice.
+
+**Decision.** Every listed action is checked against its cited lines and the lines beside them (`meeting.action_check.v1`). A yes must quote words from those lines and keeps it. Removing one takes two checks that agree. If no check can run, only a claim-backed action stays.
+
+**Measured** on free NIM. The claim entailment prompt was tried first and was not enough: it passed the false action once in three and rejected real ones. The new check, run through the worker code three times: 33 of 34 actions from three stored meetings kept every time, the false one removed every time, and 45 of 45 verdicts right on 15 made-up cases (refusals, past events, general practice, unaccepted asks against real promises and offers).
+
+**Costs and limits.** About one call per action, two for a rejected one; on NIM this added a few minutes a meeting. The cases are few, and wrong voice attribution inside one line is not fixed by this.
