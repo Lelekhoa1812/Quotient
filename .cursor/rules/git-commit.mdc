@@ -1,0 +1,30 @@
+---
+description: GitHub commit hook
+alwaysApply: true
+---
+
+# Git Commit Rules: When user ask you to commit.
+
+## Identity Variables:
+`GIT_AUTHOR_NAME='Lelekhoa1812'`
+`GIT_AUTHOR_EMAIL='binkhoa1812@gmail.com'`
+`GIT_COMMITTER_NAME='Lelekhoa1812'`
+`GIT_COMMITTER_EMAIL='binkhoa1812@gmail.com'`
+
+## Constraints:
+1. Selective Staging: Explicitly `git add <files>` listed by the user.
+2. Message Format: Multi-paragraph, detailed (why + what). No `Co-authored-by` trailers.
+3. No Config Changes: Do not alter `git config`.
+
+## Commit Execution (Strictly Bypass Hooks):
+Standard `git commit` forces a `cursoragent` co-author. You MUST use low-level git commands:
+1. Write the commit message to a temp file (e.g., `.git/msg.tmp`).
+2. Export the Identity Variables above.
+3. Create the commit from staged files: 
+   `NEW=$(git commit-tree $(git write-tree) -p HEAD -F .git/msg.tmp)`
+4. Update current branch reference: 
+   `git update-ref HEAD "$NEW"`
+5. Clean up: `rm .git/msg.tmp`
+
+## Verification & Delivery:
+Run `git log -1` to verify the author is EXACTLY `Lelekhoa1812 <binkhoa1812@gmail.com>` and that `cursoragent` is entirely absent. Deliver the commit hash and the verification output.

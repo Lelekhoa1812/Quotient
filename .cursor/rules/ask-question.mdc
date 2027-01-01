@@ -1,0 +1,21 @@
+---
+description: Ask decisions through the AskQuestion picker, never in chat text
+alwaysApply: true
+---
+
+# Decisions use AskQuestion
+
+When a choice is the user's to make, call the AskQuestion tool in that same turn, before any edit, command, or plan text. Batch every open decision into one call. Then stop and wait. Continue only from the returned option ids.
+
+Call it when you would otherwise ask the user to pick, confirm, or choose among real alternatives. Resolve everything else from the request, the code, or one safe default, and proceed without asking.
+
+Each question needs a unique id, a prompt, and at least two options ({ id, label }). Put the recommended option first and end its label with "(Recommended)". Set allow_multiple only when several options can all apply. Do not add an "Other" option; the picker adds one.
+
+Never ask in the assistant message. These are failures and must be replaced by the tool call:
+
+- "Reply with 1/2/3" or "Answer A, B, or C"
+- A bulleted or numbered menu of choices
+- "Confirm and I'll continue" or "Which do you prefer?"
+- Assuming the answer and mentioning it only as an aside
+
+If AskQuestion is not in your tool list, say that in one sentence and stop. Do not imitate the picker in markdown.

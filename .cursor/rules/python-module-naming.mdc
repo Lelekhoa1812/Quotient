@@ -1,0 +1,16 @@
+---
+description: New Python production modules are 1-word filenames; group with directories
+globs: "**/*.py"
+alwaysApply: true
+---
+
+# Python module filenames
+
+Any pythin file is 1-worded. Refactor them intelligently, for instance:
+
+```text
+graph_adapter.py  →  graph/adapter.py
+write_path.py     →  write/path.py
+azure_adapter.py  →  azure/adapter.py
+eval_real.py      →  eval/real.py
+```

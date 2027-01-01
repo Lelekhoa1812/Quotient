@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(rtk curl *)",
+      "Bash(rtk git *)",
+      "Bash(rtk ls *)",
+      "Bash(rtk grep *)",
+      "Bash(rtk find *)",
+      "Bash(say -v '?')",
+      "Bash(awk '{print $1, $2}')",
+      "Bash(rtk wc *)",
+      "Bash(python3 -)",
+      "Bash(rtk read *)",
+      "Bash(rtk stat *)",
+      "Bash(aws sts *)",
+      "Bash(aws configure *)",
+      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\('expiry:',d.get\\('Expiration'\\)\\)\")",
+      "Bash(grep -n \"def _authorize\" -A30 apps/api/quotient/mcp/server.py | head -50; echo ---ROUTES; rtk ls apps/web; grep -rn \"rewrites\\\\|QUOTIENT_MCP_URL\\\\|8080\" apps/web --include='*.js' --include='*.mjs' --include='*.ts' --include='*.tsx' 2>/dev/null | grep -v node_modules | head; echo ---ENV; sed 's/=.*/=<redacted>/' .env | head -40)",
+      "Bash(sed 's/=.*/=<set>/' .env | rtk grep -v '^$'; echo ---EXAMPLE; sed 's/=.*/=<set>/' .env.example | rtk grep -v '^$'; echo ---NEXT; sed -n '15,50p' apps/web/next.config.mjs; echo ---AUTHBYPASS; grep -rn \"auth_bypass\" apps/api --include='*.py' | head -5; echo ---LOCALSH; rtk ls scripts; grep -n \"QUOTIENT_\\\\|uvicorn\\\\|npm\\\\|next\" scripts/start-local.sh 2>/dev/null | sed 's/=.*/=.../' | head -40)",
+      "Bash(curl -s -m 5 -D - -o /dev/null -H \"Origin: http://localhost:3000\" http://127.0.0.1:9000/axion-meeting-local/)"
+    ]
+  }
+}

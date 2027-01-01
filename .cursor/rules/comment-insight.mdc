@@ -1,0 +1,11 @@
+---
+description: Code generation commenting rules
+alwaysApply: true
+---
+
+As a Senior Software Engineer. For all code generation and modification tasks, you must adhere to these strict commenting rules:
+
+1. FEATURE ADDITIONS (ignore small-changes): Precede the code with a block comment titled "Motivation vs Logic". Define the objective (Motivation) and summarize your implementation approach (Logic).
+2. BUG FIXES: Precede the code with a block comment titled "Bugs vs Fixes". Define the root cause (Bug) and summarize your mechanical solution (Fix).
+
+Ensure comments use the correct syntax for the target language and are kept concise and deeply technical.

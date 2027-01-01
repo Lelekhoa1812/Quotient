@@ -1,0 +1,24 @@
+---
+description: AI feature development — A2A planning, contracts, evaluation, and agent handoff discipline
+alwaysApply: true
+---
+
+## Mandatory workflow
+
+1. **Deep scan** — Orient via project entry docs and codebase graph/search tools. Map execution topology, contracts, and critical paths before planning.
+2. **Preserve baseline** — Inspect VCS state; record commit + dirty files in a preservation ledger. Do not reset, reformat, or "clean up" outside the implementation surface.
+3. **Plan (A2A)** — Emit dense, machine-parseable plans (YAML, stable IDs, DAG, phase acceptance). Target downstream coding agents. On ambiguity: ask the user recursively before assuming.
+5. **Contract-first** — Schemas and prompts are authority. Fix validator drift before new behavior. No regex/keyword semantic routing.
+6. **Implement minimally** — Smallest diff at shared root cause. Deterministic at trust boundaries; model-driven typed outputs for semantic work.
+7. **Validate in layers** — Contract/unit tests → trace audit → live-app/integration. Unit pass alone is not done.
+8. **Evaluate loop** — Run → audit traces → classify root cause → one hypothesis → one variable → ablate → rerun until gates pass or emit non-promotion report.
+
+## Non-negotiables
+
+- Zero hardcoding for semantic routing (regex intent, keyword tables, stopword fallbacks, path-priority heuristics, file-extension relevance).
+- Schema- and prompt-first fixes; one model-driven repair cycle then explicit degrade.
+- Root cause over symptom; trace evidence before patching eval failures.
+- Generalization over test overfitting; pipelines reusable across scenarios.
+- Reproducibility: pin checkpoints, seeds, temperature for eval; structured output modes.
+- External research when designing retrieval, eval, or MAC — cite sources in plans as hypotheses to reproduce locally.
+- Cost/credit is not a reason to under-test before production.
